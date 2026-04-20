@@ -1,0 +1,30 @@
+"""Factory for social platform providers."""
+
+from services.providers.base import PostResult, SocialProvider
+from services.providers.linkedin import LinkedInProvider
+from services.providers.telegram import TelegramProvider
+from services.providers.vk import VKProvider
+
+_REGISTRY: dict[str, type[SocialProvider]] = {
+    "telegram": TelegramProvider,
+    "linkedin": LinkedInProvider,
+    "vk": VKProvider,
+}
+
+
+def get_provider(platform: str, account: dict) -> SocialProvider:
+    """Return a ready-to-use SocialProvider for the given platform and account row."""
+    provider_cls = _REGISTRY.get(platform)
+    if not provider_cls:
+        raise ValueError(f"Unsupported platform: {platform!r}")
+    return provider_cls.from_account(account)
+
+
+__all__ = [
+    "SocialProvider",
+    "PostResult",
+    "TelegramProvider",
+    "LinkedInProvider",
+    "VKProvider",
+    "get_provider",
+]

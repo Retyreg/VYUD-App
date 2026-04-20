@@ -1,9 +1,4 @@
-"""APScheduler-based auto-posting service.
-
-Checks for scheduled posts every minute and publishes them via the
-appropriate platform service (Telegram / LinkedIn / VK).
-Refreshes analytics metrics every 30 minutes.
-"""
+"""APScheduler-based auto-posting service."""
 
 import logging
 import os
@@ -12,9 +7,7 @@ from typing import Any, Dict, Optional
 import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from services.linkedin import post_to_linkedin
-from services.telegram import send_message
-from services.vk import post_to_vk
+from services.providers import get_provider
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +27,6 @@ def _service_headers() -> Dict[str, str]:
 
 
 async def _publish_post(post: Dict[str, Any]) -> None:
-    """Publish a single post via the correct platform service."""
     platform = post.get("platform", "")
     content = post.get("content", "")
     post_id = post.get("id")
@@ -43,7 +35,6 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 
     logger.info("Publishing post id=%s platform=%s", post_id, platform)
 
-    # Fetch account credentials
     account: Dict[str, Any] = {}
     if account_id:
         try:
@@ -54,59 +45,22 @@ async def _publish_post(post: Dict[str, Any]) -> None:
                     params={"id": f"eq.{account_id}"},
                 )
             resp.raise_for_status()
-            accounts_list = resp.json()
-            if accounts_list:
-                account = accounts_list[0]
+            rows = resp.json()
+            if rows:
+                account = rows[0]
         except Exception as e:
             logger.error("Failed to fetch account %s: %s", account_id, e)
             await _mark_post_failed(post_id, str(e))
             return
 
     try:
-        platform_post_id: Optional[str] = None
-
-        if platform == "telegram":
-            token = account.get("token", os.getenv("TELEGRAM_BOT_TOKEN", ""))
-            channel = account.get("channel_id", os.getenv("TELEGRAM_CHAT_ID", ""))
-            result = await send_message(
-                bot_token=token,
-                channel_id=channel,
-                text=content,
-                image_url=image_url,
-            )
-            # Capture Telegram message_id for analytics
-            message_id = result.get("result", {}).get("message_id")
-            if message_id:
-                platform_post_id = str(message_id)
-
-        elif platform == "linkedin":
-            token = account.get("token", os.getenv("LINKEDIN_ACCESS_TOKEN", ""))
-            profile_id = account.get("channel_id", os.getenv("LINKEDIN_PROFILE_ID", ""))
-            result = await post_to_linkedin(
-                access_token=token,
-                profile_id=profile_id,
-                text=content,
-                image_url=image_url,
-            )
-            # Capture LinkedIn post URN for analytics
-            platform_post_id = result.get("id") or None
-
-        elif platform == "vk":
-            token = account.get("token", os.getenv("VK_ACCESS_TOKEN", ""))
-            owner_id = account.get("channel_id") or None
-            await post_to_vk(
-                access_token=token,
-                owner_id=owner_id,
-                text=content,
-                image_url=image_url,
-            )
-
-        else:
-            raise ValueError(f"Unsupported platform: {platform}")
-
-        await _mark_post_published(post_id, platform_post_id)
-        logger.info("Post %s published on %s (platform_post_id=%s)", post_id, platform, platform_post_id)
-
+        provider = get_provider(platform, account)
+        result = await provider.publish(content, image_url)
+        await _mark_post_published(post_id, result.platform_post_id)
+        logger.info(
+            "Post %s published on %s (platform_post_id=%s)",
+            post_id, platform, result.platform_post_id,
+        )
     except Exception as e:
         logger.error("Failed to publish post %s: %s", post_id, e)
         await _mark_post_failed(post_id, str(e))
@@ -135,14 +89,13 @@ async def _mark_post_failed(post_id: str, reason: str) -> None:
                 f"{SUPABASE_URL}/rest/v1/posts",
                 headers=_service_headers(),
                 params={"id": f"eq.{post_id}"},
-                json={"status": "failed"}, # Removed error_message since it's not in DB
+                json={"status": "failed"},
             )
     except Exception as e:
         logger.error("Failed to mark post %s as failed: %s", post_id, e)
 
 
 async def check_and_publish_scheduled_posts() -> None:
-    """Check for posts due for publishing and send them."""
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).isoformat()
@@ -174,13 +127,11 @@ async def check_and_publish_scheduled_posts() -> None:
 
 
 async def refresh_analytics() -> None:
-    """Fetch fresh metrics for all published posts and upsert into analytics table."""
     from services.analytics import fetch_telegram_channel_stats, fetch_linkedin_post_stats
     from datetime import datetime, timezone
 
     logger.info("Starting analytics refresh")
 
-    # Fetch all published posts that have a linked account
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.get(
@@ -203,7 +154,6 @@ async def refresh_analytics() -> None:
         logger.debug("Analytics refresh: no published posts found")
         return
 
-    # Collect unique account IDs to batch-fetch credentials
     account_ids = list({p["account_id"] for p in posts if p.get("account_id")})
     accounts_map: Dict[str, Dict[str, Any]] = {}
     if account_ids:
@@ -246,7 +196,6 @@ async def refresh_analytics() -> None:
             if not metrics:
                 continue
 
-            # Upsert into analytics table (match on post_id)
             row = {
                 "post_id": post_id,
                 "platform": platform,
@@ -278,9 +227,7 @@ async def refresh_analytics() -> None:
 async def start_scheduler() -> None:
     global _scheduler
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-        logger.warning(
-            "SUPABASE_URL or SUPABASE_SERVICE_KEY not set — scheduler disabled"
-        )
+        logger.warning("SUPABASE_URL or SUPABASE_SERVICE_KEY not set — scheduler disabled")
         return
 
     _scheduler = AsyncIOScheduler(timezone="UTC")
