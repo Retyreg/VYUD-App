@@ -19,9 +19,14 @@
 	let deletingId: string | null = null;
 	let confirmDeleteId: string | null = null;
 
+	// Edit state
+	type EditState = { name: string; token: string; channel_id: string };
+	let editingId: string | null = null;
+	let editState: EditState = { name: '', token: '', channel_id: '' };
+	let editSubmitting = false;
+
 	async function loadAccounts() {
-		loading = true;
-		error = '';
+		loading = true; error = '';
 		try {
 			const res = await apiFetch('/api/accounts/');
 			if (res.ok) accounts = await res.json();
@@ -32,10 +37,34 @@
 
 	onMount(loadAccounts);
 
-	async function deleteAccount(id: string) {
-		deletingId = id;
+	function startEdit(acc: Account & { token?: string; channel_id?: string }) {
+		editingId = acc.id;
+		editState = { name: acc.name, token: '', channel_id: acc.channel_id || '' };
 		confirmDeleteId = null;
-		error = ''; success = '';
+	}
+
+	function cancelEdit() { editingId = null; }
+
+	async function saveEdit(id: string) {
+		editSubmitting = true; error = ''; success = '';
+		const payload: Record<string, string> = { name: editState.name };
+		if (editState.token) payload.token = editState.token;
+		if (editState.channel_id) payload.channel_id = editState.channel_id;
+		try {
+			const res = await apiFetch(`/api/accounts/${id}`, {
+				method: 'PATCH',
+				body: JSON.stringify(payload)
+			});
+			if (!res.ok) { const d = await res.json(); error = d.detail || 'Update failed'; return; }
+			success = 'Аккаунт обновлён';
+			editingId = null;
+			await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { editSubmitting = false; }
+	}
+
+	async function deleteAccount(id: string) {
+		deletingId = id; confirmDeleteId = null; error = ''; success = '';
 		try {
 			const res = await apiFetch(`/api/accounts/${id}`, { method: 'DELETE' });
 			if (!res.ok) { const d = await res.json(); error = d.detail || 'Delete failed'; return; }
@@ -100,6 +129,10 @@
 		telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400'
 	};
 
+	const CHANNEL_LABELS: Record<string, string> = {
+		telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID'
+	};
+
 	let activeTab = 'accounts';
 </script>
 
@@ -113,7 +146,6 @@
 		<p class="text-sm text-gray-400 mt-1">{$t('set.subtitle')}</p>
 	</div>
 
-	<!-- Tabs -->
 	<div class="flex gap-2 mb-6 border-b border-gray-800">
 		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')]] as [tab, label]}
 			<button
@@ -144,46 +176,100 @@
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 				{#each accounts as acc (acc.id)}
 					<div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-						<div class="flex items-center justify-between gap-3">
-							<div class="flex items-center gap-3 min-w-0">
-								<span class="w-8 h-8 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
-									{acc.platform[0].toUpperCase()}
-								</span>
-								<div class="min-w-0">
-									<p class="font-medium text-gray-100 text-sm truncate">{acc.name}</p>
-									<p class="text-xs text-gray-400 capitalize">{acc.platform}</p>
+						{#if editingId === acc.id}
+							<!-- Edit mode -->
+							<div class="flex flex-col gap-2">
+								<div class="flex items-center gap-2 mb-1">
+									<span class="w-6 h-6 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
+										{acc.platform[0].toUpperCase()}
+									</span>
+									<span class="text-xs text-gray-400 capitalize">{acc.platform}</span>
+								</div>
+								<input
+									bind:value={editState.name}
+									placeholder="Название"
+									class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"
+								/>
+								<input
+									bind:value={editState.token}
+									placeholder="Новый токен (оставь пустым чтобы не менять)"
+									class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"
+								/>
+								<input
+									bind:value={editState.channel_id}
+									placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'}
+									class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"
+								/>
+								<div class="flex gap-2 mt-1">
+									<button
+										on:click={() => saveEdit(acc.id)}
+										disabled={editSubmitting}
+										class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg transition-colors font-medium"
+									>
+										{editSubmitting ? 'Сохраняю...' : 'Сохранить'}
+									</button>
+									<button
+										on:click={cancelEdit}
+										class="flex-1 py-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors"
+									>
+										Отмена
+									</button>
 								</div>
 							</div>
-
-							<!-- Delete button -->
-							{#if confirmDeleteId === acc.id}
-								<div class="flex gap-1 shrink-0">
-									<button
-										on:click={() => deleteAccount(acc.id)}
-										disabled={deletingId === acc.id}
-										class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg transition-colors"
-									>
-										{deletingId === acc.id ? '...' : 'Да'}
-									</button>
-									<button
-										on:click={() => confirmDeleteId = null}
-										class="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors"
-									>
-										Нет
-									</button>
+						{:else}
+							<!-- View mode -->
+							<div class="flex items-center justify-between gap-3">
+								<div class="flex items-center gap-3 min-w-0">
+									<span class="w-8 h-8 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
+										{acc.platform[0].toUpperCase()}
+									</span>
+									<div class="min-w-0">
+										<p class="font-medium text-gray-100 text-sm truncate">{acc.name}</p>
+										<p class="text-xs text-gray-400 capitalize">{acc.platform}</p>
+									</div>
 								</div>
-							{:else}
-								<button
-									on:click={() => confirmDeleteId = acc.id}
-									class="shrink-0 p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors"
-									title="Удалить аккаунт"
-								>
-									<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-										<path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-									</svg>
-								</button>
-							{/if}
-						</div>
+
+								<div class="flex gap-1 shrink-0">
+									<!-- Edit button -->
+									<button
+										on:click={() => startEdit(acc)}
+										class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors"
+										title="Редактировать"
+									>
+										<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+											<path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+										</svg>
+									</button>
+
+									<!-- Delete button -->
+									{#if confirmDeleteId === acc.id}
+										<button
+											on:click={() => deleteAccount(acc.id)}
+											disabled={deletingId === acc.id}
+											class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg transition-colors"
+										>
+											{deletingId === acc.id ? '...' : 'Удалить?'}
+										</button>
+										<button
+											on:click={() => confirmDeleteId = null}
+											class="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors"
+										>
+											Нет
+										</button>
+									{:else}
+										<button
+											on:click={() => { confirmDeleteId = acc.id; editingId = null; }}
+											class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors"
+											title="Удалить"
+										>
+											<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+												<path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+											</svg>
+										</button>
+									{/if}
+								</div>
+							</div>
+						{/if}
 					</div>
 				{/each}
 			</div>

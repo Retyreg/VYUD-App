@@ -160,3 +160,33 @@ async def delete_account(account_id: str):
     except Exception as e:
         logger.error("Error deleting account: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class AccountUpdate(BaseModel):
+    name: Optional[str] = None
+    token: Optional[str] = None
+    channel_id: Optional[str] = None
+
+
+@router.patch("/{account_id}", response_model=Dict[str, Any])
+async def update_account(account_id: str, data: AccountUpdate):
+    payload = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not payload:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                params={"id": f"eq.{account_id}"},
+                json=payload,
+            )
+        resp.raise_for_status()
+        data_list = resp.json()
+        return data_list[0] if isinstance(data_list, list) and data_list else {"id": account_id}
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error updating account: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error updating account: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
