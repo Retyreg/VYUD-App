@@ -4,45 +4,65 @@
 	import { t } from '$lib/i18n';
 
 	type Account = { id: string; name: string; platform: string; created_at: string };
+	type Prompt = { id: string; name: string; platform: string; content: string; is_default?: boolean };
 
+	// Accounts
 	let accounts: Account[] = [];
-	let loading = true;
+	let loadingAccounts = true;
+
+	// Prompts
+	let prompts: Prompt[] = [];
+	let loadingPrompts = true;
+	let newPromptName = ''; let newPromptPlatform = 'all'; let newPromptContent = '';
+	let editPromptId: string | null = null;
+	let editPrompt: Prompt = { id: '', name: '', platform: 'all', content: '' };
+	let promptSubmitting = false;
+	let confirmDeletePromptId: string | null = null;
+
 	let error = '';
 	let success = '';
 
-	// Form states
+	// Add account form
 	let tgName = ''; let tgToken = ''; let tgChatId = '';
 	let liName = ''; let liToken = ''; let liProfileId = '';
 	let vkName = ''; let vkToken = ''; let vkGroupId = '';
-
 	let submitting = false;
 	let deletingId: string | null = null;
 	let confirmDeleteId: string | null = null;
-
-	// Edit state
 	type EditState = { name: string; token: string; channel_id: string };
 	let editingId: string | null = null;
 	let editState: EditState = { name: '', token: '', channel_id: '' };
 	let editSubmitting = false;
 
+	let activeTab = 'accounts';
+
+	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID' };
+	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400' };
+	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk'];
+
 	async function loadAccounts() {
-		loading = true; error = '';
+		loadingAccounts = true; error = '';
 		try {
 			const res = await apiFetch('/api/accounts/');
 			if (res.ok) accounts = await res.json();
 			else { const d = await res.json(); error = d.detail || 'Error'; }
 		} catch (e: any) { error = e.message; }
-		finally { loading = false; }
+		finally { loadingAccounts = false; }
 	}
 
-	onMount(loadAccounts);
-
-	function startEdit(acc: Account & { token?: string; channel_id?: string }) {
-		editingId = acc.id;
-		editState = { name: acc.name, token: '', channel_id: acc.channel_id || '' };
-		confirmDeleteId = null;
+	async function loadPrompts() {
+		loadingPrompts = true;
+		try {
+			const res = await apiFetch('/api/prompts/');
+			if (res.ok) prompts = await res.json();
+		} catch {}
+		finally { loadingPrompts = false; }
 	}
 
+	onMount(() => { loadAccounts(); loadPrompts(); });
+
+	// ── Accounts ──
+	function startEdit(acc: any) { editingId = acc.id; editState = { name: acc.name, token: '', channel_id: acc.channel_id || '' }; confirmDeleteId = null; }
 	function cancelEdit() { editingId = null; }
 
 	async function saveEdit(id: string) {
@@ -51,14 +71,9 @@
 		if (editState.token) payload.token = editState.token;
 		if (editState.channel_id) payload.channel_id = editState.channel_id;
 		try {
-			const res = await apiFetch(`/api/accounts/${id}`, {
-				method: 'PATCH',
-				body: JSON.stringify(payload)
-			});
+			const res = await apiFetch(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
 			if (!res.ok) { const d = await res.json(); error = d.detail || 'Update failed'; return; }
-			success = 'Аккаунт обновлён';
-			editingId = null;
-			await loadAccounts();
+			success = 'Аккаунт обновлён'; editingId = null; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { editSubmitting = false; }
 	}
@@ -68,8 +83,7 @@
 		try {
 			const res = await apiFetch(`/api/accounts/${id}`, { method: 'DELETE' });
 			if (!res.ok) { const d = await res.json(); error = d.detail || 'Delete failed'; return; }
-			success = 'Аккаунт удалён';
-			await loadAccounts();
+			success = 'Аккаунт удалён'; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { deletingId = null; }
 	}
@@ -78,15 +92,10 @@
 		if (!tgName || !tgToken || !tgChatId) { error = 'Fill all Telegram fields'; return; }
 		submitting = true; error = ''; success = '';
 		try {
-			const res = await apiFetch('/api/accounts/telegram', {
-				method: 'POST',
-				body: JSON.stringify({ name: tgName, bot_token: tgToken, channel_id: tgChatId })
-			});
+			const res = await apiFetch('/api/accounts/telegram', { method: 'POST', body: JSON.stringify({ name: tgName, bot_token: tgToken, channel_id: tgChatId }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'Telegram ' + $t('set.connect') + '!';
-			tgName = ''; tgToken = ''; tgChatId = '';
-			await loadAccounts();
+			success = 'Telegram ' + $t('set.connect') + '!'; tgName = ''; tgToken = ''; tgChatId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -95,15 +104,10 @@
 		if (!liName || !liToken || !liProfileId) { error = 'Fill all LinkedIn fields'; return; }
 		submitting = true; error = ''; success = '';
 		try {
-			const res = await apiFetch('/api/accounts/linkedin', {
-				method: 'POST',
-				body: JSON.stringify({ name: liName, access_token: liToken, profile_id: liProfileId })
-			});
+			const res = await apiFetch('/api/accounts/linkedin', { method: 'POST', body: JSON.stringify({ name: liName, access_token: liToken, profile_id: liProfileId }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'LinkedIn ' + $t('set.connect') + '!';
-			liName = ''; liToken = ''; liProfileId = '';
-			await loadAccounts();
+			success = 'LinkedIn ' + $t('set.connect') + '!'; liName = ''; liToken = ''; liProfileId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -112,33 +116,51 @@
 		if (!vkName || !vkToken) { error = 'Fill VK fields'; return; }
 		submitting = true; error = ''; success = '';
 		try {
-			const res = await apiFetch('/api/accounts/vk', {
-				method: 'POST',
-				body: JSON.stringify({ name: vkName, access_token: vkToken, group_id: vkGroupId || null })
-			});
+			const res = await apiFetch('/api/accounts/vk', { method: 'POST', body: JSON.stringify({ name: vkName, access_token: vkToken, group_id: vkGroupId || null }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'VK ' + $t('set.connect') + '!';
-			vkName = ''; vkToken = ''; vkGroupId = '';
-			await loadAccounts();
+			success = 'VK ' + $t('set.connect') + '!'; vkName = ''; vkToken = ''; vkGroupId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
 
-	const PLATFORM_COLORS: Record<string, string> = {
-		telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400'
-	};
+	// ── Prompts ──
+	async function createPrompt() {
+		if (!newPromptName || !newPromptContent) { error = 'Заполни название и текст промпта'; return; }
+		promptSubmitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/prompts/', { method: 'POST', body: JSON.stringify({ name: newPromptName, platform: newPromptPlatform, content: newPromptContent }) });
+			if (!res.ok) { const d = await res.json(); error = d.detail || 'Error'; return; }
+			success = 'Промпт создан'; newPromptName = ''; newPromptContent = ''; newPromptPlatform = 'all'; await loadPrompts();
+		} catch (e: any) { error = e.message; }
+		finally { promptSubmitting = false; }
+	}
 
-	const CHANNEL_LABELS: Record<string, string> = {
-		telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID'
-	};
+	function startEditPrompt(p: Prompt) { editPromptId = p.id; editPrompt = { ...p }; confirmDeletePromptId = null; }
+	function cancelEditPrompt() { editPromptId = null; }
 
-	let activeTab = 'accounts';
+	async function savePrompt() {
+		if (!editPrompt.name || !editPrompt.content) { error = 'Название и текст обязательны'; return; }
+		promptSubmitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch(`/api/prompts/${editPrompt.id}`, { method: 'PATCH', body: JSON.stringify({ name: editPrompt.name, platform: editPrompt.platform, content: editPrompt.content }) });
+			if (!res.ok) { const d = await res.json(); error = d.detail || 'Error'; return; }
+			success = 'Промпт сохранён'; editPromptId = null; await loadPrompts();
+		} catch (e: any) { error = e.message; }
+		finally { promptSubmitting = false; }
+	}
+
+	async function deletePrompt(id: string) {
+		confirmDeletePromptId = null; error = ''; success = '';
+		try {
+			const res = await apiFetch(`/api/prompts/${id}`, { method: 'DELETE' });
+			if (!res.ok) { const d = await res.json(); error = d.detail || 'Error'; return; }
+			success = 'Промпт удалён'; await loadPrompts();
+		} catch (e: any) { error = e.message; }
+	}
 </script>
 
-<svelte:head>
-	<title>{$t('set.title')} — VYUD Publisher</title>
-</svelte:head>
+<svelte:head><title>{$t('set.title')} — VYUD Publisher</title></svelte:head>
 
 <div class="max-w-screen-xl mx-auto px-4 py-8">
 	<div class="mb-6">
@@ -147,11 +169,9 @@
 	</div>
 
 	<div class="flex gap-2 mb-6 border-b border-gray-800">
-		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')]] as [tab, label]}
-			<button
-				on:click={() => activeTab = tab}
-				class="pb-3 px-4 text-sm font-medium border-b-2 transition-colors
-					{activeTab === tab ? 'border-violet-500 text-violet-300' : 'border-transparent text-gray-400 hover:text-gray-100'}"
+		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')], ['prompts', 'Промпты']] as [tab, label]}
+			<button on:click={() => activeTab = tab}
+				class="pb-3 px-4 text-sm font-medium border-b-2 transition-colors {activeTab === tab ? 'border-violet-500 text-violet-300' : 'border-transparent text-gray-400 hover:text-gray-100'}"
 			>{label}</button>
 		{/each}
 	</div>
@@ -163,8 +183,9 @@
 		<div class="bg-green-900/40 border border-green-700 rounded-xl px-4 py-3 text-sm text-green-300 mb-4">{success}</div>
 	{/if}
 
+	<!-- ── Accounts list ── -->
 	{#if activeTab === 'accounts'}
-		{#if loading}
+		{#if loadingAccounts}
 			<p class="text-gray-400">{$t('loading')}</p>
 		{:else if accounts.length === 0}
 			<div class="text-center py-16">
@@ -177,94 +198,38 @@
 				{#each accounts as acc (acc.id)}
 					<div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
 						{#if editingId === acc.id}
-							<!-- Edit mode -->
 							<div class="flex flex-col gap-2">
 								<div class="flex items-center gap-2 mb-1">
-									<span class="w-6 h-6 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
-										{acc.platform[0].toUpperCase()}
-									</span>
+									<span class="w-6 h-6 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">{acc.platform[0].toUpperCase()}</span>
 									<span class="text-xs text-gray-400 capitalize">{acc.platform}</span>
 								</div>
-								<input
-									bind:value={editState.name}
-									placeholder="Название"
-									class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"
-								/>
-								<input
-									bind:value={editState.token}
-									placeholder="Новый токен (оставь пустым чтобы не менять)"
-									class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"
-								/>
-								<input
-									bind:value={editState.channel_id}
-									placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'}
-									class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"
-								/>
+								<input bind:value={editState.name} placeholder="Название" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+								<input bind:value={editState.token} placeholder="Новый токен (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
+								<input bind:value={editState.channel_id} placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
 								<div class="flex gap-2 mt-1">
-									<button
-										on:click={() => saveEdit(acc.id)}
-										disabled={editSubmitting}
-										class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg transition-colors font-medium"
-									>
-										{editSubmitting ? 'Сохраняю...' : 'Сохранить'}
-									</button>
-									<button
-										on:click={cancelEdit}
-										class="flex-1 py-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors"
-									>
-										Отмена
-									</button>
+									<button on:click={() => saveEdit(acc.id)} disabled={editSubmitting} class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg transition-colors font-medium">{editSubmitting ? 'Сохраняю...' : 'Сохранить'}</button>
+									<button on:click={cancelEdit} class="flex-1 py-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors">Отмена</button>
 								</div>
 							</div>
 						{:else}
-							<!-- View mode -->
 							<div class="flex items-center justify-between gap-3">
 								<div class="flex items-center gap-3 min-w-0">
-									<span class="w-8 h-8 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
-										{acc.platform[0].toUpperCase()}
-									</span>
+									<span class="w-8 h-8 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">{acc.platform[0].toUpperCase()}</span>
 									<div class="min-w-0">
 										<p class="font-medium text-gray-100 text-sm truncate">{acc.name}</p>
 										<p class="text-xs text-gray-400 capitalize">{acc.platform}</p>
 									</div>
 								</div>
-
 								<div class="flex gap-1 shrink-0">
-									<!-- Edit button -->
-									<button
-										on:click={() => startEdit(acc)}
-										class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors"
-										title="Редактировать"
-									>
-										<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-											<path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-										</svg>
+									<button on:click={() => startEdit(acc)} class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors" title="Редактировать">
+										<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
 									</button>
-
-									<!-- Delete button -->
 									{#if confirmDeleteId === acc.id}
-										<button
-											on:click={() => deleteAccount(acc.id)}
-											disabled={deletingId === acc.id}
-											class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg transition-colors"
-										>
-											{deletingId === acc.id ? '...' : 'Удалить?'}
-										</button>
-										<button
-											on:click={() => confirmDeleteId = null}
-											class="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors"
-										>
-											Нет
-										</button>
+										<button on:click={() => deleteAccount(acc.id)} disabled={deletingId === acc.id} class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg transition-colors">{deletingId === acc.id ? '...' : 'Удалить?'}</button>
+										<button on:click={() => confirmDeleteId = null} class="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors">Нет</button>
 									{:else}
-										<button
-											on:click={() => { confirmDeleteId = acc.id; editingId = null; }}
-											class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors"
-											title="Удалить"
-										>
-											<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-												<path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-											</svg>
+										<button on:click={() => { confirmDeleteId = acc.id; editingId = null; }} class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors" title="Удалить">
+											<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
 										</button>
 									{/if}
 								</div>
@@ -274,45 +239,109 @@
 				{/each}
 			</div>
 		{/if}
-	{:else}
+
+	<!-- ── Add account ── -->
+	{:else if activeTab === 'add'}
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-			<!-- Telegram -->
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
 				<h3 class="font-semibold text-blue-400 mb-4">📱 Telegram</h3>
 				<div class="flex flex-col gap-3">
-					<input bind:value={tgName} placeholder="{$t('set.name')} (e.g. My channel)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full" />
-					<input bind:value={tgToken} placeholder="Bot Token (@BotFather)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs" />
-					<input bind:value={tgChatId} placeholder="Channel ID (e.g. -100123456)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full" />
-					<button on:click={addTelegram} disabled={submitting} class="bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">
-						{$t('set.connect')} Telegram
-					</button>
+					<input bind:value={tgName} placeholder="{$t('set.name')} (e.g. My channel)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<input bind:value={tgToken} placeholder="Bot Token (@BotFather)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={tgChatId} placeholder="Channel ID (e.g. -100123456)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<button on:click={addTelegram} disabled={submitting} class="bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Telegram</button>
 				</div>
 			</div>
-
-			<!-- LinkedIn -->
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
 				<h3 class="font-semibold text-blue-300 mb-4">💼 LinkedIn</h3>
 				<div class="flex flex-col gap-3">
-					<input bind:value={liName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full" />
-					<input bind:value={liToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs" />
-					<input bind:value={liProfileId} placeholder="Profile / Org ID" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full" />
-					<button on:click={addLinkedIn} disabled={submitting} class="bg-blue-700 hover:bg-blue-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">
-						{$t('set.connect')} LinkedIn
-					</button>
+					<input bind:value={liName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<input bind:value={liToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={liProfileId} placeholder="Profile / Org ID" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<button on:click={addLinkedIn} disabled={submitting} class="bg-blue-700 hover:bg-blue-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} LinkedIn</button>
 				</div>
 			</div>
-
-			<!-- VK -->
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
 				<h3 class="font-semibold text-blue-200 mb-4">🔵 VK</h3>
 				<div class="flex flex-col gap-3">
-					<input bind:value={vkName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full" />
-					<input bind:value={vkToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs" />
-					<input bind:value={vkGroupId} placeholder="Group ID (optional)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full" />
-					<button on:click={addVK} disabled={submitting} class="bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">
-						{$t('set.connect')} VK
-					</button>
+					<input bind:value={vkName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<input bind:value={vkToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={vkGroupId} placeholder="Group ID (optional)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<button on:click={addVK} disabled={submitting} class="bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} VK</button>
 				</div>
+			</div>
+		</div>
+
+	<!-- ── Prompts ── -->
+	{:else if activeTab === 'prompts'}
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+			<!-- Create new prompt -->
+			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 h-fit">
+				<h3 class="font-semibold text-violet-300 mb-4">✨ Новый промпт</h3>
+				<div class="flex flex-col gap-3">
+					<input bind:value={newPromptName} placeholder="Название (например: Экспертный пост)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+					<select bind:value={newPromptPlatform} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full">
+						{#each PROMPT_PLATFORMS as p}<option value={p}>{p === 'all' ? 'Все платформы' : p}</option>{/each}
+					</select>
+					<textarea bind:value={newPromptContent} rows="8" placeholder="Текст промпта. Используй переменные: &#123;&#123;topic&#125;&#125;, &#123;&#123;platform&#125;&#125;, &#123;&#123;tone&#125;&#125;, &#123;&#123;language&#125;&#125;"
+						class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full resize-y font-mono text-xs"></textarea>
+					<p class="text-xs text-gray-500">Переменные: <code class="text-violet-400">&#123;&#123;topic&#125;&#125; &#123;&#123;platform&#125;&#125; &#123;&#123;tone&#125;&#125; &#123;&#123;language&#125;&#125; &#123;&#123;max_chars&#125;&#125;</code></p>
+					<button on:click={createPrompt} disabled={promptSubmitting} class="bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{promptSubmitting ? 'Создаю...' : 'Создать промпт'}</button>
+				</div>
+			</div>
+
+			<!-- Prompt list -->
+			<div class="lg:col-span-2 flex flex-col gap-3">
+				{#if loadingPrompts}
+					<p class="text-gray-400">{$t('loading')}</p>
+				{:else if prompts.length === 0}
+					<div class="text-center py-16 bg-gray-900 border border-gray-800 rounded-2xl">
+						<p class="text-4xl mb-3">📝</p>
+						<p class="text-gray-400 text-sm">Промптов пока нет. Создай первый!</p>
+					</div>
+				{:else}
+					{#each prompts as p (p.id)}
+						<div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
+							{#if editPromptId === p.id}
+								<div class="flex flex-col gap-2">
+									<input bind:value={editPrompt.name} placeholder="Название" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+									<select bind:value={editPrompt.platform} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full">
+										{#each PROMPT_PLATFORMS as pl}<option value={pl}>{pl === 'all' ? 'Все платформы' : pl}</option>{/each}
+									</select>
+									<textarea bind:value={editPrompt.content} rows="6" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full resize-y font-mono"></textarea>
+									<div class="flex gap-2">
+										<button on:click={savePrompt} disabled={promptSubmitting} class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg font-medium">{promptSubmitting ? '...' : 'Сохранить'}</button>
+										<button on:click={cancelEditPrompt} class="flex-1 py-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg">Отмена</button>
+									</div>
+								</div>
+							{:else}
+								<div class="flex items-start justify-between gap-3">
+									<div class="min-w-0 flex-1">
+										<div class="flex items-center gap-2 mb-1">
+											<p class="font-medium text-gray-100 text-sm">{p.name}</p>
+											{#if p.is_default}<span class="text-xs bg-violet-900/40 text-violet-300 px-2 py-0.5 rounded-full">default</span>{/if}
+											<span class="text-xs text-gray-500 capitalize">{p.platform === 'all' ? 'все платформы' : p.platform}</span>
+										</div>
+										<p class="text-xs text-gray-400 font-mono line-clamp-2 whitespace-pre-wrap">{p.content}</p>
+									</div>
+									<div class="flex gap-1 shrink-0">
+										<button on:click={() => startEditPrompt(p)} class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors">
+											<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+										</button>
+										{#if confirmDeletePromptId === p.id}
+											<button on:click={() => deletePrompt(p.id)} class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 text-white rounded-lg">Удалить?</button>
+											<button on:click={() => confirmDeletePromptId = null} class="px-2 py-1 text-xs bg-gray-700 text-gray-300 rounded-lg">Нет</button>
+										{:else}
+											<button on:click={() => { confirmDeletePromptId = p.id; editPromptId = null; }} class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors">
+												<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+											</button>
+										{/if}
+									</div>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				{/if}
 			</div>
 		</div>
 	{/if}
