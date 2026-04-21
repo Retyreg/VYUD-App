@@ -1,7 +1,18 @@
-"""APScheduler-based auto-posting service."""
+"""APScheduler-based auto-posting service with retry state machine.
+
+Post lifecycle:
+  scheduled → publishing → published
+                        ↓
+                      failed (retry_count < MAX_RETRIES)
+                        ↓
+                      retrying → publishing → published
+                                           ↓
+                                         failed (retry_count >= MAX_RETRIES, terminal)
+"""
 
 import logging
 import os
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Optional
 
 import httpx
@@ -13,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
+
+MAX_RETRIES = 3
+# Backoff delays in minutes: attempt 1 → 5m, attempt 2 → 15m, attempt 3 → 45m
+RETRY_DELAYS = [5, 15, 45]
 
 _scheduler: Optional[AsyncIOScheduler] = None
 
@@ -26,88 +41,108 @@ def _service_headers() -> Dict[str, str]:
     }
 
 
+async def _fetch_account(account_id: str) -> Dict[str, Any]:
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"id": f"eq.{account_id}"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    return rows[0] if rows else {}
+
+
+async def _update_post(post_id: str, data: Dict[str, Any]) -> None:
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.patch(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params={"id": f"eq.{post_id}"},
+                json=data,
+            )
+    except Exception as e:
+        logger.error("Failed to update post %s: %s", post_id, e)
+
+
 async def _publish_post(post: Dict[str, Any]) -> None:
     platform = post.get("platform", "")
     content = post.get("content", "")
     post_id = post.get("id")
     account_id = post.get("account_id")
     image_url = post.get("image_url")
+    retry_count = post.get("retry_count", 0)
 
-    logger.info("Publishing post id=%s platform=%s", post_id, platform)
+    logger.info("Publishing post id=%s platform=%s attempt=%d", post_id, platform, retry_count + 1)
+
+    # Mark as publishing to prevent double-publish
+    await _update_post(post_id, {"status": "publishing"})
 
     account: Dict[str, Any] = {}
     if account_id:
         try:
-            async with httpx.AsyncClient() as client:
-                resp = await client.get(
-                    f"{SUPABASE_URL}/rest/v1/publisher_accounts",
-                    headers=_service_headers(),
-                    params={"id": f"eq.{account_id}"},
-                )
-            resp.raise_for_status()
-            rows = resp.json()
-            if rows:
-                account = rows[0]
+            account = await _fetch_account(account_id)
         except Exception as e:
             logger.error("Failed to fetch account %s: %s", account_id, e)
-            await _mark_post_failed(post_id, str(e))
+            await _handle_failure(post_id, retry_count, str(e))
             return
 
     try:
         provider = get_provider(platform, account)
         result = await provider.publish(content, image_url)
-        await _mark_post_published(post_id, result.platform_post_id)
-        logger.info(
-            "Post %s published on %s (platform_post_id=%s)",
-            post_id, platform, result.platform_post_id,
-        )
+        await _update_post(post_id, {
+            "status": "published",
+            "published_at": datetime.now(timezone.utc).isoformat(),
+            "platform_post_id": result.platform_post_id,
+            "retry_count": retry_count,
+            "next_retry_at": None,
+        })
+        logger.info("Post %s published (platform_post_id=%s)", post_id, result.platform_post_id)
+
     except Exception as e:
         logger.error("Failed to publish post %s: %s", post_id, e)
-        await _mark_post_failed(post_id, str(e))
+        await _handle_failure(post_id, retry_count, str(e))
 
 
-async def _mark_post_published(post_id: str, platform_post_id: Optional[str] = None) -> None:
-    update: Dict[str, Any] = {"status": "published"}
-    if platform_post_id:
-        update["platform_post_id"] = platform_post_id
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.patch(
-                f"{SUPABASE_URL}/rest/v1/posts",
-                headers=_service_headers(),
-                params={"id": f"eq.{post_id}"},
-                json=update,
-            )
-    except Exception as e:
-        logger.error("Failed to mark post %s as published: %s", post_id, e)
+async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
+    next_count = retry_count + 1
 
+    if next_count >= MAX_RETRIES:
+        logger.warning("Post %s exhausted %d retries — marking terminal failed", post_id, MAX_RETRIES)
+        await _update_post(post_id, {
+            "status": "failed",
+            "retry_count": next_count,
+            "next_retry_at": None,
+        })
+        return
 
-async def _mark_post_failed(post_id: str, reason: str) -> None:
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.patch(
-                f"{SUPABASE_URL}/rest/v1/posts",
-                headers=_service_headers(),
-                params={"id": f"eq.{post_id}"},
-                json={"status": "failed"},
-            )
-    except Exception as e:
-        logger.error("Failed to mark post %s as failed: %s", post_id, e)
+    delay_minutes = RETRY_DELAYS[retry_count] if retry_count < len(RETRY_DELAYS) else RETRY_DELAYS[-1]
+    next_retry_at = (datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)).isoformat()
+
+    logger.info(
+        "Post %s failed (attempt %d/%d), retrying in %d min at %s",
+        post_id, next_count, MAX_RETRIES, delay_minutes, next_retry_at,
+    )
+    await _update_post(post_id, {
+        "status": "retrying",
+        "retry_count": next_count,
+        "next_retry_at": next_retry_at,
+    })
 
 
 async def check_and_publish_scheduled_posts() -> None:
-    from datetime import datetime, timezone
-
     now = datetime.now(timezone.utc).isoformat()
-    logger.debug("Checking scheduled posts at %s", now)
+    logger.debug("Checking scheduled/retrying posts at %s", now)
 
     try:
         async with httpx.AsyncClient() as client:
+            # Fetch posts that are scheduled OR retrying and due
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/posts",
                 headers=_service_headers(),
                 params={
-                    "status": "eq.scheduled",
+                    "or": f"(status.eq.scheduled,and(status.eq.retrying,next_retry_at.lte.{now}))",
                     "scheduled_at": f"lte.{now}",
                     "order": "scheduled_at.asc",
                 },
@@ -128,7 +163,6 @@ async def check_and_publish_scheduled_posts() -> None:
 
 async def refresh_analytics() -> None:
     from services.analytics import fetch_telegram_channel_stats, fetch_linkedin_post_stats
-    from datetime import datetime, timezone
 
     logger.info("Starting analytics refresh")
 
@@ -151,7 +185,6 @@ async def refresh_analytics() -> None:
         return
 
     if not posts:
-        logger.debug("Analytics refresh: no published posts found")
         return
 
     account_ids = list({p["account_id"] for p in posts if p.get("account_id")})
