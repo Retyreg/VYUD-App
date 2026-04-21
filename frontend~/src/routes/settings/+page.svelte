@@ -16,6 +16,8 @@
 	let vkName = ''; let vkToken = ''; let vkGroupId = '';
 
 	let submitting = false;
+	let deletingId: string | null = null;
+	let confirmDeleteId: string | null = null;
 
 	async function loadAccounts() {
 		loading = true;
@@ -29,6 +31,19 @@
 	}
 
 	onMount(loadAccounts);
+
+	async function deleteAccount(id: string) {
+		deletingId = id;
+		confirmDeleteId = null;
+		error = ''; success = '';
+		try {
+			const res = await apiFetch(`/api/accounts/${id}`, { method: 'DELETE' });
+			if (!res.ok) { const d = await res.json(); error = d.detail || 'Delete failed'; return; }
+			success = 'Аккаунт удалён';
+			await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { deletingId = null; }
+	}
 
 	async function addTelegram() {
 		if (!tgName || !tgToken || !tgChatId) { error = 'Fill all Telegram fields'; return; }
@@ -127,16 +142,47 @@
 			</div>
 		{:else}
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-				{#each accounts as acc}
+				{#each accounts as acc (acc.id)}
 					<div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-						<div class="flex items-center gap-3 mb-2">
-							<span class="w-8 h-8 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
-								{acc.platform[0].toUpperCase()}
-							</span>
-							<div>
-								<p class="font-medium text-gray-100 text-sm">{acc.name}</p>
-								<p class="text-xs text-gray-400 capitalize">{acc.platform}</p>
+						<div class="flex items-center justify-between gap-3">
+							<div class="flex items-center gap-3 min-w-0">
+								<span class="w-8 h-8 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">
+									{acc.platform[0].toUpperCase()}
+								</span>
+								<div class="min-w-0">
+									<p class="font-medium text-gray-100 text-sm truncate">{acc.name}</p>
+									<p class="text-xs text-gray-400 capitalize">{acc.platform}</p>
+								</div>
 							</div>
+
+							<!-- Delete button -->
+							{#if confirmDeleteId === acc.id}
+								<div class="flex gap-1 shrink-0">
+									<button
+										on:click={() => deleteAccount(acc.id)}
+										disabled={deletingId === acc.id}
+										class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg transition-colors"
+									>
+										{deletingId === acc.id ? '...' : 'Да'}
+									</button>
+									<button
+										on:click={() => confirmDeleteId = null}
+										class="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors"
+									>
+										Нет
+									</button>
+								</div>
+							{:else}
+								<button
+									on:click={() => confirmDeleteId = acc.id}
+									class="shrink-0 p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors"
+									title="Удалить аккаунт"
+								>
+									<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+										<path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+									</svg>
+								</button>
+							{/if}
 						</div>
 					</div>
 				{/each}
