@@ -162,7 +162,7 @@ async def check_and_publish_scheduled_posts() -> None:
 
 
 async def refresh_analytics() -> None:
-    from services.analytics import fetch_telegram_channel_stats, fetch_linkedin_post_stats
+    from services.analytics import fetch_telegram_channel_stats, fetch_linkedin_post_stats, fetch_vk_post_stats
 
     logger.info("Starting analytics refresh")
 
@@ -225,6 +225,12 @@ async def refresh_analytics() -> None:
                 token = account.get("token", os.getenv("LINKEDIN_ACCESS_TOKEN", ""))
                 if token:
                     metrics = await fetch_linkedin_post_stats(token, platform_post_id)
+
+            elif platform == "vk" and platform_post_id:
+                token = account.get("token", os.getenv("VK_ACCESS_TOKEN", ""))
+                owner_id = account.get("channel_id", "")
+                if token and owner_id:
+                    metrics = await fetch_vk_post_stats(token, owner_id, platform_post_id)
 
             if not metrics:
                 continue

@@ -171,3 +171,36 @@ async def _huggingface(prompt: str, model: str, system: str) -> str:
         )
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"].strip()
+
+
+async def generate_image(prompt: str, size: str = "1024x1024") -> str:
+    """Generate an image via DALL-E 3 and return the URL.
+
+    Args:
+        prompt: Image description.
+        size: "1024x1024", "1792x1024", or "1024x1792".
+
+    Returns:
+        Public image URL (valid ~1 hour from OpenAI CDN).
+    """
+    if not OPENAI_API_KEY:
+        raise ValueError("OPENAI_API_KEY not configured")
+
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.post(
+            "https://api.openai.com/v1/images/generations",
+            headers={
+                "Authorization": f"Bearer {OPENAI_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "dall-e-3",
+                "prompt": prompt,
+                "n": 1,
+                "size": size,
+                "quality": "standard",
+                "response_format": "url",
+            },
+        )
+    resp.raise_for_status()
+    return resp.json()["data"][0]["url"]

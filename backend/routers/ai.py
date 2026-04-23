@@ -213,3 +213,32 @@ async def generate_content_plan(req: ContentPlanRequest):
     except Exception as e:
         logger.error("Content plan generation error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class GenerateImageRequest(BaseModel):
+    prompt: str
+    platform: str = "telegram"
+    size: str = "1024x1024"
+
+
+@router.post("/generate-image")
+async def generate_image_endpoint(req: GenerateImageRequest):
+    """Generate an image via DALL-E 3 based on post topic."""
+    from services.ai import generate_image
+
+    # Auto-pick best size per platform
+    size_map = {
+        "telegram": "1024x1024",
+        "linkedin": "1792x1024",  # landscape for LinkedIn feed
+        "vk": "1024x1024",
+    }
+    size = size_map.get(req.platform, "1024x1024") if req.size == "auto" else req.size
+
+    try:
+        url = await generate_image(req.prompt, size=size)
+        return {"url": url, "prompt": req.prompt}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error("Image generation error: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))

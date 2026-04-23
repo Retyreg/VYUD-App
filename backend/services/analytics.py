@@ -77,3 +77,48 @@ async def fetch_linkedin_post_stats(access_token: str, post_id: str) -> Dict[str
         "views": 0,     # requires r_organization_social scope; not fetched here
         "subscribers": 0,
     }
+
+
+async def fetch_vk_post_stats(access_token: str, owner_id: str, post_id: str) -> dict:
+    """Fetch likes, views, comments, reposts for a VK wall post.
+
+    Args:
+        access_token: VK API token with wall access.
+        owner_id: Group or user ID (e.g. "-235903023").
+        post_id: Numeric post ID returned when publishing.
+
+    Returns:
+        Metrics dict compatible with analytics table schema.
+    """
+    posts_param = f"{owner_id}_{post_id}"
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.get(
+            "https://api.vk.com/method/wall.getById",
+            params={
+                "posts": posts_param,
+                "access_token": access_token,
+                "v": "5.199",
+            },
+        )
+
+    if not resp.is_success:
+        logger.warning("VK wall.getById HTTP %s for post %s", resp.status_code, posts_param)
+        return {"likes": 0, "comments": 0, "shares": 0, "views": 0, "subscribers": 0}
+
+    data = resp.json()
+    if "error" in data:
+        logger.warning("VK API error for post %s: %s", posts_param, data["error"])
+        return {"likes": 0, "comments": 0, "shares": 0, "views": 0, "subscribers": 0}
+
+    posts = data.get("response", {}).get("items", [])
+    if not posts:
+        return {"likes": 0, "comments": 0, "shares": 0, "views": 0, "subscribers": 0}
+
+    p = posts[0]
+    return {
+        "likes":      p.get("likes", {}).get("count", 0),
+        "comments":   p.get("comments", {}).get("count", 0),
+        "shares":     p.get("reposts", {}).get("count", 0),
+        "views":      p.get("views", {}).get("count", 0),
+        "subscribers": 0,
+    }

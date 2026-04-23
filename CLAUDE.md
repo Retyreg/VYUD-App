@@ -11,7 +11,7 @@
 - **URL:** https://publisher.vyud.tech
 - **Репозиторий:** https://github.com/Retyreg/VYUD-AI-Scheduler
 - **Версия:** v2.1
-- **Сервер:** `38.180.243.126` (Ubuntu 22.04)
+- **Сервер:** `188.116.20.174` (Ubuntu 22.04)
 - **Часть экосистемы:** VYUD AI (vyud.tech, app.vyud.online, crm.vyud.online)
 
 ### Целевые платформы постинга
@@ -250,7 +250,7 @@ draft → scheduled → publishing → published
 
 ### Backend
 ```bash
-ssh root@38.180.243.126 '
+ssh root@188.116.20.174 '
   cd /root/publisher_app && \
   git pull origin main && \
   systemctl restart publisher-api && \
@@ -261,7 +261,7 @@ ssh root@38.180.243.126 '
 
 ### Frontend
 ```bash
-ssh root@38.180.243.126 '
+ssh root@188.116.20.174 '
   cd /root/publisher_app/frontend~ && \
   git pull origin main && \
   npm run build && \
@@ -272,18 +272,18 @@ ssh root@38.180.243.126 '
 ### Healthcheck
 ```bash
 curl -s https://publisher.vyud.tech/api/health
-curl -s http://38.180.243.126:8000/api/ai/models | jq
+curl -s http://188.116.20.174:8000/api/ai/models | jq
 ```
 
 ### Логи
 ```bash
-ssh root@38.180.243.126 'journalctl -u publisher-api -f --since "5 min ago"'
-ssh root@38.180.243.126 'journalctl -u publisher-frontend -f --since "5 min ago"'
+ssh root@188.116.20.174 'journalctl -u publisher-api -f --since "5 min ago"'
+ssh root@188.116.20.174 'journalctl -u publisher-frontend -f --since "5 min ago"'
 ```
 
 ### Экстренный рестарт
 ```bash
-ssh root@38.180.243.126 'systemctl restart publisher-api publisher-frontend nginx'
+ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend nginx'
 ```
 
 ---
@@ -338,7 +338,7 @@ ssh root@38.180.243.126 'systemctl restart publisher-api publisher-frontend ngin
 |**VYUD HIRE**| @VyudHireBot | AI-powered платформа управления талантами
 
 **VPS основной VYUD AI:** `38.180.229.254`
-**VPS Publisher:** `38.180.243.126`
+**VPS Publisher:** `188.116.20.174`
 **VPS VYUD HIRE:** 78.140.246.158
 ---
 

@@ -31,6 +31,12 @@
 	let error = '';
 	let successMsg = '';
 
+	let imageUrl = '';
+	let imagePreview = '';
+	let uploadingImage = false;
+	let generatingImage = false;
+	let fileInput: HTMLInputElement;
+
 	const PLATFORMS = ['telegram', 'linkedin', 'vk'];
 	$: TONES = [
 		{ value: 'professional', label: $t('tone.professional') },
@@ -56,7 +62,6 @@
 	$: filteredAccounts = accounts.filter((a) => a.platform === platform);
 	$: filteredPrompts = prompts.filter(p => p.platform === 'all' || p.platform === platform || !p.platform);
 
-	// Apply variable substitution for {{variable}} and {variable} formats
 	function applyPromptTemplate(template: string): string {
 		return template
 			.replace(/\{\{?topic\}?\}/g, topic)
@@ -64,6 +69,47 @@
 			.replace(/\{\{?tone\}?\}/g, tone)
 			.replace(/\{\{?language\}?\}/g, language)
 			.replace(/\{\{?max_chars\}?\}/g, platform === 'telegram' ? '1200' : platform === 'linkedin' ? '1300' : '1000');
+	}
+
+	function removeImage() {
+		imageUrl = '';
+		imagePreview = '';
+		if (fileInput) fileInput.value = '';
+	}
+
+	async function handleFileSelect(e: Event) {
+		const input = e.target as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		imagePreview = URL.createObjectURL(file);
+		uploadingImage = true;
+		error = '';
+		try {
+			const form = new FormData();
+			form.append('file', file);
+			const res = await apiFetch('/api/media/upload', { method: 'POST', body: form });
+			const data = await res.json();
+			if (!res.ok) { error = data.detail || 'Upload failed'; imagePreview = ''; return; }
+			imageUrl = data.url;
+		} catch (e: any) { error = e.message || 'Upload error'; imagePreview = ''; }
+		finally { uploadingImage = false; }
+	}
+
+	async function generateImage() {
+		if (!generatedPost && !topic) { error = 'Сначала сгенерируйте пост или введите тему'; return; }
+		generatingImage = true; error = '';
+		try {
+			const prompt = generatedPost ? generatedPost.slice(0, 300) : topic;
+			const res = await apiFetch('/api/ai/generate-image', {
+				method: 'POST',
+				body: JSON.stringify({ prompt, platform })
+			});
+			const data = await res.json();
+			if (!res.ok) { error = data.detail || 'Image generation failed'; return; }
+			imageUrl = data.url;
+			imagePreview = data.url;
+		} catch (e: any) { error = e.message || 'Error'; }
+		finally { generatingImage = false; }
 	}
 
 	async function generatePost() {
@@ -103,7 +149,9 @@
 	async function savePostAsDraft() {
 		if (!generatedPost) return;
 		try {
-			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify({ content: generatedPost, platform, status: 'draft' }) });
+			const body: Record<string, any> = { content: generatedPost, platform, status: 'draft' };
+			if (imageUrl) body.image_url = imageUrl;
+			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			if (res.ok) successMsg = $t('create.saved');
 			else { const d = await res.json(); error = d.detail || 'Error'; }
 		} catch (e: any) { error = e.message; }
@@ -115,6 +163,7 @@
 		try {
 			const body: Record<string, any> = { content: generatedPost, platform, status: 'scheduled', scheduled_at: new Date(scheduledAt).toISOString() };
 			if (publishAccountId) body.account_id = publishAccountId;
+			if (imageUrl) body.image_url = imageUrl;
 			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			if (res.ok) { successMsg = $t('create.scheduled'); scheduledAt = ''; }
 			else { const d = await res.json(); error = d.detail || 'Error'; }
@@ -128,6 +177,7 @@
 		try {
 			const body: Record<string, any> = { content: generatedPost, platform, status: 'published' };
 			if (publishAccountId) body.account_id = publishAccountId;
+			if (imageUrl) body.image_url = imageUrl;
 			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			if (res.ok) successMsg = $t('create.published');
 			else { const d = await res.json(); error = d.detail || 'Error'; }
@@ -265,6 +315,29 @@
 					<textarea bind:value={generatedPost} rows="10"
 						class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
 					<p class="text-right text-xs text-gray-500 -mt-2">{generatedPost.length} {$t('chars')}</p>
+
+					<!-- Image section -->
+					<div>
+						<label class="block text-sm text-gray-400 mb-2">Изображение к посту</label>
+						{#if imagePreview}
+							<div class="relative mb-2">
+								<img src={imagePreview} alt="preview" class="w-full max-h-48 object-cover rounded-xl" />
+								<button on:click={removeImage} class="absolute top-2 right-2 bg-red-600 hover:bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs">✕</button>
+							</div>
+						{/if}
+						<div class="flex gap-2">
+							<label class="flex-1 cursor-pointer">
+								<input bind:this={fileInput} type="file" accept="image/*" class="hidden" on:change={handleFileSelect} />
+								<span class="flex items-center justify-center gap-1 w-full bg-gray-700 hover:bg-gray-600 text-gray-300 text-xs font-medium rounded-xl py-2 transition-colors {uploadingImage ? 'opacity-60' : ''}">
+									{uploadingImage ? 'Загрузка...' : '📎 Загрузить'}
+								</span>
+							</label>
+							<button on:click={generateImage} disabled={generatingImage}
+								class="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-60 text-white text-xs font-medium rounded-xl py-2 transition-colors">
+								{generatingImage ? 'Генерация...' : '🎨 DALL-E'}
+							</button>
+						</div>
+					</div>
 
 					{#if filteredAccounts.length > 0}
 						<div>
