@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from services.ai import AVAILABLE_MODELS, generate_text
+from services.prompt_renderer import render_prompt
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -115,15 +116,22 @@ async def generate_post(req: GeneratePostRequest):
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
     lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
 
+    template_vars = {
+        "topic":    req.topic,
+        "platform": req.platform,
+        "language": lang_name,
+        "tone":     tone_desc,
+        "max_chars": length_guide,
+        "length":   length_guide,
+        "context":  "",
+        "audience": "",
+        "goal":     "",
+        "author_style": "",
+        "examples": "",
+    }
+
     if req.prompt_template:
-        prompt = (
-            req.prompt_template
-            .replace("{topic}", req.topic)
-            .replace("{platform}", req.platform)
-            .replace("{length}", length_guide)
-            .replace("{tone}", tone_desc)
-            .replace("{language}", lang_name)
-        )
+        prompt = render_prompt(req.prompt_template, template_vars)
     else:
         prompt = (
             f"Напиши пост для {req.platform} на тему: {req.topic}\n\n"

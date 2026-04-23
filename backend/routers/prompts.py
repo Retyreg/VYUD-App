@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from jinja2 import TemplateSyntaxError
+from services.prompt_renderer import render_prompt, list_variables
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -89,6 +91,23 @@ async def update_prompt(prompt_id: str, data: PromptUpdate):
         logger.error("Error updating prompt: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
+
+
+
+class PromptPreviewRequest(BaseModel):
+    template: str
+    variables: dict = {}
+
+
+@router.post("/preview")
+async def preview_prompt(data: PromptPreviewRequest):
+    """Render a prompt template with test variables and return the result."""
+    try:
+        rendered = render_prompt(data.template, data.variables)
+        vars_found = list_variables(data.template)
+        return {"rendered": rendered, "variables_found": vars_found}
+    except TemplateSyntaxError as e:
+        raise HTTPException(status_code=422, detail=f"Template syntax error: {e.message} (line {e.lineno})")
 
 @router.delete("/{prompt_id}", status_code=204)
 async def delete_prompt(prompt_id: str):
