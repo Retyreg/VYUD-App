@@ -1,0 +1,10 @@
+-- Seed: системные промты VYUD Publisher v2
+-- Дата: 2026-04-24
+-- Выполнено через Supabase MCP (execute_sql)
+--
+-- 4 author_style: Практик, Аналитик, Провокатор, Рассказчик
+-- 11 post: telegram x4, linkedin x3, vk x4
+-- 1 post: all/build_audience (универсальный)
+-- 1 content_plan: all/content_plan
+-- Итого: 17 системных промтов
+-- Старые is_system: is_default = false
