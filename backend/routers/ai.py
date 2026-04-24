@@ -1,6 +1,7 @@
 """AI router — multi-provider LLM content generation."""
 
 import json
+import os
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -12,6 +13,27 @@ from services.prompt_renderer import render_prompt
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
+
+async def _resolve_author_style(author_style_id: str) -> str:
+    """Fetch author_style prompt text from DB by id."""
+    if not author_style_id or not SUPABASE_URL:
+        return ""
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/prompts",
+                headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
+                params={"id": f"eq.{author_style_id}", "select": "content", "limit": "1"},
+            )
+        data = resp.json()
+        return data[0]["content"] if data else ""
+    except Exception:
+        return ""
+
 
 # ─── Платформо-специфичные конфигурации ───────────────────────────────────────
 
@@ -87,9 +109,15 @@ class GeneratePostRequest(BaseModel):
     platform: str = "telegram"
     model: str = "llama-3.3-70b-versatile"
     prompt_template: Optional[str] = None
+    prompt_id: Optional[str] = None
     tone: Optional[str] = "professional"
     length: Optional[str] = "medium"
-    language: Optional[str] = "ru"       # ← добавлено, фронт уже шлёт
+    language: Optional[str] = "ru"
+    context: Optional[str] = None
+    audience: Optional[str] = None
+    goal: Optional[str] = None
+    author_style_id: Optional[str] = None
+    examples: Optional[str] = None
 
 class ContentPlanRequest(BaseModel):
     topic: str
@@ -97,8 +125,13 @@ class ContentPlanRequest(BaseModel):
     model: str = "llama-3.3-70b-versatile"
     days: int = 7
     posts_per_day: int = 1
-    tone: Optional[str] = "professional"  # ← добавлено
-    language: Optional[str] = "ru"        # ← добавлено
+    tone: Optional[str] = "professional"
+    language: Optional[str] = "ru"
+    context: Optional[str] = None
+    audience: Optional[str] = None
+    goal: Optional[str] = None
+    author_style_id: Optional[str] = None
+    examples: Optional[str] = None
 
 
 # ─── Эндпоинты ────────────────────────────────────────────────────────────────
@@ -116,18 +149,20 @@ async def generate_post(req: GeneratePostRequest):
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
     lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
 
+    author_style_text = await _resolve_author_style(req.author_style_id or "")
+
     template_vars = {
-        "topic":    req.topic,
-        "platform": req.platform,
-        "language": lang_name,
-        "tone":     tone_desc,
-        "max_chars": length_guide,
-        "length":   length_guide,
-        "context":  "",
-        "audience": "",
-        "goal":     "",
-        "author_style": "",
-        "examples": "",
+        "topic":        req.topic,
+        "platform":     req.platform,
+        "language":     lang_name,
+        "tone":         tone_desc,
+        "max_chars":    length_guide,
+        "length":       length_guide,
+        "context":      req.context or "",
+        "audience":     req.audience or "",
+        "goal":         req.goal or "",
+        "author_style": author_style_text,
+        "examples":     req.examples or "",
     }
 
     if req.prompt_template:
@@ -152,7 +187,7 @@ async def generate_post(req: GeneratePostRequest):
 
     try:
         text = await generate_text(prompt=prompt, model=req.model, system=system)
-        return {"content": text, "model": req.model, "platform": req.platform}
+        return {"content": text, "model": req.model, "platform": req.platform, "prompt_id": req.prompt_id}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -167,9 +202,22 @@ async def generate_content_plan(req: ContentPlanRequest):
     total_posts = req.days * req.posts_per_day
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
     lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
+    author_style_text = await _resolve_author_style(req.author_style_id or "")
+
+    extra_context = []
+    if req.context:
+        extra_context.append("Context: " + req.context)
+    if req.audience:
+        extra_context.append("Audience: " + req.audience)
+    if req.goal:
+        extra_context.append("Goal: " + req.goal)
+    if author_style_text:
+        extra_context.append("Author style:\n" + author_style_text)
+    extra_block = ("\n".join(extra_context) + "\n") if extra_context else ""
 
     prompt = (
         f"Создай контент-план на {req.days} дней для {req.platform} на тему: {req.topic}\n"
+        f"{extra_block}"
         f"Язык постов: {lang_name}\n"
         f"Тон: {tone_desc}\n"
         f"Количество постов: ровно {total_posts} штук, по {req.posts_per_day} в день.\n\n"
