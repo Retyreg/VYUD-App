@@ -3,8 +3,8 @@
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
 
-	type Account = { id: string; name: string; platform: string; created_at: string };
-	type Prompt = { id: string; name: string; platform: string; content: string; is_default?: boolean };
+	type Account = { id: string; name: string; platform: string; channel_id?: string };
+	type Prompt = { id: string; name: string; platform: string; content: string; type?: string; is_default?: boolean; is_system?: boolean; goal?: string };
 
 	// Accounts
 	let accounts: Account[] = [];
@@ -13,10 +13,26 @@
 	// Prompts
 	let prompts: Prompt[] = [];
 	let loadingPrompts = true;
-	let newPromptName = ''; let newPromptPlatform = 'all'; let newPromptContent = '';
+	let promptSubTab: 'templates' | 'styles' = 'templates';
+
+	// Create prompt form
+	let newPromptName = '';
+	let newPromptPlatform = 'all';
+	let newPromptType: 'post' | 'author_style' = 'post';
+	let newPromptGoal = '';
+	let newPromptContent = '';
+
+	// Edit prompt
 	let editPromptId: string | null = null;
-	let editPrompt: Prompt = { id: '', name: '', platform: 'all', content: '' };
+	let editPrompt: Prompt = { id: '', name: '', platform: 'all', content: '', type: 'post' };
+	let editPromptGoal = '';
+
+	// Preview
+	let previewResult = '';
+	let previewLoading = false;
+
 	let promptSubmitting = false;
+	let forkingId: string | null = null;
 	let confirmDeletePromptId: string | null = null;
 
 	let error = '';
@@ -39,6 +55,20 @@
 	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID' };
 	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400' };
 	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk'];
+	const GOAL_OPTIONS = [
+		{ value: '', label: '— Не задана —' },
+		{ value: 'build_audience',   label: 'Рост аудитории' },
+		{ value: 'generate_leads',   label: 'Лидогенерация' },
+		{ value: 'share_insight',    label: 'Поделиться экспертизой' },
+		{ value: 'start_discussion', label: 'Запустить дискуссию' },
+		{ value: 'entertain',        label: 'Развлечь' },
+		{ value: 'content_plan',     label: 'Контент-план' },
+	];
+	const VARIABLE_HINTS = '{{topic}}  {{context}}  {{audience}}  {{goal}}  {{author_style}}  {{examples}}  {{platform}}  {{language}}  {{max_chars}}  {{tone}}';
+
+	$: templatePrompts = prompts.filter(p => p.type === 'post' || !p.type);
+	$: stylePrompts = prompts.filter(p => p.type === 'author_style');
+	$: visiblePrompts = promptSubTab === 'templates' ? templatePrompts : stylePrompts;
 
 	async function loadAccounts() {
 		loadingAccounts = true; error = '';
@@ -95,7 +125,7 @@
 			const res = await apiFetch('/api/accounts/telegram', { method: 'POST', body: JSON.stringify({ name: tgName, bot_token: tgToken, channel_id: tgChatId }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'Telegram ' + $t('set.connect') + '!'; tgName = ''; tgToken = ''; tgChatId = ''; await loadAccounts();
+			success = 'Telegram подключён!'; tgName = ''; tgToken = ''; tgChatId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -107,7 +137,7 @@
 			const res = await apiFetch('/api/accounts/linkedin', { method: 'POST', body: JSON.stringify({ name: liName, access_token: liToken, profile_id: liProfileId }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'LinkedIn ' + $t('set.connect') + '!'; liName = ''; liToken = ''; liProfileId = ''; await loadAccounts();
+			success = 'LinkedIn подключён!'; liName = ''; liToken = ''; liProfileId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -119,7 +149,7 @@
 			const res = await apiFetch('/api/accounts/vk', { method: 'POST', body: JSON.stringify({ name: vkName, access_token: vkToken, group_id: vkGroupId || null }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'VK ' + $t('set.connect') + '!'; vkName = ''; vkToken = ''; vkGroupId = ''; await loadAccounts();
+			success = 'VK подключён!'; vkName = ''; vkToken = ''; vkGroupId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -129,25 +159,73 @@
 		if (!newPromptName || !newPromptContent) { error = 'Заполни название и текст промпта'; return; }
 		promptSubmitting = true; error = ''; success = '';
 		try {
-			const res = await apiFetch('/api/prompts/', { method: 'POST', body: JSON.stringify({ name: newPromptName, platform: newPromptPlatform, content: newPromptContent }) });
+			const body: Record<string, any> = { name: newPromptName, platform: newPromptPlatform, content: newPromptContent, type: newPromptType };
+			if (newPromptType === 'post' && newPromptGoal) body.goal = newPromptGoal;
+			const res = await apiFetch('/api/prompts/', { method: 'POST', body: JSON.stringify(body) });
 			if (!res.ok) { const d = await res.json(); error = d.detail || 'Error'; return; }
-			success = 'Промпт создан'; newPromptName = ''; newPromptContent = ''; newPromptPlatform = 'all'; await loadPrompts();
+			success = 'Промпт создан';
+			newPromptName = ''; newPromptContent = ''; newPromptPlatform = 'all'; newPromptGoal = '';
+			newPromptType = promptSubTab === 'styles' ? 'author_style' : 'post';
+			await loadPrompts();
 		} catch (e: any) { error = e.message; }
 		finally { promptSubmitting = false; }
 	}
 
-	function startEditPrompt(p: Prompt) { editPromptId = p.id; editPrompt = { ...p }; confirmDeletePromptId = null; }
-	function cancelEditPrompt() { editPromptId = null; }
+	function startEditPrompt(p: Prompt) {
+		editPromptId = p.id;
+		editPrompt = { ...p };
+		editPromptGoal = p.goal || '';
+		confirmDeletePromptId = null;
+		previewResult = '';
+	}
+	function cancelEditPrompt() { editPromptId = null; previewResult = ''; }
 
 	async function savePrompt() {
 		if (!editPrompt.name || !editPrompt.content) { error = 'Название и текст обязательны'; return; }
 		promptSubmitting = true; error = ''; success = '';
 		try {
-			const res = await apiFetch(`/api/prompts/${editPrompt.id}`, { method: 'PATCH', body: JSON.stringify({ name: editPrompt.name, platform: editPrompt.platform, content: editPrompt.content }) });
+			const body: Record<string, any> = { name: editPrompt.name, platform: editPrompt.platform, content: editPrompt.content };
+			if (editPromptGoal) body.goal = editPromptGoal;
+			const res = await apiFetch(`/api/prompts/${editPrompt.id}`, { method: 'PATCH', body: JSON.stringify(body) });
 			if (!res.ok) { const d = await res.json(); error = d.detail || 'Error'; return; }
-			success = 'Промпт сохранён'; editPromptId = null; await loadPrompts();
+			success = 'Промпт сохранён'; editPromptId = null; previewResult = ''; await loadPrompts();
 		} catch (e: any) { error = e.message; }
 		finally { promptSubmitting = false; }
+	}
+
+	async function previewPrompt(content: string, platform: string) {
+		previewLoading = true; previewResult = '';
+		try {
+			const res = await apiFetch('/api/prompts/preview', {
+				method: 'POST',
+				body: JSON.stringify({
+					template: content,
+					variables: { topic: 'Тестовая тема', platform: platform || 'telegram', language: 'ru', context: 'Тестовый контекст' }
+				})
+			});
+			const data = await res.json();
+			if (!res.ok) { error = data.detail || 'Preview error'; return; }
+			previewResult = data.rendered;
+		} catch (e: any) { error = e.message; }
+		finally { previewLoading = false; }
+	}
+
+	async function forkPrompt(p: Prompt) {
+		forkingId = p.id; error = ''; success = '';
+		try {
+			const body: Record<string, any> = {
+				name: 'Моя версия: ' + p.name,
+				platform: p.platform || 'all',
+				content: p.content,
+				type: p.type || 'post',
+			};
+			if (p.goal) body.goal = p.goal;
+			const res = await apiFetch('/api/prompts/', { method: 'POST', body: JSON.stringify(body) });
+			if (!res.ok) { const d = await res.json(); error = d.detail || 'Error'; return; }
+			success = 'Копия создана — найдёшь её в списке';
+			await loadPrompts();
+		} catch (e: any) { error = e.message; }
+		finally { forkingId = null; }
 	}
 
 	async function deletePrompt(id: string) {
@@ -225,8 +303,8 @@
 										<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
 									</button>
 									{#if confirmDeleteId === acc.id}
-										<button on:click={() => deleteAccount(acc.id)} disabled={deletingId === acc.id} class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg transition-colors">{deletingId === acc.id ? '...' : 'Удалить?'}</button>
-										<button on:click={() => confirmDeleteId = null} class="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors">Нет</button>
+										<button on:click={() => deleteAccount(acc.id)} disabled={deletingId === acc.id} class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white rounded-lg">{deletingId === acc.id ? '...' : 'Удалить?'}</button>
+										<button on:click={() => confirmDeleteId = null} class="px-2 py-1 text-xs bg-gray-700 text-gray-300 rounded-lg">Нет</button>
 									{:else}
 										<button on:click={() => { confirmDeleteId = acc.id; editingId = null; }} class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors" title="Удалить">
 											<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -274,19 +352,45 @@
 
 	<!-- ── Prompts ── -->
 	{:else if activeTab === 'prompts'}
+		<!-- Sub-tabs: Шаблоны / Стили автора -->
+		<div class="flex gap-1 mb-5 bg-gray-800 rounded-xl p-1 w-fit">
+			<button on:click={() => { promptSubTab = 'templates'; newPromptType = 'post'; }}
+				class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {promptSubTab === 'templates' ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}">
+				Шаблоны ({templatePrompts.length})
+			</button>
+			<button on:click={() => { promptSubTab = 'styles'; newPromptType = 'author_style'; }}
+				class="px-4 py-2 rounded-lg text-sm font-medium transition-colors {promptSubTab === 'styles' ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}">
+				Стили автора ({stylePrompts.length})
+			</button>
+		</div>
+
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 			<!-- Create new prompt -->
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 h-fit">
-				<h3 class="font-semibold text-violet-300 mb-4">✨ Новый промпт</h3>
+				<h3 class="font-semibold text-violet-300 mb-4">✨ {promptSubTab === 'templates' ? 'Новый шаблон' : 'Новый стиль автора'}</h3>
 				<div class="flex flex-col gap-3">
-					<input bind:value={newPromptName} placeholder="Название (например: Экспертный пост)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+					<input bind:value={newPromptName} placeholder={promptSubTab === 'templates' ? 'Название (напр: Экспертный пост TG)' : 'Название (напр: Практик с опытом)'}
+						class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
 					<select bind:value={newPromptPlatform} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full">
 						{#each PROMPT_PLATFORMS as p}<option value={p}>{p === 'all' ? 'Все платформы' : p}</option>{/each}
 					</select>
-					<textarea bind:value={newPromptContent} rows="8" placeholder="Текст промпта. Используй переменные: &#123;&#123;topic&#125;&#125;, &#123;&#123;platform&#125;&#125;, &#123;&#123;tone&#125;&#125;, &#123;&#123;language&#125;&#125;"
+					{#if promptSubTab === 'templates'}
+					<select bind:value={newPromptGoal} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full">
+						{#each GOAL_OPTIONS as g}<option value={g.value}>{g.label}</option>{/each}
+					</select>
+					{/if}
+					<!-- Variable hints -->
+					<div class="bg-gray-800/50 border border-gray-700 rounded-lg px-3 py-2">
+						<p class="text-xs text-gray-500 mb-1">Доступные переменные:</p>
+						<p class="text-xs text-violet-400 font-mono leading-relaxed">{VARIABLE_HINTS}</p>
+					</div>
+					<textarea bind:value={newPromptContent} rows="8"
+						placeholder={promptSubTab === 'templates' ? 'Напиши промпт. Используй {{topic}}, {{context}}, {{audience}}...' : 'Опиши стиль автора: манера изложения, что использовать и что избегать...'}
 						class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full resize-y font-mono text-xs"></textarea>
-					<p class="text-xs text-gray-500">Переменные: <code class="text-violet-400">&#123;&#123;topic&#125;&#125; &#123;&#123;platform&#125;&#125; &#123;&#123;tone&#125;&#125; &#123;&#123;language&#125;&#125; &#123;&#123;max_chars&#125;&#125;</code></p>
-					<button on:click={createPrompt} disabled={promptSubmitting} class="bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{promptSubmitting ? 'Создаю...' : 'Создать промпт'}</button>
+					<button on:click={createPrompt} disabled={promptSubmitting}
+						class="bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">
+						{promptSubmitting ? 'Создаю...' : 'Создать'}
+					</button>
 				</div>
 			</div>
 
@@ -294,47 +398,90 @@
 			<div class="lg:col-span-2 flex flex-col gap-3">
 				{#if loadingPrompts}
 					<p class="text-gray-400">{$t('loading')}</p>
-				{:else if prompts.length === 0}
+				{:else if visiblePrompts.length === 0}
 					<div class="text-center py-16 bg-gray-900 border border-gray-800 rounded-2xl">
 						<p class="text-4xl mb-3">📝</p>
-						<p class="text-gray-400 text-sm">Промптов пока нет. Создай первый!</p>
+						<p class="text-gray-400 text-sm">{promptSubTab === 'templates' ? 'Шаблонов пока нет' : 'Стилей автора пока нет'}</p>
 					</div>
 				{:else}
-					{#each prompts as p (p.id)}
+					{#each visiblePrompts as p (p.id)}
 						<div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
 							{#if editPromptId === p.id}
-								<div class="flex flex-col gap-2">
-									<input bind:value={editPrompt.name} placeholder="Название" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
-									<select bind:value={editPrompt.platform} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full">
-										{#each PROMPT_PLATFORMS as pl}<option value={pl}>{pl === 'all' ? 'Все платформы' : pl}</option>{/each}
-									</select>
-									<textarea bind:value={editPrompt.content} rows="6" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full resize-y font-mono"></textarea>
+								<!-- Edit mode -->
+								<div class="flex flex-col gap-3">
+									<input bind:value={editPrompt.name} placeholder="Название"
+										class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
 									<div class="flex gap-2">
-										<button on:click={savePrompt} disabled={promptSubmitting} class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg font-medium">{promptSubmitting ? '...' : 'Сохранить'}</button>
+										<select bind:value={editPrompt.platform} class="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
+											{#each PROMPT_PLATFORMS as pl}<option value={pl}>{pl === 'all' ? 'Все платформы' : pl}</option>{/each}
+										</select>
+										{#if editPrompt.type === 'post' || !editPrompt.type}
+										<select bind:value={editPromptGoal} class="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
+											{#each GOAL_OPTIONS as g}<option value={g.value}>{g.label}</option>{/each}
+										</select>
+										{/if}
+									</div>
+									<!-- Variable hints in edit mode -->
+									<div class="bg-gray-800/50 border border-gray-700 rounded-lg px-3 py-2">
+										<p class="text-xs text-gray-500 mb-1">Доступные переменные:</p>
+										<p class="text-xs text-violet-400 font-mono leading-relaxed">{VARIABLE_HINTS}</p>
+									</div>
+									<textarea bind:value={editPrompt.content} rows="10"
+										class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full resize-y font-mono"></textarea>
+									<!-- Preview -->
+									<button on:click={() => previewPrompt(editPrompt.content, editPrompt.platform)} disabled={previewLoading}
+										class="w-full py-2 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-gray-300 rounded-lg transition-colors">
+										{previewLoading ? 'Генерирую предпросмотр...' : '👁 Предпросмотр с тестовыми данными'}
+									</button>
+									{#if previewResult}
+										<div class="bg-gray-800 border border-violet-800/40 rounded-lg p-3">
+											<p class="text-xs text-violet-400 mb-2 font-medium">Предпросмотр (тестовые данные):</p>
+											<p class="text-xs text-gray-300 whitespace-pre-wrap font-mono">{previewResult}</p>
+										</div>
+									{/if}
+									<div class="flex gap-2">
+										<button on:click={savePrompt} disabled={promptSubmitting}
+											class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg font-medium">
+											{promptSubmitting ? '...' : 'Сохранить'}
+										</button>
 										<button on:click={cancelEditPrompt} class="flex-1 py-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg">Отмена</button>
 									</div>
 								</div>
 							{:else}
+								<!-- View mode -->
 								<div class="flex items-start justify-between gap-3">
 									<div class="min-w-0 flex-1">
-										<div class="flex items-center gap-2 mb-1">
+										<div class="flex items-center gap-2 mb-1 flex-wrap">
+											{#if p.is_system}<span class="text-sm" title="Системный промпт — только чтение">🔒</span>{/if}
 											<p class="font-medium text-gray-100 text-sm">{p.name}</p>
 											{#if p.is_default}<span class="text-xs bg-violet-900/40 text-violet-300 px-2 py-0.5 rounded-full">default</span>{/if}
-											<span class="text-xs text-gray-500 capitalize">{p.platform === 'all' ? 'все платформы' : p.platform}</span>
+											<span class="text-xs text-gray-500">{p.platform === 'all' ? 'все платформы' : (p.platform || 'all')}</span>
+											{#if p.goal}<span class="text-xs bg-gray-700 text-gray-400 px-2 py-0.5 rounded-full">{GOAL_OPTIONS.find(g => g.value === p.goal)?.label || p.goal}</span>{/if}
 										</div>
 										<p class="text-xs text-gray-400 font-mono line-clamp-2 whitespace-pre-wrap">{p.content}</p>
 									</div>
 									<div class="flex gap-1 shrink-0">
-										<button on:click={() => startEditPrompt(p)} class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors">
-											<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-										</button>
-										{#if confirmDeletePromptId === p.id}
-											<button on:click={() => deletePrompt(p.id)} class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 text-white rounded-lg">Удалить?</button>
-											<button on:click={() => confirmDeletePromptId = null} class="px-2 py-1 text-xs bg-gray-700 text-gray-300 rounded-lg">Нет</button>
-										{:else}
-											<button on:click={() => { confirmDeletePromptId = p.id; editPromptId = null; }} class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors">
-												<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+										{#if p.is_system}
+											<!-- System prompt: fork only -->
+											<button on:click={() => forkPrompt(p)} disabled={forkingId === p.id}
+												class="px-2 py-1 text-xs bg-violet-700/40 hover:bg-violet-700/70 disabled:opacity-60 text-violet-300 rounded-lg transition-colors whitespace-nowrap">
+												{forkingId === p.id ? '...' : '📋 Копия'}
 											</button>
+										{:else}
+											<!-- User prompt: edit + delete -->
+											<button on:click={() => startEditPrompt(p)}
+												class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors">
+												<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+											</button>
+											{#if confirmDeletePromptId === p.id}
+												<button on:click={() => deletePrompt(p.id)} class="px-2 py-1 text-xs bg-red-600 hover:bg-red-500 text-white rounded-lg">Удалить?</button>
+												<button on:click={() => confirmDeletePromptId = null} class="px-2 py-1 text-xs bg-gray-700 text-gray-300 rounded-lg">Нет</button>
+											{:else}
+												<button on:click={() => { confirmDeletePromptId = p.id; editPromptId = null; }}
+													class="p-1.5 text-gray-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-colors">
+													<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+												</button>
+											{/if}
 										{/if}
 									</div>
 								</div>
