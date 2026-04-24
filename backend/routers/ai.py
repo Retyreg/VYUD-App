@@ -195,73 +195,89 @@ async def generate_post(req: GeneratePostRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+async def _fetch_content_plan_prompt() -> str:
+    """Fetch the active system content_plan prompt template from Supabase."""
+    if not SUPABASE_URL:
+        return ""
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/prompts",
+                headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
+                params={"type": "eq.content_plan", "is_system": "eq.true", "select": "content", "limit": "1", "order": "created_at.desc"},
+            )
+        data = resp.json()
+        return data[0]["content"] if data else ""
+    except Exception:
+        return ""
+
+
 @router.post("/content-plan")
 async def generate_content_plan(req: ContentPlanRequest):
-    """Generate a multi-day content plan with ready-to-publish posts."""
-    cfg = get_platform_config(req.platform)
-    total_posts = req.days * req.posts_per_day
-    tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
-    lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
+    """Generate a 7-day content plan using the system prompt from DB."""
     author_style_text = await _resolve_author_style(req.author_style_id or "")
+    template = await _fetch_content_plan_prompt()
 
-    extra_context = []
-    if req.context:
-        extra_context.append("Context: " + req.context)
-    if req.audience:
-        extra_context.append("Audience: " + req.audience)
-    if req.goal:
-        extra_context.append("Goal: " + req.goal)
-    if author_style_text:
-        extra_context.append("Author style:\n" + author_style_text)
-    extra_block = ("\n".join(extra_context) + "\n") if extra_context else ""
+    variables = {
+        "topic": req.topic,
+        "platform": req.platform or "telegram",
+        "language": req.language or "ru",
+        "context": req.context or "",
+        "audience": req.audience or "",
+        "author_style": author_style_text,
+        "goal": req.goal or "content_plan",
+        "tone": req.tone or "professional",
+        "max_chars": "1000",
+        "length": "medium",
+        "examples": "",
+    }
 
-    prompt = (
-        f"Создай контент-план на {req.days} дней для {req.platform} на тему: {req.topic}\n"
-        f"{extra_block}"
-        f"Язык постов: {lang_name}\n"
-        f"Тон: {tone_desc}\n"
-        f"Количество постов: ровно {total_posts} штук, по {req.posts_per_day} в день.\n\n"
-        f"Каждый пост должен быть ГОТОВЫМ к публикации текстом, не идеей и не тезисами.\n"
-        f"Целевой объём каждого поста: {cfg['optimal']}.\n"
-        f"Правила форматирования: {cfg['structure']}\n\n"
-        "Верни JSON-массив. Каждый элемент содержит поля:\n"
-        "  - day: число (от 1 до N)\n"
-        "  - title: короткое название темы поста (для внутреннего использования)\n"
-        "  - content: ПОЛНЫЙ готовый текст поста (не краткое описание — именно пост)\n"
-        "  - suggested_time: оптимальное время публикации, например '10:00' или '19:00'\n\n"
-        "Чередуй форматы: образовательный, личная история, мнение, полезные советы, кейс.\n\n"
-        "ВАЖНО: верни ТОЛЬКО JSON-массив. Никакого markdown. Никакого текста до или после. "
-        "Массив начинается с [ и заканчивается ]."
-    )
+    if template:
+        prompt = render_prompt(template, variables)
+    else:
+        # Fallback if DB prompt not found
+        prompt = (
+            f"Создай контент-план на 7 дней для {req.platform} на тему: {req.topic}." + chr(10) +
+            "Верни строго валидный JSON: {" + chr(34) + "plan" + chr(34) + ": [...7 объектов...], " +
+            chr(34) + "week_summary" + chr(34) + ": " + chr(34) + "..." + chr(34) + "}." + chr(10) +
+            "Поля каждого объекта: day, weekday, format, topic, hook, outline, cta, hashtags."
+        )
 
     system = (
-        f"Ты — профессиональный контент-стратег и копирайтер для {req.platform}. "
-        "Ты создаёшь разнообразный контент — чередуешь форматы и подходы. "
-        f"Пишешь на {lang_name} языке. "
-        "Возвращаешь ТОЛЬКО валидный JSON-массив, без ничего лишнего."
+        "Ты — контент-стратег. Возвращаешь ТОЛЬКО валидный JSON без markdown-обёрток. "
+        "Ответ начинается с { и заканчивается }."
     )
 
     try:
         text = await generate_text(prompt=prompt, model=req.model, system=system)
 
-        # Чистим markdown-обёртки если модель их добавила
         clean = text.strip()
         if clean.startswith("```"):
-            clean = clean.split("\n", 1)[-1]
+            clean = clean.split(chr(10), 1)[-1]
             clean = clean.rsplit("```", 1)[0].strip()
+        # Trim anything before first { and after last }
+        start = clean.find("{")
+        end = clean.rfind("}") + 1
+        if start >= 0 and end > start:
+            clean = clean[start:end]
 
         try:
-            plan = json.loads(clean)
+            parsed = json.loads(clean)
+            plan = parsed.get("plan", parsed) if isinstance(parsed, dict) else parsed
+            week_summary = parsed.get("week_summary", "") if isinstance(parsed, dict) else ""
             is_json = True
         except json.JSONDecodeError:
             plan = text
+            week_summary = ""
             is_json = False
 
         return {
             "plan": plan,
+            "week_summary": week_summary,
             "is_json": is_json,
             "topic": req.topic,
-            "days": req.days,
+            "days": 7,
             "model": req.model,
         }
     except ValueError as e:
