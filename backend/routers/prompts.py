@@ -45,7 +45,7 @@ async def list_prompts():
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers=_service_headers(),
-                params={"order": "created_at.desc", "select": "id,name,platform,content,is_default,created_at"},
+                params={"order": "created_at.desc", "select": "id,name,type,platform,goal,content,is_default,is_system,created_at"},
             )
         resp.raise_for_status()
         return resp.json()

@@ -5,8 +5,14 @@
 
 	type Model = { id: string; name: string; provider: string };
 	type Account = { id: string; name: string; platform: string };
-	type Prompt = { id: string; name: string; platform: string; content: string; type?: string; is_system?: boolean };
-	type PlanItem = { day?: number; title?: string; content: string; suggested_time?: string; platform?: string };
+	type Prompt = { id: string; name: string; type?: string; platform: string; goal?: string; content: string; is_system?: boolean; is_default?: boolean };
+	type PlanItem = {
+		day?: number; weekday?: string; format?: string;
+		topic?: string; hook?: string; outline?: string[];
+		cta?: string; hashtags?: string[];
+		// legacy fields (fallback)
+		title?: string; content?: string; suggested_time?: string;
+	};
 
 	let models: Model[] = [];
 	let accounts: Account[] = [];
@@ -27,8 +33,12 @@
 	let showAdvanced = false;
 	let selectedModel = '';
 	let length = 'medium';
-	let selectedPromptId = '';
-	let selectedPromptTemplate = '';
+	let manualPromptId = '';   // manual override from Advanced
+
+	// Auto-selected system prompt (derived reactively)
+	let autoPromptTemplate = '';
+	let autoPromptName = '';
+	let autoPromptId: string | null = null;
 
 	// Output state
 	let publishAccountId = '';
@@ -92,10 +102,37 @@
 		}
 	}
 	$: filteredAccounts = accounts.filter(a => a.platform === platform);
+
+	// Author styles from DB
 	$: authorStyles = prompts.filter(p => p.type === 'author_style');
-	$: postTemplates = prompts.filter(p => p.type === 'post' && (p.platform === platform || p.platform === 'all' || !p.platform));
+	$: selectedAuthorStyle = authorStyles.find(s => s.id === authorStyleId);
+
+	// Post templates for manual override
+	$: postTemplates = prompts.filter(
+		p => p.type === 'post' && (p.platform === platform || p.platform === 'all' || !p.platform)
+	);
+
 	$: audience = audienceSelect === 'Другое' ? audienceCustom : audienceSelect;
 	$: isContentPlan = goal === 'content_plan';
+
+	// Auto-select system prompt by platform × goal
+	$: {
+		const exactMatch = prompts.find(
+			p => p.is_system && p.type === 'post' && p.platform === platform && p.goal === goal
+		);
+		const fallback = prompts.find(
+			p => p.is_system && p.type === 'post' && p.platform === 'all' && p.goal === goal
+		);
+		const matched = exactMatch ?? fallback ?? null;
+		autoPromptId = matched?.id ?? null;
+		autoPromptName = matched ? matched.name : '';
+		autoPromptTemplate = matched ? matched.content : '';
+	}
+
+	// Manual override takes precedence over auto
+	$: activePromptTemplate = manualPromptId
+		? (postTemplates.find(p => p.id === manualPromptId)?.content ?? autoPromptTemplate)
+		: autoPromptTemplate;
 
 	onMount(async () => {
 		try {
@@ -109,13 +146,6 @@
 			if (pRes.ok) prompts = await pRes.json();
 		} catch {}
 	});
-
-	$: if (selectedPromptId) {
-		const p = postTemplates.find(x => x.id === selectedPromptId);
-		selectedPromptTemplate = p ? p.content : '';
-	} else {
-		selectedPromptTemplate = '';
-	}
 
 	function removeImage() {
 		imageUrl = '';
@@ -168,8 +198,9 @@
 				author_style_id: (authorStyleId && authorStyleId !== '__custom__') ? authorStyleId : undefined,
 				examples: (authorStyleId === '__custom__' && examples) ? examples : undefined,
 			};
-			if (selectedPromptTemplate) body.prompt_template = selectedPromptTemplate;
-			if (selectedPromptId) body.prompt_id = selectedPromptId;
+			if (activePromptTemplate) body.prompt_template = activePromptTemplate;
+			if (manualPromptId) body.prompt_id = manualPromptId;
+			else if (autoPromptId) body.prompt_id = autoPromptId;
 			const res = await apiFetch('/api/ai/generate-post', { method: 'POST', body: JSON.stringify(body) });
 			const data = await res.json();
 			if (!res.ok) { error = data.detail || 'Ошибка генерации'; return; }
@@ -251,12 +282,18 @@
 				const dayOffset = (item.day || 1) - 1;
 				const postDate = new Date(today);
 				postDate.setDate(today.getDate() + dayOffset);
-				if (item.suggested_time) {
-					const [h, m] = item.suggested_time.split(':').map(Number);
-					if (!isNaN(h)) postDate.setHours(h, m || 0, 0, 0);
-				} else { postDate.setHours(10, 0, 0, 0); }
-				const content = item.title ? `${item.title}\n\n${item.content}` : item.content;
-				const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify({ content, platform: item.platform || platform, status: 'scheduled', scheduled_at: postDate.toISOString() }) });
+				postDate.setHours(10, 0, 0, 0);
+				// Build content from new schema
+				const parts: string[] = [];
+				if (item.topic) parts.push(item.topic);
+				if (item.hook) parts.push('\n' + item.hook);
+				if (item.outline?.length) parts.push('\n' + item.outline.map(o => `— ${o}`).join('\n'));
+				if (item.cta) parts.push('\n' + item.cta);
+				if (item.hashtags?.length) parts.push('\n' + item.hashtags.join(' '));
+				// Legacy fallback
+				const content = parts.length > 0 ? parts.join('') : (item.title ? `${item.title}\n\n${item.content}` : item.content || '');
+				if (!content) continue;
+				const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify({ content, platform, status: 'scheduled', scheduled_at: postDate.toISOString() }) });
 				if (res.ok) saved++;
 			} catch {}
 		}
@@ -265,8 +302,18 @@
 	}
 
 	function usePlanItemAsTopic(item: PlanItem) {
-		topic = item.title || item.content.slice(0, 80);
+		// New schema
+		if (item.topic) {
+			topic = item.topic;
+			if (item.hook || item.outline?.length) {
+				context = [item.hook, ...(item.outline ?? [])].filter(Boolean).join('\n');
+			}
+		} else {
+			// Legacy fallback
+			topic = item.title || (item.content?.slice(0, 80) ?? '');
+		}
 		generatedPost = '';
+		successMsg = '';
 	}
 </script>
 
@@ -287,7 +334,7 @@
 				<label class="block text-sm text-gray-400 mb-1">Платформа</label>
 				<div class="flex gap-2">
 					{#each PLATFORMS as p}
-						<button on:click={() => platform = p}
+						<button on:click={() => { platform = p; manualPromptId = ''; }}
 							class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors {platform === p ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}"
 						>{p}</button>
 					{/each}
@@ -297,9 +344,16 @@
 			<!-- 2. Goal -->
 			<div>
 				<label class="block text-sm text-gray-400 mb-1">Цель поста</label>
-				<select bind:value={goal} class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
+				<select bind:value={goal} on:change={() => manualPromptId = ''} class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
 					{#each platformGoals as g}<option value={g.value}>{g.label}</option>{/each}
 				</select>
+				<!-- Auto-selected prompt badge -->
+				{#if autoPromptName && !isContentPlan}
+					<p class="mt-1 text-xs text-gray-500">
+						Шаблон: <span class="text-gray-400">{autoPromptName}</span>
+						{#if manualPromptId}<span class="text-amber-500"> · перекрыт вручную</span>{/if}
+					</p>
+				{/if}
 			</div>
 
 			<!-- 3. Topic -->
@@ -333,9 +387,15 @@
 				<label class="block text-sm text-gray-400 mb-1">Стиль автора <span class="text-gray-600">(необязательно)</span></label>
 				<select bind:value={authorStyleId} class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
 					<option value="">— Без стиля —</option>
-					{#each authorStyles as s}<option value={s.id}>{s.name}</option>{/each}
-					<option value="__custom__">Свой стиль</option>
+					{#each authorStyles as s}
+						<option value={s.id}>{s.is_system ? '🔒 ' : ''}{s.name}</option>
+					{/each}
+					<option value="__custom__">✏️ Свой стиль</option>
 				</select>
+				<!-- Style preview -->
+				{#if selectedAuthorStyle}
+					<p class="mt-1 text-xs text-gray-500 leading-relaxed line-clamp-2">{selectedAuthorStyle.content.slice(0, 100)}…</p>
+				{/if}
 			</div>
 
 			<!-- 7. Examples (only if custom style) -->
@@ -379,10 +439,10 @@
 						</div>
 						{#if postTemplates.length > 0}
 						<div>
-							<label class="block text-xs text-gray-500 mb-1">Шаблон промпта</label>
-							<select bind:value={selectedPromptId} class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
-								<option value="">— Стандартный —</option>
-								{#each postTemplates as p}<option value={p.id}>{p.name}</option>{/each}
+							<label class="block text-xs text-gray-500 mb-1">Шаблон промпта (override)</label>
+							<select bind:value={manualPromptId} class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
+								<option value="">— Авто ({autoPromptName || 'не выбран'}) —</option>
+								{#each postTemplates as p}<option value={p.id}>{p.is_system ? '🔒 ' : ''}{p.name}</option>{/each}
 							</select>
 						</div>
 						{/if}
@@ -470,28 +530,65 @@
 				</div>
 			{/if}
 
+			<!-- Content plan — new schema cards (PR9) -->
 			{#if contentPlan.length > 0}
 				<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
 					<div class="flex items-center justify-between mb-4">
-						<h2 class="font-semibold text-gray-100">Контент-план ({contentPlan.length} постов)</h2>
+						<h2 class="font-semibold text-gray-100">Контент-план ({contentPlan.length} дней)</h2>
 						<button on:click={savePlanAsDrafts} disabled={savingPlan}
 							class="text-xs bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 disabled:opacity-60 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
 							{savingPlan ? '...' : 'Сохранить всё'}
 						</button>
 					</div>
-					<div class="flex flex-col gap-3 max-h-[500px] overflow-y-auto pr-1">
+					<div class="flex flex-col gap-3 max-h-[600px] overflow-y-auto pr-1">
 						{#each contentPlan as item, i}
-							<div class="bg-gray-800 rounded-xl p-4">
-								<div class="flex items-start justify-between gap-2 mb-2">
-									<span class="text-xs font-medium text-violet-300">
-										{item.day ? `День ${item.day}` : `#${i+1}`}
-										{item.suggested_time ? `· ${item.suggested_time}` : ''}
-									</span>
+							{@const hasNewSchema = !!(item.weekday || item.format || item.hook)}
+							<div class="bg-gray-800 rounded-xl p-4 flex flex-col gap-2">
+								<!-- Header row -->
+								<div class="flex items-center justify-between gap-2">
+									<div class="flex items-center gap-2 flex-wrap">
+										{#if item.day || item.weekday}
+											<span class="text-xs font-semibold text-violet-300">
+												{item.day ? `День ${item.day}` : ''}
+												{item.weekday ? `· ${item.weekday}` : ''}
+											</span>
+										{/if}
+										{#if item.format}
+											<span class="text-xs bg-gray-700 text-gray-300 px-2 py-0.5 rounded-md capitalize">{item.format}</span>
+										{/if}
+									</div>
 									<button on:click={() => usePlanItemAsTopic(item)}
-										class="text-xs text-blue-400 hover:text-blue-300 shrink-0 transition-colors">Использовать тему</button>
+										class="text-xs text-blue-400 hover:text-blue-300 shrink-0 transition-colors whitespace-nowrap">✍️ Написать пост</button>
 								</div>
-								{#if item.title}<p class="text-xs font-semibold text-gray-300 mb-1">{item.title}</p>{/if}
-								<p class="text-sm text-gray-200 whitespace-pre-wrap">{item.content}</p>
+
+								{#if hasNewSchema}
+									<!-- New schema rendering -->
+									{#if item.topic}
+										<p class="text-sm font-semibold text-gray-100">{item.topic}</p>
+									{/if}
+									{#if item.hook}
+										<p class="text-xs text-gray-400 italic">«{item.hook}»</p>
+									{/if}
+									{#if item.outline?.length}
+										<ul class="text-xs text-gray-300 space-y-0.5 pl-1">
+											{#each item.outline as point}
+												<li class="before:content-['—'] before:mr-1 before:text-gray-500">{point}</li>
+											{/each}
+										</ul>
+									{/if}
+									<div class="flex items-center gap-3 flex-wrap mt-1">
+										{#if item.cta}
+											<span class="text-xs text-emerald-400">CTA: {item.cta}</span>
+										{/if}
+										{#if item.hashtags?.length}
+											<span class="text-xs text-gray-500">{item.hashtags.join(' ')}</span>
+										{/if}
+									</div>
+								{:else}
+									<!-- Legacy schema fallback -->
+									{#if item.title}<p class="text-xs font-semibold text-gray-300">{item.title}</p>{/if}
+									<p class="text-sm text-gray-200 whitespace-pre-wrap">{item.content}</p>
+								{/if}
 							</div>
 						{/each}
 					</div>
