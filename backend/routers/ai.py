@@ -120,6 +120,24 @@ class GeneratePostRequest(BaseModel):
     author_style_id: Optional[str] = None
     examples: Optional[str] = None
 
+class RefineRequest(BaseModel):
+    current_text: str
+    instruction: str
+    platform: str = "telegram"
+    language: str = "ru"
+    model: str = "llama-3.3-70b-versatile"
+
+
+REFINEMENT_PRESETS = {
+    "shorter": "Сократи пост в 1.5-2 раза. Сохрани главную мысль и конкретику. Убери воду.",
+    "sharper": "Сделай пост острее: добавь чёткую позицию автора, контраргумент, более жёсткие формулировки. Без сглаживаний.",
+    "no_cliches": "Убери все AI-штампы, канцеляризмы и клише. Перепиши плоские фразы живым языком. Сохрани смысл.",
+    "more_concrete": "Добавь больше конкретики: цифры, имена, суммы, сроки. Если их нет в тексте — пометь [УТОЧНИТЬ].",
+    "softer": "Смягчи тон: убери резкость, добавь оговорки. Сохрани структуру и смысл.",
+    "more_emotional": "Добавь больше эмоций и личной истории. Используй 'я', 'мы'. Сохрани факты.",
+}
+
+
 class ContentPlanRequest(BaseModel):
     topic: str
     platform: str = "telegram"
@@ -333,4 +351,51 @@ async def generate_image_endpoint(req: GenerateImageRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("Image generation error: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/refine-post")
+async def refine_post(req: RefineRequest, authorization: str | None = Header(default=None)):
+    """Refine an existing post text based on user instruction or preset."""
+    if not req.current_text.strip():
+        raise HTTPException(status_code=400, detail="current_text required")
+
+    # Resolve preset → instruction
+    instruction = REFINEMENT_PRESETS.get(req.instruction, req.instruction).strip()
+    if not instruction:
+        raise HTTPException(status_code=400, detail="instruction required")
+
+    prompt = (
+        f"Вот пост для платформы {req.platform}:\n\n"
+        f"{req.current_text}\n\n"
+        f"---\n\n"
+        f"ЗАДАЧА: {instruction}\n\n"
+        f"ВЫДАЙ только переработанный текст поста, без пояснений, без markdown-обёртки."
+    )
+
+    system = (
+        f"Ты опытный редактор постов в {req.platform}. "
+        f"Перерабатываешь существующий текст по инструкции пользователя. "
+        f"Сохраняешь главную мысль автора, но улучшаешь форму. "
+        f"Пишешь на {req.language} языке."
+    )
+
+    try:
+        user_keys = await get_user_keys_for_request(authorization)
+        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        return {
+            "content": text,
+            "platform": req.platform,
+            "instruction": instruction,
+            **meta,
+        }
+    except AllProvidersFailedError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Все AI провайдеры недоступны: {str(e)[:300]}"
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error("Refine error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))

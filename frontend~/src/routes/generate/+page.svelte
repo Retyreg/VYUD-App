@@ -45,6 +45,59 @@
 	let scheduledAt = '';
 	let generatedPost = '';
 	let lastPromptId: string | null = null;
+	let postHistory: string[] = [];   // PR13: refinement history (max 3)
+	let refining: boolean = false;
+	let customRefineInstruction: string = '';
+	let showCustomRefine: boolean = false;
+
+	const REFINE_PRESETS = [
+		{ key: 'shorter',       label: '✂️ Короче' },
+		{ key: 'sharper',       label: '🔥 Острее' },
+		{ key: 'no_cliches',    label: '✨ Без штампов' },
+		{ key: 'more_concrete', label: '🎯 Больше конкретики' },
+		{ key: 'softer',        label: '🤝 Мягче' },
+		{ key: 'more_emotional',label: '💬 Эмоциональнее' },
+	];
+
+	async function refinePost(instruction: string) {
+		if (!generatedPost.trim()) return;
+		refining = true; error = ''; successMsg = '';
+		try {
+			postHistory = [generatedPost, ...postHistory].slice(0, 3);
+			const res = await apiFetch('/api/ai/refine-post', {
+				method: 'POST',
+				body: JSON.stringify({
+					current_text: generatedPost,
+					instruction,
+					platform,
+					language,
+					model: selectedModel,
+				}),
+			});
+			const data = await res.json();
+			if (!res.ok) { error = data.detail || 'Ошибка'; postHistory = postHistory.slice(1); return; }
+			generatedPost = data.content;
+			if (data.fallback_used) {
+				successMsg = `⚠️ ${data.fallback_reason?.split(':')[0] || 'провайдер'} недоступен — использовал ${data.provider_used}`;
+			}
+		} catch (e: any) { error = e.message; postHistory = postHistory.slice(1); }
+		refining = false;
+	}
+
+	function undoRefine(idx: number) {
+		const version = postHistory[idx];
+		if (!version) return;
+		postHistory = [generatedPost, ...postHistory].slice(0, 3);
+		generatedPost = version;
+		postHistory = postHistory.filter((_, i) => i !== idx + 1);
+	}
+
+	function submitCustomRefine() {
+		if (!customRefineInstruction.trim()) return;
+		refinePost(customRefineInstruction.trim());
+		customRefineInstruction = '';
+		showCustomRefine = false;
+	}
 	let contentPlan: PlanItem[] = [];
 	let loadingPost = false;
 	let loadingPlan = false;
@@ -482,6 +535,46 @@
 					<textarea bind:value={generatedPost} rows="10"
 						class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
 					<p class="text-right text-xs text-gray-500 -mt-2">{generatedPost.length} символов</p>
+
+					<!-- PR13: Refinement panel -->
+					<div class="border border-gray-700 rounded-xl p-3 flex flex-col gap-2">
+						<div class="flex items-center justify-between">
+							<span class="text-xs font-medium text-gray-400">Доработать</span>
+							{#if postHistory.length > 0}
+								<div class="flex gap-1">
+									{#each postHistory as _, i}
+										<button on:click={() => undoRefine(i)}
+											class="text-xs bg-gray-800 hover:bg-gray-700 text-gray-400 px-2 py-0.5 rounded">↶ v{postHistory.length - i}</button>
+									{/each}
+								</div>
+							{/if}
+						</div>
+						<div class="flex flex-wrap gap-1.5">
+							{#each REFINE_PRESETS as preset}
+								<button on:click={() => refinePost(preset.key)} disabled={refining}
+									class="text-xs bg-gray-800 hover:bg-violet-700 disabled:opacity-50 text-gray-200 px-2.5 py-1 rounded-lg transition-colors">
+									{preset.label}
+								</button>
+							{/each}
+							<button on:click={() => showCustomRefine = !showCustomRefine}
+								class="text-xs bg-gray-800 hover:bg-gray-700 text-gray-300 px-2.5 py-1 rounded-lg transition-colors">+ Свой запрос</button>
+						</div>
+						{#if showCustomRefine}
+							<div class="flex gap-2">
+								<input bind:value={customRefineInstruction}
+									placeholder="Например: убери последний абзац, добавь призыв к действию"
+									on:keydown={(e) => e.key === 'Enter' && submitCustomRefine()}
+									class="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-3 py-1.5 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500" />
+								<button on:click={submitCustomRefine} disabled={refining || !customRefineInstruction.trim()}
+									class="bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-medium px-3 py-1.5 rounded-xl">
+									Применить
+								</button>
+							</div>
+						{/if}
+						{#if refining}
+							<p class="text-xs text-gray-500">⏳ Дорабатываю...</p>
+						{/if}
+					</div>
 
 					<!-- Image -->
 					<div>
