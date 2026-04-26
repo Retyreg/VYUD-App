@@ -103,37 +103,47 @@ def _is_recoverable(status_code: int, body: str) -> bool:
     return False
 
 
-async def generate_text(prompt: str, model: str, system: str = "") -> str:
+async def generate_text(prompt: str, model: str, system: str = "", user_keys: Optional[Dict[str, str]] = None) -> str:
     """Generate text using the specified model. Falls back if provider fails."""
-    return (await generate_text_with_meta(prompt, model, system))[0]
+    return (await generate_text_with_meta(prompt, model, system, user_keys))[0]
+
+
+def _has_key_for(provider: str, user_keys: Optional[Dict[str, str]]) -> bool:
+    """Check if a key is available either from user or env."""
+    if user_keys and user_keys.get(provider):
+        return True
+    return _has_key(provider)
 
 
 async def generate_text_with_meta(
-    prompt: str, model: str, system: str = ""
+    prompt: str, model: str, system: str = "", user_keys: Optional[Dict[str, str]] = None
 ) -> Tuple[str, Dict[str, Any]]:
-    """Generate text and return metadata (provider used, fallback info)."""
+    """Generate text and return metadata (provider used, fallback info).
+
+    user_keys: optional {provider: api_key} from BYOK; takes precedence over env.
+    """
     primary_provider = _PROVIDER_MAP.get(model)
     if primary_provider is None:
         raise ValueError(f"Unknown model: {model}")
 
     errors: List[ProviderError] = []
 
-    # Build chain: primary first, then fallbacks (skip same-provider duplicates)
     chain: List[Tuple[str, str]] = [(model, primary_provider)]
     seen_providers = {primary_provider}
     for fb_model in _FALLBACK_MODELS:
         fb_provider = _PROVIDER_MAP.get(fb_model)
-        if fb_provider and fb_provider not in seen_providers and _has_key(fb_provider):
+        if fb_provider and fb_provider not in seen_providers and _has_key_for(fb_provider, user_keys):
             chain.append((fb_model, fb_provider))
             seen_providers.add(fb_provider)
 
     for idx, (try_model, try_provider) in enumerate(chain):
         try:
-            text = await _dispatch(prompt, try_model, system, try_provider)
+            text = await _dispatch(prompt, try_model, system, try_provider, user_keys)
             meta: Dict[str, Any] = {
                 "provider_used": try_provider,
                 "model_used": try_model,
                 "fallback_used": idx > 0,
+                "key_source": "user" if (user_keys and user_keys.get(try_provider)) else "env",
             }
             if idx > 0 and errors:
                 meta["fallback_reason"] = f"{errors[0].provider}: {errors[0].message[:120]}"
@@ -144,7 +154,6 @@ async def generate_text_with_meta(
             logger.warning("Provider %s failed: %s", try_provider, e.message[:120])
             continue
         except ValueError:
-            # Configuration error (missing key) — skip silently
             continue
 
     if errors:
@@ -152,19 +161,26 @@ async def generate_text_with_meta(
     raise ValueError(f"No providers available for model {model}")
 
 
-async def _dispatch(prompt: str, model: str, system: str, provider: str) -> str:
+def _key_for(provider: str, env_key: Optional[str], user_keys: Optional[Dict[str, str]]) -> Optional[str]:
+    """Pick user key first, then env. Returns None if neither set."""
+    if user_keys and user_keys.get(provider):
+        return user_keys[provider]
+    return env_key
+
+
+async def _dispatch(prompt: str, model: str, system: str, provider: str, user_keys: Optional[Dict[str, str]] = None) -> str:
     if provider == "openai":
-        return await _openai(prompt, model, system)
+        return await _openai(prompt, model, system, user_keys)
     elif provider == "anthropic":
-        return await _anthropic(prompt, model, system)
+        return await _anthropic(prompt, model, system, user_keys)
     elif provider == "google":
-        return await _google(prompt, model, system)
+        return await _google(prompt, model, system, user_keys)
     elif provider == "groq":
-        return await _groq(prompt, model, system)
+        return await _groq(prompt, model, system, user_keys)
     elif provider == "huggingface":
-        return await _huggingface(prompt, model, system)
+        return await _huggingface(prompt, model, system, user_keys)
     elif provider == "openrouter":
-        return await _openrouter(prompt, model, system)
+        return await _openrouter(prompt, model, system, user_keys)
     raise ValueError(f"Unsupported provider: {provider}")
 
 
@@ -186,8 +202,9 @@ async def _post_with_recovery(
     return resp.json()
 
 
-async def _openai(prompt: str, model: str, system: str) -> str:
-    if not OPENAI_API_KEY:
+async def _openai(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+    key = _key_for("openai", OPENAI_API_KEY, user_keys)
+    if not key:
         raise ValueError("OPENAI_API_KEY not configured")
     messages = []
     if system:
@@ -196,15 +213,16 @@ async def _openai(prompt: str, model: str, system: str) -> str:
 
     data = await _post_with_recovery(
         "https://api.openai.com/v1/chat/completions",
-        headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         payload={"model": model, "messages": messages, "max_tokens": 1024},
         provider="openai",
     )
     return data["choices"][0]["message"]["content"].strip()
 
 
-async def _anthropic(prompt: str, model: str, system: str) -> str:
-    if not ANTHROPIC_API_KEY:
+async def _anthropic(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+    key = _key_for("anthropic", ANTHROPIC_API_KEY, user_keys)
+    if not key:
         raise ValueError("ANTHROPIC_API_KEY not configured")
     payload: Dict[str, Any] = {
         "model": model,
@@ -217,7 +235,7 @@ async def _anthropic(prompt: str, model: str, system: str) -> str:
     data = await _post_with_recovery(
         "https://api.anthropic.com/v1/messages",
         headers={
-            "x-api-key": ANTHROPIC_API_KEY,
+            "x-api-key": key,
             "anthropic-version": "2023-06-01",
             "Content-Type": "application/json",
         },
@@ -227,8 +245,9 @@ async def _anthropic(prompt: str, model: str, system: str) -> str:
     return data["content"][0]["text"].strip()
 
 
-async def _google(prompt: str, model: str, system: str) -> str:
-    if not GOOGLE_AI_API_KEY:
+async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+    key = _key_for("google", GOOGLE_AI_API_KEY, user_keys)
+    if not key:
         raise ValueError("GOOGLE_AI_API_KEY not configured")
     parts = []
     if system:
@@ -236,7 +255,7 @@ async def _google(prompt: str, model: str, system: str) -> str:
     parts.append({"text": prompt})
 
     data = await _post_with_recovery(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GOOGLE_AI_API_KEY}",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
         headers={"Content-Type": "application/json"},
         payload={
             "contents": [{"parts": parts}],
@@ -247,8 +266,9 @@ async def _google(prompt: str, model: str, system: str) -> str:
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
-async def _groq(prompt: str, model: str, system: str) -> str:
-    if not GROQ_API_KEY:
+async def _groq(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+    key = _key_for("groq", GROQ_API_KEY, user_keys)
+    if not key:
         raise ValueError("GROQ_API_KEY not configured")
     messages = []
     if system:
@@ -257,22 +277,23 @@ async def _groq(prompt: str, model: str, system: str) -> str:
 
     data = await _post_with_recovery(
         "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         payload={"model": model, "messages": messages, "max_tokens": 1024},
         provider="groq",
     )
     return data["choices"][0]["message"]["content"].strip()
 
 
-async def _huggingface(prompt: str, model: str, system: str) -> str:
-    if not HUGGINGFACE_API_KEY:
+async def _huggingface(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+    key = _key_for("huggingface", HUGGINGFACE_API_KEY, user_keys)
+    if not key:
         raise ValueError("HUGGINGFACE_API_KEY not configured")
     full_prompt = f"{system}\n\n{prompt}" if system else prompt
 
     data = await _post_with_recovery(
         f"https://api-inference.huggingface.co/models/{model}/v1/chat/completions",
         headers={
-            "Authorization": f"Bearer {HUGGINGFACE_API_KEY}",
+            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         },
         payload={
@@ -284,9 +305,10 @@ async def _huggingface(prompt: str, model: str, system: str) -> str:
     return data["choices"][0]["message"]["content"].strip()
 
 
-async def _openrouter(prompt: str, model: str, system: str) -> str:
+async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
     """OpenRouter — OpenAI-compatible API, ~200 models behind one key."""
-    if not OPENROUTER_API_KEY:
+    key = _key_for("openrouter", OPENROUTER_API_KEY, user_keys)
+    if not key:
         raise ValueError("OPENROUTER_API_KEY not configured")
     or_model = model.replace("openrouter/", "", 1)
 
@@ -298,7 +320,7 @@ async def _openrouter(prompt: str, model: str, system: str) -> str:
     data = await _post_with_recovery(
         "https://openrouter.ai/api/v1/chat/completions",
         headers={
-            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Authorization": f"Bearer {key}",
             "HTTP-Referer": "https://publisher.vyud.tech",
             "X-Title": "VYUD Publisher",
             "Content-Type": "application/json",

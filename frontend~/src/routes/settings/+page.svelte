@@ -52,6 +52,80 @@
 
 	let activeTab = 'accounts';
 
+	// AI keys (BYOK)
+	type ApiKey = { id: string; provider: string; key_last4: string; is_active: boolean; last_test_ok: boolean | null; last_test_error: string | null; last_tested_at: string | null };
+	let apiKeys: ApiKey[] = [];
+	let loadingKeys = false;
+	let newKeyProvider = 'openai';
+	let newKeyValue = '';
+	let keySubmitting = false;
+	let testingKeyId: string | null = null;
+
+	const PROVIDERS_LIST: { value: string; label: string; placeholder: string }[] = [
+		{ value: 'openai',      label: 'OpenAI',          placeholder: 'sk-...' },
+		{ value: 'anthropic',   label: 'Anthropic',       placeholder: 'sk-ant-...' },
+		{ value: 'google',      label: 'Google AI',       placeholder: 'AIza...' },
+		{ value: 'groq',        label: 'Groq',            placeholder: 'gsk_...' },
+		{ value: 'openrouter',  label: 'OpenRouter',      placeholder: 'sk-or-...' },
+		{ value: 'huggingface', label: 'HuggingFace',     placeholder: 'hf_...' },
+	];
+
+	async function loadApiKeys() {
+		loadingKeys = true;
+		try {
+			const res = await apiFetch('/api/api-keys/');
+			if (res.ok) apiKeys = await res.json();
+		} catch (e) {}
+		loadingKeys = false;
+	}
+
+	async function saveApiKey() {
+		if (!newKeyValue.trim()) { error = 'Введи ключ'; return; }
+		keySubmitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/api-keys/', {
+				method: 'POST',
+				body: JSON.stringify({ provider: newKeyProvider, api_key: newKeyValue.trim() }),
+			});
+			if (res.ok) {
+				success = 'Ключ сохранён (зашифрован)';
+				newKeyValue = '';
+				await loadApiKeys();
+			} else {
+				const d = await res.json();
+				error = d.detail || 'Ошибка';
+			}
+		} catch (e: any) { error = e.message; }
+		keySubmitting = false;
+	}
+
+	async function testApiKey(id: string) {
+		testingKeyId = id; error = ''; success = '';
+		try {
+			const res = await apiFetch(`/api/api-keys/${id}/test`, { method: 'POST' });
+			if (res.ok) {
+				const d = await res.json();
+				if (d.ok) success = '✅ Ключ работает';
+				else error = `❌ ${d.error || 'Не работает'}`;
+				await loadApiKeys();
+			}
+		} catch (e: any) { error = e.message; }
+		testingKeyId = null;
+	}
+
+	async function deleteApiKey(id: string) {
+		if (!confirm('Удалить этот ключ?')) return;
+		try {
+			const res = await apiFetch(`/api/api-keys/${id}`, { method: 'DELETE' });
+			if (res.ok || res.status === 204) {
+				success = 'Ключ удалён';
+				await loadApiKeys();
+			}
+		} catch (e: any) { error = e.message; }
+	}
+
+	$: if (activeTab === 'aikeys' && apiKeys.length === 0 && !loadingKeys) loadApiKeys();
+
 	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID' };
 	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400' };
 	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk'];
@@ -247,7 +321,7 @@
 	</div>
 
 	<div class="flex gap-2 mb-6 border-b border-gray-800">
-		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')], ['prompts', 'Промпты']] as [tab, label]}
+		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')], ['prompts', 'Промпты'], ['aikeys', '🔑 AI ключи']] as [tab, label]}
 			<button on:click={() => activeTab = tab}
 				class="pb-3 px-4 text-sm font-medium border-b-2 transition-colors {activeTab === tab ? 'border-violet-500 text-violet-300' : 'border-transparent text-gray-400 hover:text-gray-100'}"
 			>{label}</button>
@@ -486,6 +560,68 @@
 									</div>
 								</div>
 							{/if}
+						</div>
+					{/each}
+				{/if}
+			</div>
+		</div>
+	{:else if activeTab === 'aikeys'}
+		<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col gap-6">
+			<div>
+				<h2 class="font-semibold text-gray-100 mb-1">🔑 AI ключи (BYOK)</h2>
+				<p class="text-xs text-gray-500">Подключи свои API-ключи. Они шифруются и используются вместо общих, что снижает расход на сервере.</p>
+			</div>
+
+			<!-- Add new key -->
+			<div class="bg-gray-800 rounded-xl p-4 flex flex-col gap-3">
+				<div class="text-sm font-medium text-gray-200">Добавить ключ</div>
+				<div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+					<select bind:value={newKeyProvider} class="bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
+						{#each PROVIDERS_LIST as p}<option value={p.value}>{p.label}</option>{/each}
+					</select>
+					<input bind:value={newKeyValue} type="password"
+						placeholder={PROVIDERS_LIST.find(p => p.value === newKeyProvider)?.placeholder || 'API key'}
+						class="md:col-span-2 bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500" />
+				</div>
+				<button on:click={saveApiKey} disabled={keySubmitting || !newKeyValue.trim()}
+					class="self-start bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-sm font-semibold rounded-xl px-4 py-2 transition-colors">
+					{keySubmitting ? '...' : 'Сохранить'}
+				</button>
+			</div>
+
+			<!-- List of saved keys -->
+			<div class="flex flex-col gap-2">
+				{#if loadingKeys}
+					<p class="text-sm text-gray-500">Загрузка...</p>
+				{:else if apiKeys.length === 0}
+					<p class="text-sm text-gray-500">Нет сохранённых ключей. Используются общие из .env.</p>
+				{:else}
+					{#each apiKeys as key (key.id)}
+						<div class="bg-gray-800 rounded-xl p-4 flex items-center justify-between gap-3">
+							<div class="flex flex-col gap-1 min-w-0">
+								<div class="flex items-center gap-2">
+									<span class="text-sm font-medium text-gray-200">{PROVIDERS_LIST.find(p => p.value === key.provider)?.label || key.provider}</span>
+									<span class="text-xs text-gray-500 font-mono">···{key.key_last4}</span>
+									{#if key.last_test_ok === true}
+										<span class="text-xs text-green-400">✅</span>
+									{:else if key.last_test_ok === false}
+										<span class="text-xs text-red-400" title={key.last_test_error || ''}>❌</span>
+									{/if}
+								</div>
+								{#if key.last_test_error}
+									<p class="text-xs text-red-400 line-clamp-1">{key.last_test_error}</p>
+								{:else if key.last_tested_at}
+									<p class="text-xs text-gray-500">Проверен: {new Date(key.last_tested_at).toLocaleString('ru')}</p>
+								{/if}
+							</div>
+							<div class="flex gap-2 shrink-0">
+								<button on:click={() => testApiKey(key.id)} disabled={testingKeyId === key.id}
+									class="text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-gray-200 px-3 py-1.5 rounded-lg transition-colors">
+									{testingKeyId === key.id ? '...' : 'Проверить'}
+								</button>
+								<button on:click={() => deleteApiKey(key.id)}
+									class="text-xs bg-red-900/40 hover:bg-red-900/60 text-red-300 px-3 py-1.5 rounded-lg transition-colors">Удалить</button>
+							</div>
 						</div>
 					{/each}
 				{/if}

@@ -5,10 +5,11 @@ import os
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
 
 from services.ai import AVAILABLE_MODELS, generate_text, generate_text_with_meta, AllProvidersFailedError
+from routers.api_keys import get_user_keys_for_request
 from services.prompt_renderer import render_prompt
 
 logger = logging.getLogger(__name__)
@@ -142,7 +143,7 @@ async def list_models():
 
 
 @router.post("/generate-post")
-async def generate_post(req: GeneratePostRequest):
+async def generate_post(req: GeneratePostRequest, authorization: str | None = Header(default=None)):
     """Generate a social media post using the specified LLM."""
     cfg = get_platform_config(req.platform)
     length_guide = cfg["length_guides"].get(req.length or "medium", cfg["length_guides"]["medium"])
@@ -186,7 +187,8 @@ async def generate_post(req: GeneratePostRequest):
     )
 
     try:
-        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system)
+        user_keys = await get_user_keys_for_request(authorization)
+        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
         return {
             "content": text,
             "model": req.model,
@@ -225,7 +227,7 @@ async def _fetch_content_plan_prompt() -> str:
 
 
 @router.post("/content-plan")
-async def generate_content_plan(req: ContentPlanRequest):
+async def generate_content_plan(req: ContentPlanRequest, authorization: str | None = Header(default=None)):
     """Generate a 7-day content plan using the system prompt from DB."""
     author_style_text = await _resolve_author_style(req.author_style_id or "")
     template = await _fetch_content_plan_prompt()
@@ -261,7 +263,8 @@ async def generate_content_plan(req: ContentPlanRequest):
     )
 
     try:
-        text, plan_meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system)
+        user_keys = await get_user_keys_for_request(authorization)
+        text, plan_meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
 
         clean = text.strip()
         if clean.startswith("```"):
