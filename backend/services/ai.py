@@ -1,8 +1,8 @@
-"""Multi-provider AI client supporting 11 LLM models."""
+"""Multi-provider AI client with auto-fallback and OpenRouter support."""
 
 import logging
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -13,44 +13,146 @@ ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 GOOGLE_AI_API_KEY = os.getenv("GOOGLE_AI_API_KEY")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
 # NOTE: Model IDs must be kept in sync with provider releases.
-# Check for updates periodically:
 #   OpenAI: https://platform.openai.com/docs/models
 #   Anthropic: https://docs.anthropic.com/en/docs/about-claude/models
 #   Google AI: https://ai.google.dev/gemini-api/docs/models/gemini
 #   Groq: https://console.groq.com/docs/models
 #   HuggingFace: https://huggingface.co/models
+#   OpenRouter: https://openrouter.ai/models
 AVAILABLE_MODELS: List[Dict[str, Any]] = [
-    # OpenAI
+    # OpenAI (direct)
     {"id": "gpt-4o", "name": "GPT-4o", "provider": "openai", "description": "Best quality"},
     {"id": "gpt-4o-mini", "name": "GPT-4o Mini", "provider": "openai", "description": "Fast & cheap"},
-    # Anthropic
+    # Anthropic (direct)
     {"id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "provider": "anthropic", "description": "High quality"},
     {"id": "claude-3-5-haiku-20241022", "name": "Claude 3.5 Haiku", "provider": "anthropic", "description": "Fast"},
     # Google AI
     {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "provider": "google", "description": "Google flagship"},
     {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash", "provider": "google", "description": "Fast Google"},
-    # Groq
+    # Groq (free tier)
     {"id": "llama-3.3-70b-versatile", "name": "Llama 3.3 70B", "provider": "groq", "description": "Fast open-source"},
     {"id": "llama-3.1-8b-instant", "name": "Llama 3.1 8B", "provider": "groq", "description": "Fastest"},
     {"id": "gemma2-9b-it", "name": "Gemma 2 9B", "provider": "groq", "description": "Google open-source"},
     # HuggingFace
     {"id": "Qwen/Qwen2.5-72B-Instruct", "name": "Qwen 2.5 72B", "provider": "huggingface", "description": "Open-source"},
     {"id": "meta-llama/Llama-3.1-70B-Instruct", "name": "Llama 3.1 70B", "provider": "huggingface", "description": "Meta open-source"},
+    # OpenRouter — single key, ~200 models. Top 10 popular.
+    {"id": "openrouter/anthropic/claude-opus-4", "name": "Claude Opus 4 (OR)", "provider": "openrouter", "description": "Best Anthropic via OpenRouter"},
+    {"id": "openrouter/anthropic/claude-sonnet-4", "name": "Claude Sonnet 4 (OR)", "provider": "openrouter", "description": "Sonnet via OpenRouter"},
+    {"id": "openrouter/openai/gpt-4o", "name": "GPT-4o (OR)", "provider": "openrouter", "description": "OpenAI via OpenRouter"},
+    {"id": "openrouter/openai/gpt-4o-mini", "name": "GPT-4o Mini (OR)", "provider": "openrouter", "description": "Cheap via OpenRouter"},
+    {"id": "openrouter/google/gemini-2.0-flash-001", "name": "Gemini 2.0 Flash (OR)", "provider": "openrouter", "description": "Gemini via OpenRouter"},
+    {"id": "openrouter/meta-llama/llama-3.3-70b-instruct", "name": "Llama 3.3 70B (OR)", "provider": "openrouter", "description": "Llama via OpenRouter"},
+    {"id": "openrouter/mistralai/mistral-large-2411", "name": "Mistral Large (OR)", "provider": "openrouter", "description": "Mistral via OpenRouter"},
+    {"id": "openrouter/deepseek/deepseek-chat", "name": "DeepSeek V3 (OR)", "provider": "openrouter", "description": "DeepSeek via OpenRouter"},
+    {"id": "openrouter/qwen/qwen-2.5-72b-instruct", "name": "Qwen 2.5 72B (OR)", "provider": "openrouter", "description": "Qwen via OpenRouter"},
+    {"id": "openrouter/x-ai/grok-2-1212", "name": "Grok 2 (OR)", "provider": "openrouter", "description": "xAI Grok via OpenRouter"},
 ]
 
 _PROVIDER_MAP = {m["id"]: m["provider"] for m in AVAILABLE_MODELS}
 
+# Fallback chain — used when primary fails. First with a configured key wins.
+_FALLBACK_MODELS = [
+    "claude-sonnet-4-5",                    # anthropic direct
+    "openrouter/anthropic/claude-sonnet-4", # openrouter
+    "gpt-4o-mini",                          # openai direct
+    "llama-3.3-70b-versatile",              # groq (free)
+    "gemini-2.0-flash",                     # google
+]
+
+
+class ProviderError(Exception):
+    """Recoverable provider error (auth/billing/rate)."""
+    def __init__(self, message: str, provider: str, status_code: Optional[int] = None):
+        self.message = message
+        self.provider = provider
+        self.status_code = status_code
+        super().__init__(message)
+
+
+class AllProvidersFailedError(Exception):
+    """All providers in fallback chain failed."""
+    def __init__(self, errors: List[ProviderError]):
+        self.errors = errors
+        msg = " | ".join(f"{e.provider}: {e.message[:80]}" for e in errors)
+        super().__init__(f"All providers failed: {msg}")
+
+
+def _has_key(provider: str) -> bool:
+    keys = {
+        "openai": OPENAI_API_KEY,
+        "anthropic": ANTHROPIC_API_KEY,
+        "google": GOOGLE_AI_API_KEY,
+        "groq": GROQ_API_KEY,
+        "huggingface": HUGGINGFACE_API_KEY,
+        "openrouter": OPENROUTER_API_KEY,
+    }
+    return bool(keys.get(provider))
+
+
+def _is_recoverable(status_code: int, body: str) -> bool:
+    if status_code in (401, 402, 403, 429):
+        return True
+    if status_code == 400 and any(
+        kw in body.lower() for kw in ("credit", "balance", "quota", "limit", "billing")
+    ):
+        return True
+    return False
+
 
 async def generate_text(prompt: str, model: str, system: str = "") -> str:
-    """Generate text using the specified model. Dispatches to the correct provider."""
-    provider = _PROVIDER_MAP.get(model)
-    if provider is None:
+    """Generate text using the specified model. Falls back if provider fails."""
+    return (await generate_text_with_meta(prompt, model, system))[0]
+
+
+async def generate_text_with_meta(
+    prompt: str, model: str, system: str = ""
+) -> Tuple[str, Dict[str, Any]]:
+    """Generate text and return metadata (provider used, fallback info)."""
+    primary_provider = _PROVIDER_MAP.get(model)
+    if primary_provider is None:
         raise ValueError(f"Unknown model: {model}")
 
-    logger.info("Generating text with model=%s provider=%s", model, provider)
+    errors: List[ProviderError] = []
 
+    # Build chain: primary first, then fallbacks (skip same-provider duplicates)
+    chain: List[Tuple[str, str]] = [(model, primary_provider)]
+    seen_providers = {primary_provider}
+    for fb_model in _FALLBACK_MODELS:
+        fb_provider = _PROVIDER_MAP.get(fb_model)
+        if fb_provider and fb_provider not in seen_providers and _has_key(fb_provider):
+            chain.append((fb_model, fb_provider))
+            seen_providers.add(fb_provider)
+
+    for idx, (try_model, try_provider) in enumerate(chain):
+        try:
+            text = await _dispatch(prompt, try_model, system, try_provider)
+            meta: Dict[str, Any] = {
+                "provider_used": try_provider,
+                "model_used": try_model,
+                "fallback_used": idx > 0,
+            }
+            if idx > 0 and errors:
+                meta["fallback_reason"] = f"{errors[0].provider}: {errors[0].message[:120]}"
+                logger.warning("Fallback to %s after %s failed", try_provider, errors[0].provider)
+            return text, meta
+        except ProviderError as e:
+            errors.append(e)
+            logger.warning("Provider %s failed: %s", try_provider, e.message[:120])
+            continue
+        except ValueError:
+            # Configuration error (missing key) — skip silently
+            continue
+
+    if errors:
+        raise AllProvidersFailedError(errors)
+    raise ValueError(f"No providers available for model {model}")
+
+
+async def _dispatch(prompt: str, model: str, system: str, provider: str) -> str:
     if provider == "openai":
         return await _openai(prompt, model, system)
     elif provider == "anthropic":
@@ -61,8 +163,27 @@ async def generate_text(prompt: str, model: str, system: str = "") -> str:
         return await _groq(prompt, model, system)
     elif provider == "huggingface":
         return await _huggingface(prompt, model, system)
-    else:
-        raise ValueError(f"Unsupported provider: {provider}")
+    elif provider == "openrouter":
+        return await _openrouter(prompt, model, system)
+    raise ValueError(f"Unsupported provider: {provider}")
+
+
+async def _post_with_recovery(
+    url: str, headers: Dict[str, str], payload: Dict[str, Any], provider: str, timeout: float = 60.0
+) -> Dict[str, Any]:
+    """POST and convert recoverable HTTP errors into ProviderError."""
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        resp = await client.post(url, headers=headers, json=payload)
+
+    if resp.status_code != 200:
+        body = resp.text
+        if _is_recoverable(resp.status_code, body):
+            raise ProviderError(
+                f"HTTP {resp.status_code}: {body[:200]}", provider, resp.status_code
+            )
+        resp.raise_for_status()
+
+    return resp.json()
 
 
 async def _openai(prompt: str, model: str, system: str) -> str:
@@ -73,17 +194,13 @@ async def _openai(prompt: str, model: str, system: str) -> str:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {OPENAI_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={"model": model, "messages": messages, "max_tokens": 1024},
-        )
-    resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"].strip()
+    data = await _post_with_recovery(
+        "https://api.openai.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
+        payload={"model": model, "messages": messages, "max_tokens": 1024},
+        provider="openai",
+    )
+    return data["choices"][0]["message"]["content"].strip()
 
 
 async def _anthropic(prompt: str, model: str, system: str) -> str:
@@ -97,18 +214,17 @@ async def _anthropic(prompt: str, model: str, system: str) -> str:
     if system:
         payload["system"] = system
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={
-                "x-api-key": ANTHROPIC_API_KEY,
-                "anthropic-version": "2023-06-01",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-        )
-    resp.raise_for_status()
-    return resp.json()["content"][0]["text"].strip()
+    data = await _post_with_recovery(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": ANTHROPIC_API_KEY,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        },
+        payload=payload,
+        provider="anthropic",
+    )
+    return data["content"][0]["text"].strip()
 
 
 async def _google(prompt: str, model: str, system: str) -> str:
@@ -119,15 +235,15 @@ async def _google(prompt: str, model: str, system: str) -> str:
         parts.append({"text": system + "\n\n"})
     parts.append({"text": prompt})
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": GOOGLE_AI_API_KEY},
-            headers={"Content-Type": "application/json"},
-            json={"contents": [{"parts": parts}]},
-        )
-    resp.raise_for_status()
-    data = resp.json()
+    data = await _post_with_recovery(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GOOGLE_AI_API_KEY}",
+        headers={"Content-Type": "application/json"},
+        payload={
+            "contents": [{"parts": parts}],
+            "generationConfig": {"maxOutputTokens": 1024, "temperature": 0.7},
+        },
+        provider="google",
+    )
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
@@ -139,17 +255,13 @@ async def _groq(prompt: str, model: str, system: str) -> str:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {GROQ_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={"model": model, "messages": messages, "max_tokens": 1024},
-        )
-    resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"].strip()
+    data = await _post_with_recovery(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+        payload={"model": model, "messages": messages, "max_tokens": 1024},
+        provider="groq",
+    )
+    return data["choices"][0]["message"]["content"].strip()
 
 
 async def _huggingface(prompt: str, model: str, system: str) -> str:
@@ -157,32 +269,50 @@ async def _huggingface(prompt: str, model: str, system: str) -> str:
         raise ValueError("HUGGINGFACE_API_KEY not configured")
     full_prompt = f"{system}\n\n{prompt}" if system else prompt
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            f"https://api-inference.huggingface.co/models/{model}/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {HUGGINGFACE_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "messages": [{"role": "user", "content": full_prompt}],
-                "max_tokens": 1024,
-            },
-        )
-    resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"].strip()
+    data = await _post_with_recovery(
+        f"https://api-inference.huggingface.co/models/{model}/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {HUGGINGFACE_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        payload={
+            "messages": [{"role": "user", "content": full_prompt}],
+            "max_tokens": 1024,
+        },
+        provider="huggingface",
+    )
+    return data["choices"][0]["message"]["content"].strip()
 
+
+async def _openrouter(prompt: str, model: str, system: str) -> str:
+    """OpenRouter — OpenAI-compatible API, ~200 models behind one key."""
+    if not OPENROUTER_API_KEY:
+        raise ValueError("OPENROUTER_API_KEY not configured")
+    or_model = model.replace("openrouter/", "", 1)
+
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+
+    data = await _post_with_recovery(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "HTTP-Referer": "https://publisher.vyud.tech",
+            "X-Title": "VYUD Publisher",
+            "Content-Type": "application/json",
+        },
+        payload={"model": or_model, "messages": messages, "max_tokens": 1024},
+        provider="openrouter",
+    )
+    return data["choices"][0]["message"]["content"].strip()
+
+
+# ─── Image generation (DALL-E) ────────────────────────────────────────────────
 
 async def generate_image(prompt: str, size: str = "1024x1024") -> str:
-    """Generate an image via DALL-E 3 and return the URL.
-
-    Args:
-        prompt: Image description.
-        size: "1024x1024", "1792x1024", or "1024x1792".
-
-    Returns:
-        Public image URL (valid ~1 hour from OpenAI CDN).
-    """
+    """Generate an image via DALL-E 3 and return the URL."""
     if not OPENAI_API_KEY:
         raise ValueError("OPENAI_API_KEY not configured")
 

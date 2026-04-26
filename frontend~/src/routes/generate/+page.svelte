@@ -206,6 +206,9 @@
 			if (!res.ok) { error = data.detail || 'Ошибка генерации'; return; }
 			generatedPost = data.content || data.post || JSON.stringify(data);
 			lastPromptId = data.prompt_id ?? null;
+			if (data.fallback_used && data.fallback_reason) {
+				successMsg = `⚠️ ${data.fallback_reason.split(":")[0].trim()} недоступен — использовал ${data.provider_used} (${data.model_used})`;
+			}
 		} catch (e: any) { error = e.message || 'Ошибка сети'; }
 		finally { loadingPost = false; }
 	}

@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from services.ai import AVAILABLE_MODELS, generate_text
+from services.ai import AVAILABLE_MODELS, generate_text, generate_text_with_meta, AllProvidersFailedError
 from services.prompt_renderer import render_prompt
 
 logger = logging.getLogger(__name__)
@@ -186,8 +186,19 @@ async def generate_post(req: GeneratePostRequest):
     )
 
     try:
-        text = await generate_text(prompt=prompt, model=req.model, system=system)
-        return {"content": text, "model": req.model, "platform": req.platform, "prompt_id": req.prompt_id}
+        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system)
+        return {
+            "content": text,
+            "model": req.model,
+            "platform": req.platform,
+            "prompt_id": req.prompt_id,
+            **meta,
+        }
+    except AllProvidersFailedError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Все AI провайдеры недоступны. Проверьте баланс и ключи. Детали: {str(e)[:300]}"
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -250,7 +261,7 @@ async def generate_content_plan(req: ContentPlanRequest):
     )
 
     try:
-        text = await generate_text(prompt=prompt, model=req.model, system=system)
+        text, plan_meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system)
 
         clean = text.strip()
         if clean.startswith("```"):
@@ -279,7 +290,13 @@ async def generate_content_plan(req: ContentPlanRequest):
             "topic": req.topic,
             "days": 7,
             "model": req.model,
+            **plan_meta,
         }
+    except AllProvidersFailedError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Все AI провайдеры недоступны. Проверьте баланс и ключи. Детали: {str(e)[:300]}"
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
