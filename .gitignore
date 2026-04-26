@@ -14,3 +14,4 @@ frontend~/.svelte-kit/
 frontend~/build/
 frontend~/node_modules/
 
+backend/.env.save
