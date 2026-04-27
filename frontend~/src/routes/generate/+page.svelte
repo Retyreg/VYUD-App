@@ -102,6 +102,9 @@
 	let loadingPost = false;
 	let loadingPlan = false;
 	let savingPlan = false;
+	let expandingItemDay: number | null = null;
+	let expandingAll: boolean = false;
+	let expandedPosts: Record<number, string> = {};
 	let publishing = false;
 	let error = '';
 	let successMsg = '';
@@ -355,6 +358,72 @@
 		}
 		savingPlan = false;
 		successMsg = `Сохранено ${saved}/${contentPlan.length} постов`;
+	}
+
+
+	async function expandPlanItem(item: PlanItem) {
+		if (!item.day) return;
+		expandingItemDay = item.day;
+		error = '';
+		try {
+			const body = {
+				day: item.day,
+				weekday: item.weekday,
+				format: item.format,
+				topic: item.topic || item.title || '',
+				hook: item.hook,
+				outline: item.outline,
+				cta: item.cta,
+				hashtags: item.hashtags,
+				platform,
+				language,
+				model: selectedModel,
+				author_style_id: (authorStyleId && authorStyleId !== '__custom__') ? authorStyleId : undefined,
+				audience: audience || undefined,
+				goal: 'share_insight',
+			};
+			const res = await apiFetch('/api/ai/expand-plan-item', { method: 'POST', body: JSON.stringify(body) });
+			const data = await res.json();
+			if (!res.ok) { error = data.detail || 'Ошибка'; return; }
+			expandedPosts = { ...expandedPosts, [item.day]: data.content };
+		} catch (e: any) { error = e.message; }
+		expandingItemDay = null;
+	}
+
+	async function expandAllWeek() {
+		expandingAll = true; error = '';
+		let done = 0;
+		for (const item of contentPlan) {
+			if (!item.day || expandedPosts[item.day]) continue;
+			await expandPlanItem(item);
+			done++;
+			successMsg = `Развёрнуто ${done}/${contentPlan.length}...`;
+		}
+		expandingAll = false;
+		successMsg = `Развёрнуто ${Object.keys(expandedPosts).length} постов`;
+	}
+
+	async function saveExpandedPosts() {
+		if (Object.keys(expandedPosts).length === 0) return;
+		savingPlan = true; error = '';
+		const today = new Date();
+		let saved = 0;
+		for (const item of contentPlan) {
+			const content = item.day ? expandedPosts[item.day] : null;
+			if (!content) continue;
+			const dayOffset = (item.day || 1) - 1;
+			const postDate = new Date(today);
+			postDate.setDate(today.getDate() + dayOffset);
+			postDate.setHours(10, 0, 0, 0);
+			try {
+				const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify({
+					content, platform, status: 'scheduled', scheduled_at: postDate.toISOString(),
+				}) });
+				if (res.ok) saved++;
+			} catch {}
+		}
+		savingPlan = false;
+		successMsg = `Сохранено ${saved} развёрнутых постов на расписание`;
 	}
 
 	function usePlanItemAsTopic(item: PlanItem) {
@@ -629,12 +698,25 @@
 			<!-- Content plan — new schema cards (PR9) -->
 			{#if contentPlan.length > 0}
 				<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
-					<div class="flex items-center justify-between mb-4">
+					<div class="flex items-center justify-between mb-4 flex-wrap gap-2">
 						<h2 class="font-semibold text-gray-100">Контент-план ({contentPlan.length} дней)</h2>
-						<button on:click={savePlanAsDrafts} disabled={savingPlan}
-							class="text-xs bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 disabled:opacity-60 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
-							{savingPlan ? '...' : 'Сохранить всё'}
-						</button>
+						<div class="flex gap-2 flex-wrap">
+							<button on:click={expandAllWeek} disabled={expandingAll}
+								class="text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
+								{expandingAll ? '⏳ Генерирую...' : '🚀 Развернуть неделю'}
+							</button>
+							{#if Object.keys(expandedPosts).length > 0}
+								<button on:click={saveExpandedPosts} disabled={savingPlan}
+									class="text-xs bg-green-700 hover:bg-green-600 disabled:opacity-60 text-white px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
+									{savingPlan ? '...' : `💾 Сохранить ${Object.keys(expandedPosts).length} постов`}
+								</button>
+							{:else}
+								<button on:click={savePlanAsDrafts} disabled={savingPlan}
+									class="text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-gray-200 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">
+									{savingPlan ? '...' : 'Outline → черновики'}
+								</button>
+							{/if}
+						</div>
 					</div>
 					<div class="flex flex-col gap-3 max-h-[600px] overflow-y-auto pr-1">
 						{#each contentPlan as item, i}
@@ -653,8 +735,14 @@
 											<span class="text-xs bg-gray-700 text-gray-300 px-2 py-0.5 rounded-md capitalize">{item.format}</span>
 										{/if}
 									</div>
-									<button on:click={() => usePlanItemAsTopic(item)}
-										class="text-xs text-blue-400 hover:text-blue-300 shrink-0 transition-colors whitespace-nowrap">✍️ Написать пост</button>
+									<div class="flex items-center gap-2 shrink-0">
+										<button on:click={() => expandPlanItem(item)} disabled={expandingItemDay === item.day || expandingAll}
+											class="text-xs text-violet-400 hover:text-violet-300 disabled:opacity-50 transition-colors whitespace-nowrap">
+											{expandingItemDay === item.day ? '⏳' : '📝 Сгенерировать'}
+										</button>
+										<button on:click={() => usePlanItemAsTopic(item)}
+											class="text-xs text-blue-400 hover:text-blue-300 transition-colors whitespace-nowrap">✍️ В форму</button>
+									</div>
 								</div>
 
 								{#if hasNewSchema}
@@ -680,6 +768,13 @@
 											<span class="text-xs text-gray-500">{item.hashtags.join(' ')}</span>
 										{/if}
 									</div>
+									{#if item.day && expandedPosts[item.day]}
+										<div class="mt-2 bg-gray-900 border border-violet-700/40 rounded-lg p-3">
+											<p class="text-xs text-violet-400 mb-1">Развёрнутый пост:</p>
+											<textarea bind:value={expandedPosts[item.day]} rows="6"
+												class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-1 focus:ring-violet-500 resize-y"></textarea>
+										</div>
+									{/if}
 								{:else}
 									<!-- Legacy schema fallback -->
 									{#if item.title}<p class="text-xs font-semibold text-gray-300">{item.title}</p>{/if}

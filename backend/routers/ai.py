@@ -128,6 +128,23 @@ class RefineRequest(BaseModel):
     model: str = "llama-3.3-70b-versatile"
 
 
+class ExpandPlanItemRequest(BaseModel):
+    day: int
+    weekday: Optional[str] = None
+    format: Optional[str] = None
+    topic: str
+    hook: Optional[str] = None
+    outline: Optional[List[str]] = None
+    cta: Optional[str] = None
+    hashtags: Optional[List[str]] = None
+    platform: str = "telegram"
+    language: str = "ru"
+    model: str = "llama-3.3-70b-versatile"
+    author_style_id: Optional[str] = None
+    audience: Optional[str] = None
+    goal: Optional[str] = "share_insight"
+
+
 REFINEMENT_PRESETS = {
     "shorter": "Сократи пост в 1.5-2 раза. Сохрани главную мысль и конкретику. Убери воду.",
     "sharper": "Сделай пост острее: добавь чёткую позицию автора, контраргумент, более жёсткие формулировки. Без сглаживаний.",
@@ -399,3 +416,109 @@ async def refine_post(req: RefineRequest, authorization: str | None = Header(def
     except Exception as e:
         logger.error("Refine error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/expand-plan-item")
+async def expand_plan_item(req: ExpandPlanItemRequest, authorization: str | None = Header(default=None)):
+    """Generate a full post text from a content plan item (PR14)."""
+    if not req.topic.strip():
+        raise HTTPException(status_code=400, detail="topic required")
+
+    # Build context from the plan item structure
+    context_parts: List[str] = []
+    if req.hook:
+        context_parts.append(f"Хук (первая фраза): {req.hook}")
+    if req.outline:
+        context_parts.append("План поста:\n" + "\n".join(f"— {p}" for p in req.outline))
+    if req.cta:
+        context_parts.append(f"CTA: {req.cta}")
+    if req.hashtags:
+        context_parts.append("Хэштеги: " + " ".join(req.hashtags))
+    context_block = "\n\n".join(context_parts) if context_parts else ""
+
+    # Reuse the system prompt for posts: pick from DB by platform×goal
+    template = await _fetch_system_post_prompt(req.platform, req.goal or "share_insight")
+    author_style_text = await _resolve_author_style(req.author_style_id or "")
+
+    variables = {
+        "topic": req.topic,
+        "platform": req.platform,
+        "language": req.language,
+        "context": context_block,
+        "audience": req.audience or "",
+        "author_style": author_style_text,
+        "goal": req.goal or "share_insight",
+        "tone": "professional",
+        "max_chars": "1200",
+        "length": "medium",
+        "examples": "",
+    }
+
+    if template:
+        prompt = render_prompt(template, variables)
+    else:
+        # Fallback: minimal prompt
+        prompt = (
+            f"Напиши пост для {req.platform} на тему: {req.topic}.\n\n{context_block}"
+        )
+
+    system = (
+        f"Ты опытный SMM-копирайтер для {req.platform}. "
+        f"Пишешь живые посты, без AI-штампов. Ответ — только текст поста."
+    )
+
+    try:
+        user_keys = await get_user_keys_for_request(authorization)
+        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        return {
+            "content": text,
+            "platform": req.platform,
+            "day": req.day,
+            **meta,
+        }
+    except AllProvidersFailedError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Все AI провайдеры недоступны: {str(e)[:300]}"
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error("Expand plan item error: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+async def _fetch_system_post_prompt(platform: str, goal: str) -> str:
+    """Fetch a system post prompt by platform×goal (with fallback to platform=all)."""
+    if not SUPABASE_URL:
+        return ""
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            # Try exact match first
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/prompts",
+                headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
+                params={
+                    "type": "eq.post", "is_system": "eq.true",
+                    "platform": f"eq.{platform}", "goal": f"eq.{goal}",
+                    "select": "content", "limit": "1",
+                },
+            )
+            data = resp.json()
+            if data:
+                return data[0]["content"]
+            # Fallback to platform=all
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/prompts",
+                headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
+                params={
+                    "type": "eq.post", "is_system": "eq.true",
+                    "platform": "eq.all", "goal": f"eq.{goal}",
+                    "select": "content", "limit": "1",
+                },
+            )
+            data = resp.json()
+            return data[0]["content"] if data else ""
+    except Exception:
+        return ""
