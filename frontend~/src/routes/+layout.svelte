@@ -35,6 +35,7 @@
 		{ href: '/', label: $t('nav.calendar'), icon: '📅' },
 		{ href: '/create', label: $t('nav.create'), icon: '✏️' },
 		{ href: '/generate', label: $t('nav.generate'), icon: '🤖' },
+		{ href: '/drafts', label: 'Черновики', icon: '📝' },
 		{ href: '/settings', label: $t('nav.settings'), icon: '⚙️' },
 		{ href: '/analytics', label: $t('nav.analytics'), icon: '📊' }
 	];
