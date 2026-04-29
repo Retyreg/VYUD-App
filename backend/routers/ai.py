@@ -350,20 +350,54 @@ class GenerateImageRequest(BaseModel):
 
 @router.post("/generate-image")
 async def generate_image_endpoint(req: GenerateImageRequest):
-    """Generate an image via DALL-E 3 based on post topic."""
+    """Generate via DALL-E 3 then persist to Supabase Storage (DALL-E URLs expire ~1h)."""
     from services.ai import generate_image
+    import uuid
 
-    # Auto-pick best size per platform
     size_map = {
         "telegram": "1024x1024",
-        "linkedin": "1792x1024",  # landscape for LinkedIn feed
+        "linkedin": "1792x1024",
         "vk": "1024x1024",
     }
     size = size_map.get(req.platform, "1024x1024") if req.size == "auto" else req.size
 
     try:
-        url = await generate_image(req.prompt, size=size)
-        return {"url": url, "prompt": req.prompt}
+        # 1. Generate via DALL-E
+        temp_url = await generate_image(req.prompt, size=size)
+
+        # 2. Download bytes (DALL-E URL is valid only ~1h)
+        import httpx
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            img_resp = await client.get(temp_url)
+            img_resp.raise_for_status()
+            img_bytes = img_resp.content
+            content_type = img_resp.headers.get("content-type", "image/png")
+
+        # 3. Upload to Supabase Storage (permanent)
+        ext = "png" if "png" in content_type else "jpg"
+        filename = f"dalle_{uuid.uuid4()}.{ext}"
+        bucket = "post-media"
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            up_resp = await client.post(
+                f"{SUPABASE_URL}/storage/v1/object/{bucket}/{filename}",
+                headers={
+                    "apikey": SUPABASE_SERVICE_KEY,
+                    "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
+                    "Content-Type": content_type,
+                    "x-upsert": "false",
+                },
+                content=img_bytes,
+            )
+        if not up_resp.is_success:
+            logger.error("DALL-E storage upload failed: %s %s", up_resp.status_code, up_resp.text)
+            # Fall back to temp URL — caller still gets something
+            return {"url": temp_url, "prompt": req.prompt, "persistent": False}
+
+        permanent_url = f"{SUPABASE_URL}/storage/v1/object/public/{bucket}/{filename}"
+        logger.info("DALL-E persisted: %s (%d bytes)", filename, len(img_bytes))
+        return {"url": permanent_url, "prompt": req.prompt, "persistent": True}
+
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
