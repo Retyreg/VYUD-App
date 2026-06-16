@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from services import limits
 from services.ai import AVAILABLE_MODELS, generate_text
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,9 @@ class GeneratePostRequest(BaseModel):
     tone: Optional[str] = "professional"
     length: Optional[str] = "medium"
     language: Optional[str] = "ru"       # ← добавлено, фронт уже шлёт
+    # Quota is enforced only when telegram_id is supplied (bot funnel). The
+    # JWT/email web app omits it and is currently ungated by design.
+    telegram_id: Optional[int] = None
 
 class ContentPlanRequest(BaseModel):
     topic: str
@@ -98,6 +102,7 @@ class ContentPlanRequest(BaseModel):
     posts_per_day: int = 1
     tone: Optional[str] = "professional"  # ← добавлено
     language: Optional[str] = "ru"        # ← добавлено
+    telegram_id: Optional[int] = None
 
 
 # ─── Эндпоинты ────────────────────────────────────────────────────────────────
@@ -142,8 +147,16 @@ async def generate_post(req: GeneratePostRequest):
         "Отвечай ТОЛЬКО текстом поста, без каких-либо пояснений."
     )
 
+    # Quota gate (raises HTTP 402 before any generation). Outside the try below
+    # so the 402 is not re-wrapped as a 500. Enforced only for the bot funnel.
+    cost = limits.model_cost(req.model)
+    if req.telegram_id is not None:
+        await limits.check_and_consume(req.telegram_id, "text_gen", cost=cost)
+
     try:
         text = await generate_text(prompt=prompt, model=req.model, system=system)
+        if req.telegram_id is not None:
+            await limits.log_generation(req.telegram_id, "post")
         return {"content": text, "model": req.model, "platform": req.platform}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -185,8 +198,16 @@ async def generate_content_plan(req: ContentPlanRequest):
         "Возвращаешь ТОЛЬКО валидный JSON-массив, без ничего лишнего."
     )
 
+    # Quota gate (raises HTTP 402 before any generation). Outside the try so the
+    # 402 is not re-wrapped as a 500. Enforced only for the bot funnel.
+    cost = limits.model_cost(req.model)
+    if req.telegram_id is not None:
+        await limits.check_and_consume(req.telegram_id, "text_gen", cost=cost)
+
     try:
         text = await generate_text(prompt=prompt, model=req.model, system=system)
+        if req.telegram_id is not None:
+            await limits.log_generation(req.telegram_id, "content_plan")
 
         # Чистим markdown-обёртки если модель их добавила
         clean = text.strip()
