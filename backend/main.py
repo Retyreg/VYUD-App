@@ -28,11 +28,17 @@ if not ALLOWED_ORIGINS:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from services.scheduler import start_scheduler, stop_scheduler
+    from payments.credits import CreditsService
+    from payments.telegram_stars import TelegramStars
 
     logger.info("Starting VYUD Publisher API v2.1.0")
+    app.state.credits = CreditsService()
+    app.state.stars = TelegramStars(app.state.credits)
     await start_scheduler()
     yield
     await stop_scheduler()
+    await app.state.stars.close()
+    await app.state.credits.close()
     logger.info("VYUD Publisher API stopped")
 
 
@@ -47,6 +53,7 @@ app.add_middleware(
 )
 
 from routers import accounts, ai, analytics, auth, posts, prompts  # noqa: E402 — env must be loaded first via load_dotenv() above
+from payments.routes_credits import router as credits_router  # noqa: E402
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(posts.router, prefix="/api/posts", tags=["posts"])
@@ -54,6 +61,7 @@ app.include_router(accounts.router, prefix="/api/accounts", tags=["accounts"])
 app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(prompts.router, prefix="/api/prompts", tags=["prompts"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
+app.include_router(credits_router)
 
 
 @app.get("/health")

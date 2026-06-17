@@ -1,0 +1,62 @@
+"""Monetization config for VYUD Publisher — Telegram Stars credits.
+
+Edit the numbers here to set your prices and per-action credit costs.
+Prices are in Telegram Stars (XTR). These are one-time credit packs
+(no subscription_period), matching the "credits / packages" model.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Package:
+    id: str
+    title: str
+    description: str
+    credits: int
+    stars: int  # price in Telegram Stars (XTR)
+
+
+# --- Three packages: Start / Pro / Agency -----------------------------------
+# Higher tiers give a better credits-per-star rate (volume discount).
+# Tune freely — only these numbers change pricing.
+PACKAGES: dict[str, Package] = {
+    "start": Package(
+        id="start",
+        title="Start",
+        description="100 credits — to try things out",
+        credits=100,
+        stars=150,
+    ),
+    "pro": Package(
+        id="pro",
+        title="Pro",
+        description="500 credits — best for regular posting",
+        credits=500,
+        stars=600,
+    ),
+    "agency": Package(
+        id="agency",
+        title="Agency",
+        description="2000 credits — for heavy / multi-client use",
+        credits=2000,
+        stars=2000,
+    ),
+}
+
+# --- How many credits each paid action costs --------------------------------
+# Referenced by the require_credits() dependency on the gated endpoints.
+CREDIT_COSTS: dict[str, int] = {
+    "ai_generate": 1,        # one AI post generation
+    "content_plan_day": 1,   # per day of a generated content plan
+    "publish": 1,            # publish a post now
+    "schedule": 1,           # schedule a post
+    "analytics_refresh": 2,  # trigger a live metrics refresh
+}
+
+# Optional: credits granted for free on first link (freemium taste). 0 = off.
+WELCOME_CREDITS = 0
+
+
+def package_or_none(package_id: str) -> Package | None:
+    return PACKAGES.get(package_id)
