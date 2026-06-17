@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Cancel superseded runs on the same branch/PR.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          # Test-only deps (no-op if already pinned in requirements.txt)
+          pip install pytest pytest-asyncio httpx pyjwt
+
+      - name: Syntax check
+        run: python -m compileall -q .
+
+      - name: Run tests
+        # Dummy env so modules that read os.environ at import time don't crash.
+        # Tests must mock Supabase/Telegram — never hit real services in CI.
+        env:
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: test-service-role
+          SUPABASE_JWT_SECRET: test-jwt-secret
+          TELEGRAM_BOT_TOKEN: "123:test"
+          TELEGRAM_BOT_USERNAME: TestBot
+          TELEGRAM_WEBHOOK_SECRET: test-webhook-secret
+        run: |
+          if [ -d tests ]; then
+            pytest -q
+          else
+            echo "No backend/tests yet — skipping (add them in Prompt 7)."
+          fi
+
+  frontend:
+    name: Frontend (build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend~
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend~/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
