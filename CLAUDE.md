@@ -12,7 +12,9 @@ Telegram, LinkedIn, and VK. Live at https://publisher.vyud.tech.
 - **AI**: OpenAI, Anthropic, Google AI, Groq, HuggingFace (11 models).
 - **Platforms**: Telegram Bot API, LinkedIn UGC API, VK API.
 - **Infra**: Ubuntu VPS, Nginx reverse proxy, systemd. Migrations run in the
-  Supabase SQL Editor.
+  Supabase SQL Editor. The active monetization migration is
+  `backend/migrations/001_credits.sql`; the archived billing migration
+  `_archive/billing/migrations/20260615_publisher_billing.sql` must NOT be run.
 
 ## Monetization (Telegram Stars credits)
 One-time credit packs paid in Telegram Stars (XTR). Three packs: Start / Pro /
