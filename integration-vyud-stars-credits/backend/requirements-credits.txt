@@ -1,3 +1,0 @@
-# Extra deps for the Stars credits module (add to backend/requirements.txt)
-httpx>=0.27
-PyJWT>=2.8
