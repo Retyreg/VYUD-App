@@ -6,10 +6,11 @@ Supports 11 models: OpenAI, Anthropic, Google AI, Groq, HuggingFace.
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from services.ai import AVAILABLE_MODELS, generate_text
+from payments.deps import require_credits
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,10 @@ async def list_models():
 
 
 @router.post("/generate-post")
-async def generate_post(req: GeneratePostRequest):
+async def generate_post(
+    req: GeneratePostRequest,
+    _hold=Depends(require_credits("ai_generate")),
+):
     """Generate a social media post using the specified LLM."""
     length_guide = {
         "short": "1-2 sentences, very concise",
