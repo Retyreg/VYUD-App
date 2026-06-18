@@ -7,7 +7,7 @@
 	import { isTokenExpired } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
 
-	const PUBLIC_ROUTES = ['/login', '/register'];
+	const PUBLIC_ROUTES = ['/login', '/register', '/lp'];
 
 	onMount(() => {
 		if (browser) {
