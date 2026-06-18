@@ -6,11 +6,13 @@ Supports 11 models: OpenAI, Anthropic, Google AI, Groq, HuggingFace.
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from services.ai import AVAILABLE_MODELS, generate_text
-from payments.deps import require_credits
+from payments.auth import get_current_user_id
+from payments.credits_config import CREDIT_COSTS
+from payments.deps import require_credits, _packages_payload
 
 logger = logging.getLogger(__name__)
 
@@ -80,44 +82,66 @@ async def generate_post(
 
 
 @router.post("/content-plan")
-async def generate_content_plan(req: ContentPlanRequest):
-    """Generate a multi-day content plan."""
-    total_posts = req.days * req.posts_per_day
+async def generate_content_plan(
+    req: ContentPlanRequest,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Generate a multi-day content plan. Charged per day, refunded on error."""
+    # Validate range BEFORE any consume so invalid input is never charged.
+    if req.days < 1 or req.days > 30:
+        raise HTTPException(status_code=422, detail="days must be between 1 and 30")
 
-    prompt = (
-        f"Create a {req.days}-day content plan for {req.platform} about: {req.topic}. "
-        f"Generate exactly {total_posts} post ideas, {req.posts_per_day} per day. "
-        "For each post provide: day number, title, brief content (2-3 sentences), "
-        "best posting time. Format as JSON array with fields: "
-        "day, title, content, suggested_time."
-    )
-
-    system = (
-        "You are a professional content strategist. "
-        "Return ONLY valid JSON array, no markdown, no extra text."
-    )
+    svc = request.app.state.credits
+    cost = CREDIT_COSTS["content_plan_day"] * req.days
+    new_balance = await svc.consume(user_id, cost, reason="content_plan")
+    if new_balance < 0:
+        raise HTTPException(
+            status_code=402,
+            detail={"error": "insufficient_credits", "needed": cost,
+                    "action": "content_plan", "packages": _packages_payload()},
+        )
 
     try:
-        text = await generate_text(prompt=prompt, model=req.model, system=system)
-        # Try to parse as JSON for validation
-        import json
+        total_posts = req.days * req.posts_per_day
+
+        prompt = (
+            f"Create a {req.days}-day content plan for {req.platform} about: {req.topic}. "
+            f"Generate exactly {total_posts} post ideas, {req.posts_per_day} per day. "
+            "For each post provide: day number, title, brief content (2-3 sentences), "
+            "best posting time. Format as JSON array with fields: "
+            "day, title, content, suggested_time."
+        )
+
+        system = (
+            "You are a professional content strategist. "
+            "Return ONLY valid JSON array, no markdown, no extra text."
+        )
 
         try:
-            plan = json.loads(text)
-            is_json = True
-        except json.JSONDecodeError:
-            # AI returned non-JSON despite instructions; return raw text with warning flag
-            plan = text
-            is_json = False
-        return {
-            "plan": plan,
-            "is_json": is_json,
-            "topic": req.topic,
-            "days": req.days,
-            "model": req.model,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("Content plan generation error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+            text = await generate_text(prompt=prompt, model=req.model, system=system)
+            # Try to parse as JSON for validation
+            import json
+
+            try:
+                plan = json.loads(text)
+                is_json = True
+            except json.JSONDecodeError:
+                # AI returned non-JSON despite instructions; return raw text with warning flag
+                plan = text
+                is_json = False
+            return {
+                "plan": plan,
+                "is_json": is_json,
+                "topic": req.topic,
+                "days": req.days,
+                "model": req.model,
+            }
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            logger.error("Content plan generation error: %s", e)
+            raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        await svc.add(user_id, cost, reason="refund:content_plan")
+        raise
