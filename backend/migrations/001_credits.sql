@@ -207,6 +207,8 @@ alter table public.credit_balances     enable row level security;
 alter table public.credit_transactions enable row level security;
 alter table public.star_purchases      enable row level security;
 alter table public.telegram_links      enable row level security;
+-- no policy by design — one-time link tokens are service-role only, never exposed via the Data API
+alter table public.telegram_link_tokens enable row level security;
 
 drop policy if exists "own balance" on public.credit_balances;
 create policy "own balance" on public.credit_balances
