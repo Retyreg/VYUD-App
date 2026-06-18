@@ -7,7 +7,7 @@
 #   ./start-worktrees.sh clean    # remove both worktrees (branches kept)
 set -euo pipefail
 
-BASE_BRANCH="main"
+BASE_BRANCH="feature/automation"
 BACKEND_BRANCH="feat/credits-backend"
 FRONTEND_BRANCH="feat/credits-frontend"
 BACKEND_DIR="../vyud-backend"
