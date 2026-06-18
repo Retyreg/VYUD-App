@@ -52,7 +52,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import accounts, ai, analytics, auth, posts, prompts  # noqa: E402 — env must be loaded first via load_dotenv() above
+from routers import accounts, admin, ai, analytics, auth, posts, prompts  # noqa: E402 — env must be loaded first via load_dotenv() above
 from payments.routes_credits import router as credits_router  # noqa: E402
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -61,6 +61,7 @@ app.include_router(accounts.router, prefix="/api/accounts", tags=["accounts"])
 app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(prompts.router, prefix="/api/prompts", tags=["prompts"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
+app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(credits_router)
 
 

@@ -76,15 +76,20 @@ class TelegramStars:
             prices=[{"label": f"{pkg.credits} credits", "amount": pkg.stars}],
         )
 
-    async def refund(self, telegram_id: int, charge_id: str) -> dict:
-        """Refund a Stars payment (admin action). Also reverses the credits."""
-        result = await self._call(
+    async def refund(self, telegram_id: int, charge_id: str) -> int | None:
+        """Refund a Stars payment (admin action) and reverse the credits.
+
+        Returns the buyer's new balance after reversal, or None when
+        reverse_purchase found nothing to reverse (already refunded / unknown
+        charge) — i.e. an idempotent no-op. Telegram's refundStarPayment is
+        called first; reverse_purchase remains the idempotency authority.
+        """
+        await self._call(
             "refundStarPayment",
             user_id=telegram_id,
             telegram_payment_charge_id=charge_id,
         )
-        await self.credits.mark_refunded(charge_id)
-        return result
+        return await self.credits.mark_refunded(charge_id)
 
     # ---- UI -----------------------------------------------------------------
 
@@ -125,6 +130,8 @@ class TelegramStars:
             await self._show_buy(chat_id, from_id)
         elif text.startswith("/balance"):
             await self._show_balance(chat_id, from_id)
+        elif text.startswith("/refund"):
+            await self._on_refund_command(chat_id, from_id, text)
         else:
             await self.send_message(
                 chat_id,
@@ -166,6 +173,31 @@ class TelegramStars:
             return
         balance = await self.credits.balance(user_id)
         await self.send_message(chat_id, f"Your balance: <b>{balance}</b> credits.")
+
+    async def _on_refund_command(self, chat_id: int, telegram_id: int, text: str) -> None:
+        # Admin-only. Gated by env ADMIN_TELEGRAM_IDS (comma-separated Telegram
+        # user ids), read at call time. The admin types only the charge_id; the
+        # buyer's telegram_id is resolved from star_purchases.
+        admins = {int(x) for x in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()}
+        if telegram_id not in admins:
+            await self.send_message(chat_id, "Not authorized.")
+            return
+        parts = text.split(maxsplit=1)
+        charge_id = parts[1].strip() if len(parts) > 1 else ""
+        if not charge_id:
+            await self.send_message(chat_id, "Usage: /refund <charge_id>")
+            return
+        buyer_id = await self.credits.telegram_id_for_charge(charge_id)
+        if buyer_id is None:
+            await self.send_message(chat_id, "No purchase found for that charge id.")
+            return
+        result = await self.refund(buyer_id, charge_id)
+        await self.send_message(
+            chat_id,
+            f"Refunded. Credits reversed (new balance {result})."
+            if result is not None
+            else "Already refunded — no change.",
+        )
 
     async def _on_callback(self, query: dict) -> None:
         data = query.get("data", "")

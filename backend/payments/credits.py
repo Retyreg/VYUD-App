@@ -97,6 +97,16 @@ class CreditsService:
         result = await self._rpc("reverse_purchase", p_charge_id=charge_id)
         return None if result is None else int(result)
 
+    async def telegram_id_for_charge(self, charge_id: str) -> int | None:
+        """Resolve the buyer's telegram_id for a recorded Stars purchase."""
+        r = await self._client.get(
+            "/star_purchases",
+            params={"telegram_payment_charge_id": f"eq.{charge_id}", "select": "telegram_id"},
+        )
+        r.raise_for_status()
+        rows = r.json()
+        return int(rows[0]["telegram_id"]) if rows else None
+
     # ---- Telegram account linking ------------------------------------------
 
     async def create_link_token(self, user_id: str) -> str:
