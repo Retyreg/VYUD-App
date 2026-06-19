@@ -220,8 +220,14 @@ except Exception as e:
 | POST | `/api/accounts/linkedin` | Подключить LinkedIn |
 | GET | `/api/ai/models` | Список доступных LLM |
 | POST | `/api/ai/generate-post` | Сгенерировать пост |
-| POST | `/api/ai/content-plan` | Сгенерировать контент-план |
+| POST | `/api/ai/content-plan` | Сгенерировать контент-план (списывает кредиты × дней) |
 | GET | `/api/analytics/` | Аналитика постов |
+| GET | `/api/credits/packages` | Пакеты кредитов (Stars) — публично |
+| GET | `/api/credits/balance` | Баланс текущего пользователя |
+| GET | `/api/credits/transactions` | Леджер списаний/начислений |
+| POST | `/api/credits/link-token` | Deep-link токен привязки Telegram |
+| POST | `/api/telegram/webhook` | Вебхук Telegram (оплата Stars) |
+| POST | `/api/admin/refund` | Рефанд Stars-покупки (admin) |
 
 ---
 
@@ -233,6 +239,10 @@ except Exception as e:
 - `post_analytics` — аналитика (post_id, views, likes, shares, clicks, fetched_at)
 - `prompts` — AI-шаблоны (планируется)
 
+**Монетизация (миграция `backend/migrations/001_credits.sql`):**
+- `credit_balances`, `credit_transactions`, `star_purchases`, `telegram_links`, `telegram_link_tokens`
+- RLS: «свой ряд» на чтение; запись — только через security-definer RPC / service_role
+
 **RLS:**
 - Все таблицы имеют RLS-политики на `auth.uid() = user_id`
 - `service_role` может обходить RLS — используется только в backend
@@ -243,6 +253,25 @@ draft → scheduled → publishing → published
                  ↓              ↓
               cancelled      failed → retrying → published
 ```
+
+---
+
+## 💳 Монетизация (Telegram Stars — кредиты/пакеты)
+
+Канонический подход — **разовые пакеты кредитов** в Telegram Stars (XTR), модуль
+`backend/payments/`. Кредиты списываются за платные действия (генерация ИИ,
+публикация/планирование, контент-план × дней, обновление аналитики).
+
+- **Канонический документ контекста: [`docs/MONETIZATION.md`](docs/MONETIZATION.md)** —
+  читать первым (пакеты, архитектура, платёжный поток, JWKS-auth, gotchas, деплой).
+- Код-источник истины: `backend/payments/*`, миграция `backend/migrations/001_credits.sql`.
+- Kill-switch: `MONETIZATION_ENABLED` (выключает гейтинг рестартом, без передеплоя).
+- **Архив:** ранний черновик «billing v3.0» (подписки/квоты по `telegram_id`) **отвергнут**
+  и лежит в `_archive/billing/` — НЕ активировать; его миграцию `20260615_publisher_billing.sql`
+  НЕ запускать. Причины — `_archive/billing/README.md`.
+
+**Правило (деньги):** все изменения кредитов идут через security-definer SQL-функции;
+покупки идемпотентны по `telegram_payment_charge_id`; списание — до работы, авто-возврат при ошибке.
 
 ---
 

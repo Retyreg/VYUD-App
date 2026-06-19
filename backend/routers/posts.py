@@ -5,8 +5,12 @@ import os
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
+
+from payments.auth import get_current_user_id
+from payments.credits_config import CREDIT_COSTS, monetization_enabled
+from payments.deps import _packages_payload
 
 logger = logging.getLogger(__name__)
 
@@ -80,25 +84,51 @@ async def list_posts(
 @router.post("/", response_model=Dict[str, Any], status_code=201)
 async def create_post(
     post: PostCreate,
+    request: Request,
     authorization: Optional[str] = Header(None),
+    user_id: str = Depends(get_current_user_id),
 ):
+    # Drafts are free. Charge only on a real action.
+    action = (
+        "schedule" if post.status == "scheduled"
+        else "publish" if post.status == "published"
+        else None
+    )
+    svc = request.app.state.credits
+    # Only charge when there's a billable action AND monetization is enabled.
+    charged = action is not None and monetization_enabled()
+    if charged:
+        cost = CREDIT_COSTS[action]
+        new_balance = await svc.consume(user_id, cost, reason=action)
+        if new_balance < 0:
+            raise HTTPException(
+                status_code=402,
+                detail={"error": "insufficient_credits", "needed": cost,
+                        "action": action, "packages": _packages_payload()},
+            )
+
     token = authorization.replace("Bearer ", "") if authorization else None
     try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                f"{SUPABASE_URL}/rest/v1/posts",
-                headers=_headers(token),
-                json=post.model_dump(exclude_none=True),
-            )
-        resp.raise_for_status()
-        data = resp.json()
-        return data[0] if isinstance(data, list) else data
-    except httpx.HTTPStatusError as e:
-        logger.error("Supabase error creating post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
-    except Exception as e:
-        logger.error("Error creating post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    f"{SUPABASE_URL}/rest/v1/posts",
+                    headers=_headers(token),
+                    json=post.model_dump(exclude_none=True),
+                )
+            resp.raise_for_status()
+            data = resp.json()
+            return data[0] if isinstance(data, list) else data
+        except httpx.HTTPStatusError as e:
+            logger.error("Supabase error creating post: %s", e.response.text)
+            raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        except Exception as e:
+            logger.error("Error creating post: %s", e)
+            raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        if charged:
+            await svc.add(user_id, CREDIT_COSTS[action], reason=f"refund:{action}")
+        raise
 
 
 @router.get("/{post_id}", response_model=Dict[str, Any])

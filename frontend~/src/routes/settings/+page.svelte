@@ -2,8 +2,10 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
+	import { openBot } from '$lib/credits';
 
 	type Account = { id: string; name: string; platform: string; created_at: string };
+	type CreditPackage = { id: string; title: string; credits: number; stars: number; description?: string };
 
 	let accounts: Account[] = [];
 	let loading = true;
@@ -86,6 +88,72 @@
 	};
 
 	let activeTab = 'accounts';
+
+	// --- Subscription & credits ---
+	let balance: number | null = null;
+	let balanceLoading = false;
+	let balanceError = '';
+
+	let packages: CreditPackage[] = [];
+	let packagesLoading = false;
+	let packagesError = '';
+
+	let connecting = false;
+	let connectError = '';
+
+	const KNOWN_PACKS = ['start', 'pro', 'agency'];
+	$: packName = (p: CreditPackage) =>
+		KNOWN_PACKS.includes(p.id) ? $t('lp.pack.' + p.id) : p.title;
+
+	async function loadBalance() {
+		balanceLoading = true;
+		balanceError = '';
+		try {
+			const res = await apiFetch('/api/credits/balance');
+			if (res.ok) {
+				const d = await res.json();
+				balance = d.balance;
+			} else {
+				balanceError = $t('cr.balance.error');
+			}
+		} catch (e: any) {
+			balanceError = e.message || $t('cr.balance.error');
+		} finally {
+			balanceLoading = false;
+		}
+	}
+
+	async function loadPackages() {
+		packagesLoading = true;
+		packagesError = '';
+		try {
+			const res = await apiFetch('/api/credits/packages');
+			if (res.ok) {
+				packages = await res.json();
+			} else {
+				packagesError = $t('cr.packages.error');
+			}
+		} catch (e: any) {
+			packagesError = e.message || $t('cr.packages.error');
+		} finally {
+			packagesLoading = false;
+		}
+	}
+
+	async function connectTelegram() {
+		connecting = true;
+		connectError = '';
+		const err = await openBot();
+		connecting = false;
+		if (err) connectError = err;
+	}
+
+	let subscriptionLoaded = false;
+	$: if (activeTab === 'subscription' && !subscriptionLoaded) {
+		subscriptionLoaded = true;
+		loadBalance();
+		loadPackages();
+	}
 </script>
 
 <svelte:head>
@@ -100,7 +168,7 @@
 
 	<!-- Tabs -->
 	<div class="flex gap-2 mb-6 border-b border-gray-800">
-		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')]] as [tab, label]}
+		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')], ['subscription', $t('set.tab.subscription')]] as [tab, label]}
 			<button
 				on:click={() => activeTab = tab}
 				class="pb-3 px-4 text-sm font-medium border-b-2 transition-colors
@@ -142,7 +210,7 @@
 				{/each}
 			</div>
 		{/if}
-	{:else}
+	{:else if activeTab === 'add'}
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 			<!-- Telegram -->
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
@@ -181,6 +249,84 @@
 						{$t('set.connect')} VK
 					</button>
 				</div>
+			</div>
+		</div>
+	{:else if activeTab === 'subscription'}
+		<div class="flex flex-col gap-6">
+			{#if connectError}
+				<div class="bg-red-900/40 border border-red-700 rounded-xl px-4 py-3 text-sm text-red-300">{connectError}</div>
+			{/if}
+
+			<!-- Connect Telegram + Balance -->
+			<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+				<!-- Connect Telegram -->
+				<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col">
+					<h3 class="font-semibold text-gray-100 mb-1">{$t('cr.connect.title')}</h3>
+					<p class="text-sm text-gray-400 mb-4">{$t('cr.connect.desc')}</p>
+					<button
+						on:click={connectTelegram}
+						disabled={connecting}
+						class="mt-auto bg-vyud-blue hover:bg-vyud-blue-dark disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors"
+					>
+						{connecting ? $t('cr.connect.opening') : $t('cr.connect.btn')}
+					</button>
+				</div>
+
+				<!-- Balance -->
+				<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+					<div class="flex items-start justify-between gap-3 mb-3">
+						<h3 class="font-semibold text-gray-100">{$t('cr.balance.title')}</h3>
+						<button
+							on:click={loadBalance}
+							disabled={balanceLoading}
+							aria-label={$t('cr.balance.refresh')}
+							class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 disabled:opacity-60 text-gray-300 hover:text-gray-100 transition-colors border border-gray-700"
+						>
+							↻ {balanceLoading ? $t('cr.balance.refreshing') : $t('cr.balance.refresh')}
+						</button>
+					</div>
+					{#if balanceError}
+						<p class="text-sm text-red-300">{balanceError}</p>
+					{:else if balance === null}
+						<p class="text-sm text-gray-400">{$t('loading')}</p>
+					{:else}
+						<p class="text-3xl font-bold text-gray-100">
+							{balance} <span class="text-base font-medium text-gray-400">{$t('cr.balance.credits')}</span>
+						</p>
+					{/if}
+				</div>
+			</div>
+
+			<!-- Packages -->
+			<div>
+				<h3 class="font-semibold text-gray-100 mb-1">{$t('cr.packages.title')}</h3>
+				<p class="text-sm text-gray-400 mb-4">{$t('cr.packages.subtitle')}</p>
+
+				{#if packagesError}
+					<div class="bg-red-900/40 border border-red-700 rounded-xl px-4 py-3 text-sm text-red-300">{packagesError}</div>
+				{:else if packagesLoading && packages.length === 0}
+					<p class="text-sm text-gray-400">{$t('loading')}</p>
+				{:else}
+					<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+						{#each packages as p}
+							<div class="rounded-2xl p-6 border {p.id === 'pro' ? 'border-vyud-blue bg-vyud-blue/10 relative' : 'border-gray-800 bg-gray-900'}">
+								{#if p.id === 'pro'}
+									<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-vyud-blue text-white text-xs font-semibold px-3 py-1 rounded-full">{$t('cr.packages.popular')}</span>
+								{/if}
+								<div class="font-semibold text-gray-100">{packName(p)}</div>
+								<div class="mt-3 text-3xl font-bold text-gray-100">{p.stars} ⭐</div>
+								<div class="mt-1 text-sm font-medium text-vyud-blue">{p.credits} {$t('cr.packages.credits')}</div>
+								<button
+									on:click={connectTelegram}
+									disabled={connecting}
+									class="mt-5 w-full {p.id === 'pro' ? 'bg-vyud-blue hover:bg-vyud-blue-dark' : 'bg-gray-800 hover:bg-gray-700'} disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors"
+								>
+									{$t('cr.buy')}
+								</button>
+							</div>
+						{/each}
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}

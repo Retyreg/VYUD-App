@@ -4,11 +4,13 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from services import limits
 from services.ai import AVAILABLE_MODELS, generate_text
+from payments.auth import get_current_user_id
+from payments.credits_config import CREDIT_COSTS, monetization_enabled
+from payments.deps import require_credits, _packages_payload
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -113,7 +115,10 @@ async def list_models():
 
 
 @router.post("/generate-post")
-async def generate_post(req: GeneratePostRequest):
+async def generate_post(
+    req: GeneratePostRequest,
+    _hold=Depends(require_credits("ai_generate")),
+):
     """Generate a social media post using the specified LLM."""
     cfg = get_platform_config(req.platform)
     length_guide = cfg["length_guides"].get(req.length or "medium", cfg["length_guides"]["medium"])
@@ -147,16 +152,10 @@ async def generate_post(req: GeneratePostRequest):
         "Отвечай ТОЛЬКО текстом поста, без каких-либо пояснений."
     )
 
-    # Quota gate (raises HTTP 402 before any generation). Outside the try below
-    # so the 402 is not re-wrapped as a 500. Enforced only for the bot funnel.
-    cost = limits.model_cost(req.model)
-    if req.telegram_id is not None:
-        await limits.check_and_consume(req.telegram_id, "text_gen", cost=cost)
-
+    # Credits are charged via the require_credits("ai_generate") dependency above
+    # (consume-before, auto-refund on error). No quota/limits gating here.
     try:
         text = await generate_text(prompt=prompt, model=req.model, system=system)
-        if req.telegram_id is not None:
-            await limits.log_generation(req.telegram_id, "post")
         return {"content": text, "model": req.model, "platform": req.platform}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -166,8 +165,32 @@ async def generate_post(req: GeneratePostRequest):
 
 
 @router.post("/content-plan")
-async def generate_content_plan(req: ContentPlanRequest):
-    """Generate a multi-day content plan with ready-to-publish posts."""
+async def generate_content_plan(
+    req: ContentPlanRequest,
+    request: Request,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Generate a multi-day content plan with ready-to-publish posts.
+
+    Charged per day (credits), refunded on error.
+    """
+    # Validate range BEFORE any consume so invalid input is never charged.
+    if req.days < 1 or req.days > 30:
+        raise HTTPException(status_code=422, detail="days must be between 1 and 30")
+
+    svc = request.app.state.credits
+    cost = CREDIT_COSTS["content_plan_day"] * req.days
+    # Charge per day only when monetization is enabled; otherwise run free.
+    charged = monetization_enabled()
+    if charged:
+        new_balance = await svc.consume(user_id, cost, reason="content_plan")
+        if new_balance < 0:
+            raise HTTPException(
+                status_code=402,
+                detail={"error": "insufficient_credits", "needed": cost,
+                        "action": "content_plan", "packages": _packages_payload()},
+            )
+
     cfg = get_platform_config(req.platform)
     total_posts = req.days * req.posts_per_day
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
@@ -198,39 +221,36 @@ async def generate_content_plan(req: ContentPlanRequest):
         "Возвращаешь ТОЛЬКО валидный JSON-массив, без ничего лишнего."
     )
 
-    # Quota gate (raises HTTP 402 before any generation). Outside the try so the
-    # 402 is not re-wrapped as a 500. Enforced only for the bot funnel.
-    cost = limits.model_cost(req.model)
-    if req.telegram_id is not None:
-        await limits.check_and_consume(req.telegram_id, "text_gen", cost=cost)
-
     try:
-        text = await generate_text(prompt=prompt, model=req.model, system=system)
-        if req.telegram_id is not None:
-            await limits.log_generation(req.telegram_id, "content_plan")
-
-        # Чистим markdown-обёртки если модель их добавила
-        clean = text.strip()
-        if clean.startswith("```"):
-            clean = clean.split("\n", 1)[-1]
-            clean = clean.rsplit("```", 1)[0].strip()
-
         try:
-            plan = json.loads(clean)
-            is_json = True
-        except json.JSONDecodeError:
-            plan = text
-            is_json = False
+            text = await generate_text(prompt=prompt, model=req.model, system=system)
 
-        return {
-            "plan": plan,
-            "is_json": is_json,
-            "topic": req.topic,
-            "days": req.days,
-            "model": req.model,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error("Content plan generation error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+            # Strip markdown wrappers if the model added them.
+            clean = text.strip()
+            if clean.startswith("```"):
+                clean = clean.split("\n", 1)[-1]
+                clean = clean.rsplit("```", 1)[0].strip()
+
+            try:
+                plan = json.loads(clean)
+                is_json = True
+            except json.JSONDecodeError:
+                plan = text
+                is_json = False
+
+            return {
+                "plan": plan,
+                "is_json": is_json,
+                "topic": req.topic,
+                "days": req.days,
+                "model": req.model,
+            }
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            logger.error("Content plan generation error: %s", e)
+            raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        if charged:
+            await svc.add(user_id, cost, reason="refund:content_plan")
+        raise

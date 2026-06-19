@@ -5,7 +5,9 @@ import os
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+
+from payments.deps import require_credits
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +57,10 @@ async def get_analytics(
 
 
 @router.post("/refresh")
-async def trigger_refresh(background_tasks: BackgroundTasks):
+async def trigger_refresh(
+    background_tasks: BackgroundTasks,
+    _hold=Depends(require_credits("analytics_refresh")),
+):
     """Manually trigger an analytics refresh in the background.
 
     The scheduler runs this automatically every 30 minutes; this

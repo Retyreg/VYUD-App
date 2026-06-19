@@ -6,8 +6,9 @@
 	import { onMount } from 'svelte';
 	import { isTokenExpired } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
+	import PaywallModal from '$lib/PaywallModal.svelte';
 
-	const PUBLIC_ROUTES = ['/login', '/register'];
+	const PUBLIC_ROUTES = ['/login', '/register', '/lp'];
 
 	onMount(() => {
 		if (browser) {
@@ -106,3 +107,6 @@
 		</main>
 	</div>
 {/if}
+
+<!-- Single global paywall instance, shared across all pages. -->
+<PaywallModal />
