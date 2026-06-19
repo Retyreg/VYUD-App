@@ -20,7 +20,7 @@ from fastapi import Depends, HTTPException, Request
 
 from .auth import get_current_user_id
 from .credits import CreditsService
-from .credits_config import CREDIT_COSTS, PACKAGES
+from .credits_config import CREDIT_COSTS, PACKAGES, monetization_enabled
 
 
 def get_credits(request: Request) -> CreditsService:
@@ -55,6 +55,12 @@ def require_credits(action: str):
         user_id: str = Depends(get_current_user_id),
         svc: CreditsService = Depends(get_credits),
     ):
+        # Monetization disabled -> run the endpoint for free: no consume, no 402,
+        # nothing to refund. Auth (user_id) is still required.
+        if not monetization_enabled():
+            yield CreditHold(user_id=user_id, cost=0, action=action, balance_after=0)
+            return
+
         new_balance = await svc.consume(user_id, cost, reason=action)
         if new_balance < 0:
             raise HTTPException(

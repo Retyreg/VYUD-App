@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from services.ai import AVAILABLE_MODELS, generate_text
 from payments.auth import get_current_user_id
-from payments.credits_config import CREDIT_COSTS
+from payments.credits_config import CREDIT_COSTS, monetization_enabled
 from payments.deps import require_credits, _packages_payload
 
 logger = logging.getLogger(__name__)
@@ -94,13 +94,16 @@ async def generate_content_plan(
 
     svc = request.app.state.credits
     cost = CREDIT_COSTS["content_plan_day"] * req.days
-    new_balance = await svc.consume(user_id, cost, reason="content_plan")
-    if new_balance < 0:
-        raise HTTPException(
-            status_code=402,
-            detail={"error": "insufficient_credits", "needed": cost,
-                    "action": "content_plan", "packages": _packages_payload()},
-        )
+    # Charge per day only when monetization is enabled; otherwise run free.
+    charged = monetization_enabled()
+    if charged:
+        new_balance = await svc.consume(user_id, cost, reason="content_plan")
+        if new_balance < 0:
+            raise HTTPException(
+                status_code=402,
+                detail={"error": "insufficient_credits", "needed": cost,
+                        "action": "content_plan", "packages": _packages_payload()},
+            )
 
     try:
         total_posts = req.days * req.posts_per_day
@@ -143,5 +146,6 @@ async def generate_content_plan(
             logger.error("Content plan generation error: %s", e)
             raise HTTPException(status_code=500, detail=str(e))
     except Exception:
-        await svc.add(user_id, cost, reason="refund:content_plan")
+        if charged:
+            await svc.add(user_id, cost, reason="refund:content_plan")
         raise

@@ -18,7 +18,7 @@ Telegram, LinkedIn, and VK. Live at https://publisher.vyud.tech.
 
 ## Monetization (Telegram Stars credits)
 One-time credit packs paid in Telegram Stars (XTR). Three packs: Start / Pro /
-Agency (`backend/credits_config.py`). Credits are spent on AI generation,
+Agency (`backend/payments/credits_config.py`). Credits are spent on AI generation,
 publishing/scheduling, and analytics refresh. Files: `credits.py`,
 `credits_config.py`, `telegram_stars.py`, `deps.py`, `routes_credits.py`,
 `auth.py`; SQL in `migrations/001_credits.sql`. **Canonical context doc:

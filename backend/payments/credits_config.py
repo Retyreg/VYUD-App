@@ -5,6 +5,8 @@ Prices are in Telegram Stars (XTR). These are one-time credit packs
 (no subscription_period), matching the "credits / packages" model.
 """
 
+import os
+
 from dataclasses import dataclass
 
 
@@ -56,6 +58,24 @@ CREDIT_COSTS: dict[str, int] = {
 
 # Optional: credits granted for free on first link (freemium taste). 0 = off.
 WELCOME_CREDITS = 0
+
+
+def monetization_enabled() -> bool:
+    """Whether credit gating is active.
+
+    Read from the MONETIZATION_ENABLED env var at CALL TIME (not import) so the
+    gate can be flipped on the server with just a restart — no code change /
+    redeploy of logic. "1" / "true" / "yes" (case-insensitive) -> enabled.
+    Anything else -> disabled. Unset -> enabled (default True).
+
+    When disabled, gated endpoints run for free: no credits are consumed and no
+    402 is raised. Reading the balance and listing packages always work.
+    """
+    return os.environ.get("MONETIZATION_ENABLED", "true").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
 
 def package_or_none(package_id: str) -> Package | None:

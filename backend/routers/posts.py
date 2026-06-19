@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from payments.auth import get_current_user_id
-from payments.credits_config import CREDIT_COSTS
+from payments.credits_config import CREDIT_COSTS, monetization_enabled
 from payments.deps import _packages_payload
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,9 @@ async def create_post(
         else None
     )
     svc = request.app.state.credits
-    if action is not None:
+    # Only charge when there's a billable action AND monetization is enabled.
+    charged = action is not None and monetization_enabled()
+    if charged:
         cost = CREDIT_COSTS[action]
         new_balance = await svc.consume(user_id, cost, reason=action)
         if new_balance < 0:
@@ -124,7 +126,7 @@ async def create_post(
             logger.error("Error creating post: %s", e)
             raise HTTPException(status_code=500, detail=str(e))
     except Exception:
-        if action is not None:
+        if charged:
             await svc.add(user_id, CREDIT_COSTS[action], reason=f"refund:{action}")
         raise
 

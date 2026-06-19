@@ -112,6 +112,26 @@ grant execute       on all functions  in schema public to service_role;
 > переменный размер списания / доступ к телу запроса). Все списания и при нехватке
 > возвращают `402` с телом `{error:"insufficient_credits", needed, action, packages}`.
 
+### Фиче-флаг `MONETIZATION_ENABLED` (kill-switch гейтинга)
+
+Глобальный переключатель монетизации. Читается **в момент запроса** функцией
+`payments/credits_config.py → monetization_enabled()`, поэтому **выключить гейтинг
+на проде можно одним рестартом — без передеплоя логики**.
+
+- Парсинг: `"1" / "true" / "yes"` (без учёта регистра, с обрезкой пробелов) → **включено**.
+  Любое другое значение (`0`, `false`, `no`, пусто) → **выключено**. Переменная не задана → **включено** (default `True`).
+- **Включён** (по умолчанию): текущее поведение — списание кредитов + авто-возврат при ошибке + `402` при нуле.
+- **Выключен:** все гейтнутые эндпоинты отрабатывают **бесплатно** — ничего не списывается,
+  `402` не возникает, возвращать нечего. Это касается обоих стилей гейтинга:
+  - зависимость `require_credits` (`ai/generate-post`, `analytics/refresh`) отдаёт no-op `CreditHold(cost=0)`;
+  - прямые списания (`posts` publish/schedule, `ai/content-plan`) пропускаются.
+- **Авторизация и валидация не меняются:** JWT по-прежнему обязателен; например, валидация
+  `days` 1..30 у контент-плана срабатывает независимо от флага.
+- **`GET /api/credits/packages` и баланс работают всегда**, при любом значении флага.
+
+> Как выключить монетизацию на проде: в `backend/.env` задать `MONETIZATION_ENABLED=0`
+> → `systemctl restart publisher-api`. Включить обратно: убрать переменную (или `=1`) → рестарт.
+
 ### Frontend (`frontend~/`)
 
 - **Settings → «Подписка и кредиты»** (`src/routes/settings/+page.svelte`): баланс
@@ -227,7 +247,9 @@ Supabase подписывают токены **асимметрично (ES256)*
      и `SUPABASE_SERVICE_KEY`, `SUPABASE_KEY` (anon), `SUPABASE_JWT_SECRET`;
    - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`;
    - `ADMIN_USER_IDS` (HTTP-рефанд), `ADMIN_TELEGRAM_IDS` (бот-рефанд);
-   - опц. `LINK_TOKEN_TTL_MIN`.
+   - опц. `LINK_TOKEN_TTL_MIN`;
+   - опц. `MONETIZATION_ENABLED` (kill-switch гейтинга, по умолчанию вкл.;
+     `0`/`false`/`no` выключает списания без передеплоя — см. §2).
 4. **Деплой кода:** `git pull` → `pip install -r requirements.txt` (включая **`PyJWT[crypto]`**)
    → `npm run build` во `frontend~` → рестарт сервисов (`publisher-api`, `publisher-frontend`).
 5. **setWebhook** на прод:
