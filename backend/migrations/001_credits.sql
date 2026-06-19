@@ -227,3 +227,14 @@ create policy "own link" on public.telegram_links
     for select using (auth.uid() = user_id);
 
 -- Note: the service role key bypasses RLS, so the backend can read/write freely.
+
+-- =========================================================
+-- Grants: ensure the backend service_role can use this schema.
+-- service_role bypasses RLS; these grants cover table/sequence/function
+-- privileges so a fresh project has them without manual SQL.
+-- =========================================================
+
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
