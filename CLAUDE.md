@@ -21,8 +21,10 @@ One-time credit packs paid in Telegram Stars (XTR). Three packs: Start / Pro /
 Agency (`backend/credits_config.py`). Credits are spent on AI generation,
 publishing/scheduling, and analytics refresh. Files: `credits.py`,
 `credits_config.py`, `telegram_stars.py`, `deps.py`, `routes_credits.py`,
-`auth.py`; SQL in `migrations/001_credits.sql`; details in
-`integration_guide.md`.
+`auth.py`; SQL in `migrations/001_credits.sql`. **Canonical context doc:
+[`docs/MONETIZATION.md`](docs/MONETIZATION.md)** — read it first for the full
+picture (packages, architecture, payment flow, auth, gotchas, branch status,
+deploy). Code under `backend/payments/*` is the source of truth.
 
 ## Hard rules (apply to every agent)
 - **No prod actions.** Never deploy, never run migrations on the live DB, never
