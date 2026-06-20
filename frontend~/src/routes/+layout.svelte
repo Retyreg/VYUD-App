@@ -6,6 +6,7 @@
 	import { onMount } from 'svelte';
 	import { isTokenExpired } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
+	import PaywallModal from '$lib/PaywallModal.svelte';
 
 	const PUBLIC_ROUTES = ['/login', '/register'];
 
@@ -107,3 +108,6 @@
 		</main>
 	</div>
 {/if}
+
+<!-- Global paywall — opened by api.ts on HTTP 402 (insufficient credits) -->
+<PaywallModal />
