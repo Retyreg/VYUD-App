@@ -5,18 +5,55 @@ import os
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
-from services.ai import AVAILABLE_MODELS, generate_text, generate_text_with_meta, AllProvidersFailedError
+from services.ai import AVAILABLE_MODELS, generate_text, generate_text_with_meta, AllProvidersFailedError, _PROVIDER_MAP
 from routers.api_keys import get_user_keys_for_request
 from services.prompt_renderer import render_prompt
+from payments.auth import get_current_user_id
+from payments.credits_config import CREDIT_COSTS, monetization_enabled
+from payments.deps import _packages_payload
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
+
+
+# ─── Монетизация: списываем кредиты только если генерим на НАШИХ ключах ────────
+# Если у юзера есть свой ключ (BYOK) под провайдера модели — генерация бесплатна.
+# Иначе (генерим на наших ключах) и при включённой монетизации — списываем кредиты
+# ДО генерации (402, если не хватает) и возвращаем при ошибке.
+
+async def _charge_or_402(request: Request, authorization, model, user_keys, *, reason, cost):
+    """Charge up front when generating on OUR keys. Returns (user_id, cost, reason)
+    for refund, or (None, 0, reason) when not charged (monetization off OR BYOK key)."""
+    provider = _PROVIDER_MAP.get(model)
+    using_own_key = bool(user_keys and provider and user_keys.get(provider))
+    if not monetization_enabled() or using_own_key:
+        return (None, 0, reason)
+    user_id = await get_current_user_id(authorization)  # 401 if missing/invalid JWT
+    new_balance = await request.app.state.credits.consume(user_id, cost, reason=reason)
+    if new_balance < 0:
+        raise HTTPException(
+            status_code=402,
+            detail={"error": "insufficient_credits", "needed": cost, "action": reason,
+                    "packages": _packages_payload()},
+        )
+    return (user_id, cost, reason)
+
+
+async def _gen_or_refund(request: Request, charge, **kwargs):
+    """Run generate_text_with_meta; refund the prior charge if generation raises."""
+    user_id, cost, reason = charge
+    try:
+        return await generate_text_with_meta(**kwargs)
+    except Exception:
+        if user_id is not None and cost:
+            await request.app.state.credits.add(user_id, cost, reason=f"refund:{reason}")
+        raise
 
 async def _resolve_author_style(author_style_id: str) -> str:
     """Fetch author_style prompt text from DB by id."""
@@ -178,7 +215,7 @@ async def list_models():
 
 
 @router.post("/generate-post")
-async def generate_post(req: GeneratePostRequest, authorization: str | None = Header(default=None)):
+async def generate_post(req: GeneratePostRequest, request: Request, authorization: str | None = Header(default=None)):
     """Generate a social media post using the specified LLM."""
     cfg = get_platform_config(req.platform)
     length_guide = cfg["length_guides"].get(req.length or "medium", cfg["length_guides"]["medium"])
@@ -221,9 +258,11 @@ async def generate_post(req: GeneratePostRequest, authorization: str | None = He
         "Отвечай ТОЛЬКО текстом поста, без каких-либо пояснений."
     )
 
+    user_keys = await get_user_keys_for_request(authorization)
+    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
+                               reason="ai_generate", cost=CREDIT_COSTS["ai_generate"])
     try:
-        user_keys = await get_user_keys_for_request(authorization)
-        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
         return {
             "content": text,
             "model": req.model,
@@ -262,7 +301,7 @@ async def _fetch_content_plan_prompt() -> str:
 
 
 @router.post("/content-plan")
-async def generate_content_plan(req: ContentPlanRequest, authorization: str | None = Header(default=None)):
+async def generate_content_plan(req: ContentPlanRequest, request: Request, authorization: str | None = Header(default=None)):
     """Generate a 7-day content plan using the system prompt from DB."""
     author_style_text = await _resolve_author_style(req.author_style_id or "")
     template = await _fetch_content_plan_prompt()
@@ -297,9 +336,11 @@ async def generate_content_plan(req: ContentPlanRequest, authorization: str | No
         "Ответ начинается с { и заканчивается }."
     )
 
+    user_keys = await get_user_keys_for_request(authorization)
+    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
+                               reason="content_plan", cost=CREDIT_COSTS["content_plan_day"] * (req.days or 7))
     try:
-        user_keys = await get_user_keys_for_request(authorization)
-        text, plan_meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, plan_meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
 
         clean = text.strip()
         if clean.startswith("```"):
@@ -406,7 +447,7 @@ async def generate_image_endpoint(req: GenerateImageRequest):
 
 
 @router.post("/refine-post")
-async def refine_post(req: RefineRequest, authorization: str | None = Header(default=None)):
+async def refine_post(req: RefineRequest, request: Request, authorization: str | None = Header(default=None)):
     """Refine an existing post text based on user instruction or preset."""
     if not req.current_text.strip():
         raise HTTPException(status_code=400, detail="current_text required")
@@ -431,9 +472,11 @@ async def refine_post(req: RefineRequest, authorization: str | None = Header(def
         f"Пишешь на {req.language} языке."
     )
 
+    user_keys = await get_user_keys_for_request(authorization)
+    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
+                               reason="refine", cost=CREDIT_COSTS["ai_generate"])
     try:
-        user_keys = await get_user_keys_for_request(authorization)
-        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
         return {
             "content": text,
             "platform": req.platform,
@@ -453,7 +496,7 @@ async def refine_post(req: RefineRequest, authorization: str | None = Header(def
 
 
 @router.post("/expand-plan-item")
-async def expand_plan_item(req: ExpandPlanItemRequest, authorization: str | None = Header(default=None)):
+async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authorization: str | None = Header(default=None)):
     """Generate a full post text from a content plan item (PR14)."""
     if not req.topic.strip():
         raise HTTPException(status_code=400, detail="topic required")
@@ -501,9 +544,11 @@ async def expand_plan_item(req: ExpandPlanItemRequest, authorization: str | None
         f"Пишешь живые посты, без AI-штампов. Ответ — только текст поста."
     )
 
+    user_keys = await get_user_keys_for_request(authorization)
+    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
+                               reason="expand_plan", cost=CREDIT_COSTS["ai_generate"])
     try:
-        user_keys = await get_user_keys_for_request(authorization)
-        text, meta = await generate_text_with_meta(prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
         return {
             "content": text,
             "platform": req.platform,

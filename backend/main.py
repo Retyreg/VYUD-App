@@ -28,10 +28,18 @@ if not ALLOWED_ORIGINS:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from services.scheduler import start_scheduler, stop_scheduler
+    from payments.credits import CreditsService
+    from payments.telegram_stars import TelegramStars
 
     logger.info("Starting VYUD Publisher API v2.1.0")
     await start_scheduler()
+    # Monetization (Telegram Stars credits). Charged only when generating on OUR
+    # keys (user has no BYOK key for the model's provider). See routers/ai.py.
+    app.state.credits = CreditsService()
+    app.state.stars = TelegramStars(app.state.credits)
     yield
+    await app.state.stars.close()
+    await app.state.credits.close()
     await stop_scheduler()
     logger.info("VYUD Publisher API stopped")
 
@@ -46,7 +54,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import accounts, ai, analytics, api_keys, auth, media, posts, prompts  # noqa: E402 — env must be loaded first via load_dotenv() above
+from routers import accounts, admin, ai, analytics, api_keys, auth, media, posts, prompts  # noqa: E402 — env must be loaded first via load_dotenv() above
+from payments.routes_credits import router as credits_router  # noqa: E402
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(posts.router, prefix="/api/posts", tags=["posts"])
@@ -56,6 +65,8 @@ app.include_router(prompts.router, prefix="/api/prompts", tags=["prompts"])
 app.include_router(api_keys.router, prefix="/api/api-keys", tags=["api-keys"])
 app.include_router(media.router, prefix="/api/media", tags=["media"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
+app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
+app.include_router(credits_router)  # /api/credits/* + /api/telegram/webhook
 
 
 @app.get("/health")
