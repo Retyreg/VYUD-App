@@ -131,6 +131,40 @@ async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
     })
 
 
+async def publish_post_now(post_id: str) -> Dict[str, Any]:
+    """Publish a single post immediately, reusing the scheduler's pipeline.
+
+    Fetches the post row under the service_role key, runs it through the same
+    _publish_post() used by the scheduler (so UTM tagging and status
+    transitions stay identical), then re-reads and returns the fresh row.
+
+    Raises:
+        ValueError: If no post exists with the given id.
+    """
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/posts",
+            headers=_service_headers(),
+            params={"id": f"eq.{post_id}"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise ValueError("Post not found")
+
+    await _publish_post(rows[0])
+
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/posts",
+            headers=_service_headers(),
+            params={"id": f"eq.{post_id}", "select": "id,status,platform,platform_post_id"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    return rows[0] if rows else {}
+
+
 async def check_and_publish_scheduled_posts() -> None:
     now = datetime.now(timezone.utc).isoformat()
     logger.debug("Checking scheduled/retrying posts at %s", now)
