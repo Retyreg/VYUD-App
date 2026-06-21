@@ -1,4 +1,4 @@
-"""Accounts router — manage Telegram / LinkedIn / VK publishing accounts.
+"""Accounts router — manage Telegram / LinkedIn / VK / Instagram publishing accounts.
 
 IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 """
@@ -93,6 +93,12 @@ class VKAccount(BaseModel):
     name: str
     access_token: str
     group_id: Optional[str] = None
+
+
+class InstagramAccount(BaseModel):
+    name: str
+    access_token: str
+    ig_user_id: str
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -195,6 +201,34 @@ async def add_vk_account(account: VKAccount):
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
     except Exception as e:
         logger.error("Error adding VK account: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/instagram", response_model=Dict[str, Any], status_code=201)
+async def add_instagram_account(account: InstagramAccount):
+    # Instagram publishes via the Graph API; channel_id holds the IG user id of
+    # the business/creator account linked to the connected Facebook Page.
+    payload = {
+        "platform": "instagram",
+        "name": account.name,
+        "token": account.access_token,
+        "channel_id": account.ig_user_id,
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        return data[0] if isinstance(data, list) else data
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error adding Instagram account: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error adding Instagram account: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
