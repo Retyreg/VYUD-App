@@ -76,8 +76,9 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 
     logger.info("Publishing post id=%s platform=%s attempt=%d", post_id, platform, retry_count + 1)
 
-    # Mark as publishing to prevent double-publish
-    await _update_post(post_id, {"status": "publishing"})
+    # Mark as publishing to prevent double-publish; clear any stale error from
+    # a previous attempt so a re-published post doesn't show an old reason.
+    await _update_post(post_id, {"status": "publishing", "last_error": None})
 
     account: Dict[str, Any] = {}
     if account_id:
@@ -108,12 +109,16 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
     next_count = retry_count + 1
 
+    # Keep the reason compact — it is surfaced verbatim in the UI.
+    short_reason = (reason or "")[:500]
+
     if next_count >= MAX_RETRIES:
         logger.warning("Post %s exhausted %d retries — marking terminal failed", post_id, MAX_RETRIES)
         await _update_post(post_id, {
             "status": "failed",
             "retry_count": next_count,
             "next_retry_at": None,
+            "last_error": short_reason,
         })
         return
 
@@ -128,6 +133,7 @@ async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
         "status": "retrying",
         "retry_count": next_count,
         "next_retry_at": next_retry_at,
+        "last_error": short_reason,
     })
 
 
