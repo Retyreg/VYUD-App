@@ -6,7 +6,7 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider
+from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
@@ -129,3 +129,41 @@ class VKProvider(SocialProvider):
         post_id = result.get("response", {}).get("post_id")
         logger.info("VK post published, post_id=%s owner_id=%s", post_id, self.owner_id)
         return PostResult(platform_post_id=str(post_id) if post_id else None, raw=result)
+
+    async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
+        """Fetch likes/comments/reposts/views for a VK wall post via wall.getById."""
+        if not platform_post_id or not self.access_token or not self.owner_id:
+            return StatsResult()
+
+        posts_param = f"{self.owner_id}_{platform_post_id}"
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"{_VK_API}/wall.getById",
+                params={
+                    "posts": posts_param,
+                    "access_token": self.access_token,
+                    "v": _VK_API_VERSION,
+                },
+            )
+
+        if not resp.is_success:
+            logger.warning("VK wall.getById HTTP %s for post %s", resp.status_code, posts_param)
+            return StatsResult()
+
+        data = resp.json()
+        if "error" in data:
+            logger.warning("VK API error for post %s: %s", posts_param, data["error"])
+            return StatsResult()
+
+        items = data.get("response", {}).get("items", [])
+        if not items:
+            return StatsResult()
+
+        p = items[0]
+        return StatsResult(
+            likes=p.get("likes", {}).get("count", 0),
+            comments=p.get("comments", {}).get("count", 0),
+            shares=p.get("reposts", {}).get("count", 0),
+            views=p.get("views", {}).get("count", 0),
+            raw=data,
+        )
