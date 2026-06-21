@@ -76,8 +76,9 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 
     logger.info("Publishing post id=%s platform=%s attempt=%d", post_id, platform, retry_count + 1)
 
-    # Mark as publishing to prevent double-publish
-    await _update_post(post_id, {"status": "publishing"})
+    # Mark as publishing to prevent double-publish; clear any stale error from
+    # a previous attempt so a re-published post doesn't show an old reason.
+    await _update_post(post_id, {"status": "publishing", "last_error": None})
 
     account: Dict[str, Any] = {}
     if account_id:
@@ -108,12 +109,16 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
     next_count = retry_count + 1
 
+    # Keep the reason compact — it is surfaced verbatim in the UI.
+    short_reason = (reason or "")[:500]
+
     if next_count >= MAX_RETRIES:
         logger.warning("Post %s exhausted %d retries — marking terminal failed", post_id, MAX_RETRIES)
         await _update_post(post_id, {
             "status": "failed",
             "retry_count": next_count,
             "next_retry_at": None,
+            "last_error": short_reason,
         })
         return
 
@@ -128,6 +133,7 @@ async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
         "status": "retrying",
         "retry_count": next_count,
         "next_retry_at": next_retry_at,
+        "last_error": short_reason,
     })
 
 
@@ -196,8 +202,6 @@ async def check_and_publish_scheduled_posts() -> None:
 
 
 async def refresh_analytics() -> None:
-    from services.analytics import fetch_telegram_channel_stats, fetch_linkedin_post_stats, fetch_vk_post_stats
-
     logger.info("Starting analytics refresh")
 
     try:
@@ -247,36 +251,23 @@ async def refresh_analytics() -> None:
         platform_post_id = post.get("platform_post_id")
 
         try:
-            metrics: Dict[str, Any] = {}
+            try:
+                provider = get_provider(platform, account)
+            except ValueError:
+                continue
 
-            if platform == "telegram":
-                token = account.get("token", os.getenv("TELEGRAM_BOT_TOKEN", ""))
-                channel = account.get("channel_id", os.getenv("TELEGRAM_CHAT_ID", ""))
-                if token and channel:
-                    metrics = await fetch_telegram_channel_stats(token, channel)
-
-            elif platform == "linkedin" and platform_post_id:
-                token = account.get("token", os.getenv("LINKEDIN_ACCESS_TOKEN", ""))
-                if token:
-                    metrics = await fetch_linkedin_post_stats(token, platform_post_id)
-
-            elif platform == "vk" and platform_post_id:
-                token = account.get("token", os.getenv("VK_ACCESS_TOKEN", ""))
-                owner_id = account.get("channel_id", "")
-                if token and owner_id:
-                    metrics = await fetch_vk_post_stats(token, owner_id, platform_post_id)
-
-            if not metrics:
+            stats = await provider.fetch_stats(platform_post_id)
+            if stats.is_empty():
                 continue
 
             row = {
                 "post_id": post_id,
                 "platform": platform,
-                "views": metrics.get("views", 0),
-                "likes": metrics.get("likes", 0),
-                "comments": metrics.get("comments", 0),
-                "shares": metrics.get("shares", 0),
-                "subscribers": metrics.get("subscribers", 0),
+                "views": stats.views,
+                "likes": stats.likes,
+                "comments": stats.comments,
+                "shares": stats.shares,
+                "subscribers": stats.subscribers,
                 "fetched_at": now,
                 "updated_at": now,
                 "post_content": (post.get("content") or "")[:200],

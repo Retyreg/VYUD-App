@@ -19,6 +19,54 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 # Service role key is required here — anon key is blocked by RLS on accounts table.
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
 
+_VK_API = "https://api.vk.com/method"
+_VK_API_VERSION = "5.199"
+
+
+async def _resolve_vk_owner_id(access_token: str, group_id: str) -> str:
+    """Resolve a VK group screen name or numeric id to a negative owner_id.
+
+    VK wall posting to a group requires a *negative* numeric owner_id (e.g.
+    "-235903023"), but users usually only know the screen name ("my_group") or
+    the bare positive id. We always resolve through groups.getById so the stored
+    value is canonical and the group is validated to exist at connect time.
+    """
+    # groups.getById accepts a screen name or a bare positive id; strip a minus.
+    raw = group_id.strip().lstrip("-")
+    if not raw:
+        return ""
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"{_VK_API}/groups.getById",
+                params={"group_id": raw, "access_token": access_token, "v": _VK_API_VERSION},
+            )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        logger.error("VK groups.getById request failed: %s", e)
+        raise HTTPException(status_code=502, detail=f"VK API request failed: {e}")
+
+    if "error" in data:
+        err = data["error"]
+        raise HTTPException(
+            status_code=400,
+            detail=f"VK groups.getById error {err.get('error_code')}: {err.get('error_msg')}",
+        )
+
+    # v5.199 returns {"response": {"groups": [...]}}; older shapes return a list.
+    response = data.get("response")
+    groups = response.get("groups") if isinstance(response, dict) else response
+    if not groups:
+        raise HTTPException(status_code=400, detail=f"VK group not found: {group_id}")
+
+    gid = groups[0].get("id")
+    if not gid:
+        raise HTTPException(status_code=400, detail=f"VK group has no numeric id: {group_id}")
+
+    return f"-{gid}"
+
 
 def _service_headers() -> Dict[str, str]:
     return {
@@ -126,11 +174,17 @@ async def add_linkedin_account(account: LinkedInAccount):
 
 @router.post("/vk", response_model=Dict[str, Any], status_code=201)
 async def add_vk_account(account: VKAccount):
+    # Resolve the group screen name / id to a canonical negative owner_id so the
+    # scheduler can post to the group wall without further lookups (gotcha #7).
+    owner_id = ""
+    if account.group_id:
+        owner_id = await _resolve_vk_owner_id(account.access_token, account.group_id)
+
     payload = {
         "platform": "vk",
         "name": account.name,
         "token": account.access_token,
-        "channel_id": account.group_id or "",
+        "channel_id": owner_id,
     }
     try:
         async with httpx.AsyncClient() as client:
