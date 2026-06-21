@@ -6,7 +6,7 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider
+from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
@@ -56,3 +56,20 @@ class TelegramProvider(SocialProvider):
         platform_post_id = str(message_id) if message_id else None
         logger.info("Telegram message sent to %s, message_id=%s", self.channel_id, message_id)
         return PostResult(platform_post_id=platform_post_id, raw=result)
+
+    async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
+        """Telegram Bot API exposes a channel subscriber count, not per-post metrics."""
+        if not self.bot_token or not self.channel_id:
+            return StatsResult()
+
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"https://api.telegram.org/bot{self.bot_token}/getChatMemberCount",
+                params={"chat_id": self.channel_id},
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        if not data.get("ok"):
+            raise ValueError(data.get("description", "Telegram API error"))
+
+        return StatsResult(subscribers=data.get("result", 0), raw=data)
