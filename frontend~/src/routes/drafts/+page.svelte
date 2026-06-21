@@ -14,6 +14,8 @@
 		created_at: string;
 		account_id: string | null;
 		retry_count: number;
+		next_retry_at: string | null;
+		last_error: string | null;
 		platform_post_id: string | null;
 	};
 
@@ -234,7 +236,9 @@
 							{#if p.account_id}
 								<span class="text-gray-500">· {accountName(p.account_id)}</span>
 							{/if}
-							{#if p.status === 'scheduled' || p.status === 'retrying'}
+							{#if p.status === 'retrying'}
+								<span class="text-amber-300">· попытка {p.retry_count + 1}, следующая {formatDate(p.next_retry_at)}</span>
+							{:else if p.status === 'scheduled'}
 								<span class="text-blue-300">· {formatDate(p.scheduled_at)}</span>
 							{:else if p.status === 'published'}
 								<span class="text-green-400">· {formatDate(p.published_at || p.scheduled_at)}</span>
@@ -308,6 +312,11 @@
 						<p class="text-sm text-gray-200 whitespace-pre-wrap line-clamp-6">{p.content}</p>
 						{#if p.image_url}
 							<img src={p.image_url} alt="" class="max-h-32 w-auto rounded-lg" loading="lazy" />
+						{/if}
+						{#if (p.status === 'failed' || p.status === 'retrying') && p.last_error}
+							<div class="text-xs text-red-300 bg-red-900/20 border border-red-900/40 rounded-lg px-3 py-2 break-words">
+								⚠️ {p.last_error}
+							</div>
 						{/if}
 					{/if}
 				</div>
