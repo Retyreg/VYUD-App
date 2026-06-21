@@ -23,7 +23,8 @@
 	const PLATFORMS = [
 		{ value: 'telegram', label: 'Telegram' },
 		{ value: 'linkedin', label: 'LinkedIn' },
-		{ value: 'vk', label: 'VK' }
+		{ value: 'vk', label: 'VK' },
+		{ value: 'instagram', label: 'Instagram' }
 	];
 
 	onMount(async () => {
