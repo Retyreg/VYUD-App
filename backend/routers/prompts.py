@@ -30,12 +30,16 @@ class PromptCreate(BaseModel):
     name: str
     platform: Optional[str] = "all"
     content: str
+    type: str = "post"  # "post" template or "author_style"
+    goal: Optional[str] = None
 
 
 class PromptUpdate(BaseModel):
     name: Optional[str] = None
     platform: Optional[str] = None
     content: Optional[str] = None
+    type: Optional[str] = None
+    goal: Optional[str] = None
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -56,12 +60,23 @@ async def list_prompts():
 
 @router.post("/", response_model=Dict[str, Any], status_code=201)
 async def create_prompt(data: PromptCreate):
+    # Honour the prompt type ("post" vs "author_style") and optional goal sent
+    # by the UI — hardcoding type="post" silently turned author styles into
+    # post templates and dropped goal-based filtering.
+    payload: Dict[str, Any] = {
+        "name": data.name,
+        "platform": data.platform,
+        "content": data.content,
+        "type": data.type,
+    }
+    if data.goal:
+        payload["goal"] = data.goal
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers=_service_headers(),
-                json={"name": data.name, "platform": data.platform, "content": data.content, "type": "post"},
+                json=payload,
             )
         resp.raise_for_status()
         result = resp.json()
