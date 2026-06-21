@@ -15,7 +15,7 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider
+from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
@@ -83,3 +83,54 @@ class InstagramProvider(SocialProvider):
         media_id = result.get("id")
         logger.info("Instagram post published, ig_user_id=%s media_id=%s", self.ig_user_id, media_id)
         return PostResult(platform_post_id=str(media_id) if media_id else None, raw=result)
+
+    async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
+        """Fetch engagement for a published Instagram media via the Graph API.
+
+        Likes/comments are read as direct fields on the media object (stable),
+        while reach is fetched best-effort from the Insights API (metric
+        availability varies by media/account type, so an insights failure must
+        not discard the like/comment counts we already have).
+        """
+        if not platform_post_id or not self.access_token:
+            return StatsResult()
+
+        base = f"{_GRAPH_API}/{_GRAPH_API_VERSION}/{platform_post_id}"
+        likes = comments = views = 0
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            # 1. Direct media fields — likes and comments.
+            fields_resp = await client.get(
+                base,
+                params={"fields": "like_count,comments_count", "access_token": self.access_token},
+            )
+            if fields_resp.is_success:
+                d = fields_resp.json()
+                likes = d.get("like_count") or 0
+                comments = d.get("comments_count") or 0
+            else:
+                logger.warning(
+                    "Instagram media fields HTTP %s for %s: %s",
+                    fields_resp.status_code, platform_post_id, fields_resp.text,
+                )
+
+            # 2. Reach via Insights — best-effort, treated as views.
+            try:
+                ins_resp = await client.get(
+                    f"{base}/insights",
+                    params={"metric": "reach", "access_token": self.access_token},
+                )
+                if ins_resp.is_success:
+                    for item in ins_resp.json().get("data", []):
+                        if item.get("name") == "reach":
+                            vals = item.get("values", [])
+                            views = (vals[0].get("value", 0) if vals else 0) or 0
+                else:
+                    logger.warning(
+                        "Instagram insights HTTP %s for %s: %s",
+                        ins_resp.status_code, platform_post_id, ins_resp.text,
+                    )
+            except httpx.HTTPError as e:
+                logger.warning("Instagram insights request failed for %s: %s", platform_post_id, e)
+
+        return StatsResult(likes=likes, comments=comments, views=views)
