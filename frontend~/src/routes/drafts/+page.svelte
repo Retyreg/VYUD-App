@@ -23,7 +23,7 @@
 	let accounts: Account[] = [];
 	let loading = true;
 	let filterStatus: 'all' | 'draft' | 'scheduled' | 'published' | 'failed' | 'retrying' = 'all';
-	let filterPlatform: 'all' | 'telegram' | 'linkedin' | 'vk' = 'all';
+	let filterPlatform: 'all' | 'telegram' | 'linkedin' | 'vk' | 'instagram' = 'all';
 	let error = '';
 	let successMsg = '';
 
@@ -43,7 +43,7 @@
 		failed:    { label: 'Упал',         color: 'bg-red-900/40 text-red-300' },
 	};
 
-	const PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK' };
+	const PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK', instagram: 'IG' };
 
 	$: filteredPosts = posts.filter(p =>
 		(filterStatus === 'all' || p.status === filterStatus) &&
@@ -199,7 +199,7 @@
 			{/each}
 		</div>
 		<div class="flex gap-1.5">
-			{#each ['all','telegram','linkedin','vk'] as plat}
+			{#each ['all','telegram','linkedin','vk','instagram'] as plat}
 				<button on:click={() => setPlatform(plat)}
 					class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors {filterPlatform === plat ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'}">
 					{plat === 'all' ? 'Все' : (PLATFORM_LABELS[plat] || plat)}
