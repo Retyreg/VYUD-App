@@ -196,8 +196,6 @@ async def check_and_publish_scheduled_posts() -> None:
 
 
 async def refresh_analytics() -> None:
-    from services.analytics import fetch_telegram_channel_stats, fetch_linkedin_post_stats, fetch_vk_post_stats
-
     logger.info("Starting analytics refresh")
 
     try:
@@ -247,36 +245,23 @@ async def refresh_analytics() -> None:
         platform_post_id = post.get("platform_post_id")
 
         try:
-            metrics: Dict[str, Any] = {}
+            try:
+                provider = get_provider(platform, account)
+            except ValueError:
+                continue
 
-            if platform == "telegram":
-                token = account.get("token", os.getenv("TELEGRAM_BOT_TOKEN", ""))
-                channel = account.get("channel_id", os.getenv("TELEGRAM_CHAT_ID", ""))
-                if token and channel:
-                    metrics = await fetch_telegram_channel_stats(token, channel)
-
-            elif platform == "linkedin" and platform_post_id:
-                token = account.get("token", os.getenv("LINKEDIN_ACCESS_TOKEN", ""))
-                if token:
-                    metrics = await fetch_linkedin_post_stats(token, platform_post_id)
-
-            elif platform == "vk" and platform_post_id:
-                token = account.get("token", os.getenv("VK_ACCESS_TOKEN", ""))
-                owner_id = account.get("channel_id", "")
-                if token and owner_id:
-                    metrics = await fetch_vk_post_stats(token, owner_id, platform_post_id)
-
-            if not metrics:
+            stats = await provider.fetch_stats(platform_post_id)
+            if stats.is_empty():
                 continue
 
             row = {
                 "post_id": post_id,
                 "platform": platform,
-                "views": metrics.get("views", 0),
-                "likes": metrics.get("likes", 0),
-                "comments": metrics.get("comments", 0),
-                "shares": metrics.get("shares", 0),
-                "subscribers": metrics.get("subscribers", 0),
+                "views": stats.views,
+                "likes": stats.likes,
+                "comments": stats.comments,
+                "shares": stats.shares,
+                "subscribers": stats.subscribers,
                 "fetched_at": now,
                 "updated_at": now,
                 "post_content": (post.get("content") or "")[:200],
