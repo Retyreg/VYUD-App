@@ -6,12 +6,14 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider
+from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
 _LINKEDIN_REST_API = "https://api.linkedin.com/rest"
 _LINKEDIN_VERSION = "202604"
+# socialMetadata is served under an older versioned schema than the posting API.
+_LINKEDIN_ANALYTICS_VERSION = "202401"
 
 
 async def _upload_linkedin_image(
@@ -116,3 +118,46 @@ class LinkedInProvider(SocialProvider):
         post_id = resp.headers.get("x-restli-id") or None
         logger.info("LinkedIn post published, author=%s post_id=%s", self.author, post_id)
         return PostResult(platform_post_id=post_id, raw=dict(resp.headers))
+
+    async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
+        """Fetch likes/comments/shares via the LinkedIn socialMetadata API.
+
+        platform_post_id may be a bare numeric id or a full URN. Views require
+        the r_organization_social scope and are not fetched here.
+        """
+        if not platform_post_id or not self.access_token:
+            return StatsResult()
+
+        if not platform_post_id.startswith("urn:"):
+            post_urn = f"urn:li:ugcPost:{platform_post_id}"
+        else:
+            post_urn = platform_post_id
+        # URL-encode the URN for use as a path segment.
+        encoded = post_urn.replace(":", "%3A").replace(",", "%2C")
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"https://api.linkedin.com/rest/socialMetadata/{encoded}",
+                headers={
+                    "Authorization": f"Bearer {self.access_token}",
+                    "LinkedIn-Version": _LINKEDIN_ANALYTICS_VERSION,
+                    "X-Restli-Protocol-Version": "2.0.0",
+                },
+            )
+
+        if resp.status_code == 401:
+            raise ValueError("LinkedIn token expired or missing r_member_social scope")
+        if resp.status_code != 200:
+            logger.warning(
+                "LinkedIn socialMetadata returned %s for %s", resp.status_code, platform_post_id
+            )
+            return StatsResult()
+
+        data = resp.json()
+        counts = data.get("socialDetail", {}).get("totalSocialActivityCounts", {})
+        return StatsResult(
+            likes=counts.get("numLikes", 0),
+            comments=counts.get("numComments", 0),
+            shares=counts.get("numShares", 0),
+            raw=data,
+        )

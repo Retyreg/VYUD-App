@@ -11,11 +11,28 @@ class PostResult:
     raw: dict = field(default_factory=dict)
 
 
+@dataclass
+class StatsResult:
+    views: int = 0
+    likes: int = 0
+    comments: int = 0
+    shares: int = 0
+    subscribers: int = 0
+    raw: dict = field(default_factory=dict)
+
+    def is_empty(self) -> bool:
+        """True when no metric carries meaningful data (all counters zero)."""
+        return not (
+            self.views or self.likes or self.comments or self.shares or self.subscribers
+        )
+
+
 class SocialProvider(ABC):
     """Uniform interface for posting to any social platform.
 
     Each provider is constructed with credentials via from_account(),
-    then publish() is called to post content.
+    then publish() is called to post content. fetch_stats() returns
+    engagement metrics for an already-published post.
     """
 
     @classmethod
@@ -32,3 +49,15 @@ class SocialProvider(ABC):
     ) -> PostResult:
         """Publish content and return a PostResult with platform post ID."""
         ...
+
+    async def fetch_stats(
+        self,
+        platform_post_id: Optional[str] = None,
+    ) -> StatsResult:
+        """Fetch engagement metrics for a published post.
+
+        Default returns an empty StatsResult; providers override this with
+        platform-specific logic. May raise on hard auth errors so callers can
+        log them; returns an empty StatsResult when there is nothing to record.
+        """
+        return StatsResult()
