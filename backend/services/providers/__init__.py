@@ -1,6 +1,7 @@
 """Factory for social platform providers."""
 
 from services.providers.base import PostResult, SocialProvider
+from services.providers.instagram import InstagramProvider
 from services.providers.linkedin import LinkedInProvider
 from services.providers.telegram import TelegramProvider
 from services.providers.vk import VKProvider
@@ -9,6 +10,7 @@ _REGISTRY: dict[str, type[SocialProvider]] = {
     "telegram": TelegramProvider,
     "linkedin": LinkedInProvider,
     "vk": VKProvider,
+    "instagram": InstagramProvider,
 }
 
 
@@ -26,5 +28,6 @@ __all__ = [
     "TelegramProvider",
     "LinkedInProvider",
     "VKProvider",
+    "InstagramProvider",
     "get_provider",
 ]
