@@ -42,6 +42,7 @@
 	let tgName = ''; let tgToken = ''; let tgChatId = '';
 	let liName = ''; let liToken = ''; let liProfileId = '';
 	let vkName = ''; let vkToken = ''; let vkGroupId = '';
+	let igName = ''; let igToken = ''; let igUserId = '';
 	let submitting = false;
 	let deletingId: string | null = null;
 	let confirmDeleteId: string | null = null;
@@ -126,9 +127,9 @@
 
 	$: if (activeTab === 'aikeys' && apiKeys.length === 0 && !loadingKeys) loadApiKeys();
 
-	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID' };
-	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400' };
-	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk'];
+	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID' };
+	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500' };
+	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram'];
 	const GOAL_OPTIONS = [
 		{ value: '', label: '— Не задана —' },
 		{ value: 'build_audience',   label: 'Рост аудитории' },
@@ -224,6 +225,18 @@
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
 			success = 'VK подключён!'; vkName = ''; vkToken = ''; vkGroupId = ''; await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { submitting = false; }
+	}
+
+	async function addIG() {
+		if (!igName || !igToken || !igUserId) { error = 'Fill Instagram fields'; return; }
+		submitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/instagram', { method: 'POST', body: JSON.stringify({ name: igName, access_token: igToken, ig_user_id: igUserId }) });
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Error'; return; }
+			success = 'Instagram подключён!'; igName = ''; igToken = ''; igUserId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -420,6 +433,16 @@
 					<input bind:value={vkToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
 					<input bind:value={vkGroupId} placeholder="Group screen name or ID (e.g. my_group)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
 					<button on:click={addVK} disabled={submitting} class="bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} VK</button>
+				</div>
+			</div>
+			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+				<h3 class="font-semibold text-pink-200 mb-4">📸 Instagram</h3>
+				<div class="flex flex-col gap-3">
+					<input bind:value={igName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full"/>
+					<input bind:value={igToken} placeholder="Access Token (long-lived)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full font-mono text-xs"/>
+					<input bind:value={igUserId} placeholder="IG User ID (business account)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full"/>
+					<p class="text-xs text-gray-500">Только business/creator аккаунты. Пост требует картинку.</p>
+					<button on:click={addIG} disabled={submitting} class="bg-pink-500 hover:bg-pink-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Instagram</button>
 				</div>
 			</div>
 		</div>
