@@ -52,7 +52,15 @@ async def _gen_or_refund(request: Request, charge, **kwargs):
         return await generate_text_with_meta(**kwargs)
     except Exception:
         if user_id is not None and cost:
-            await request.app.state.credits.add(user_id, cost, reason=f"refund:{reason}")
+            try:
+                await request.app.state.credits.add(user_id, cost, reason=f"refund:{reason}")
+            except Exception as refund_err:
+                # Never swallow a failed refund — the user paid but got nothing.
+                # Log loudly so it can be reconciled manually.
+                logger.critical(
+                    "Refund FAILED for user %s (%s credits, action=%s) — credits lost: %s",
+                    user_id, cost, reason, refund_err,
+                )
         raise
 
 async def _resolve_author_style(author_style_id: str) -> str:
