@@ -101,11 +101,22 @@
 		if (uploadingImage) { error = 'Подожди, изображение ещё загружается'; return; }
 		loading = true;
 		try {
-			const body: Record<string, any> = { content, platform, account_id: accountId, status: 'published' };
+			// 1. Create the post as a draft. Marking status:'published' here only
+			//    writes the DB row — it does NOT send to the platform.
+			const body: Record<string, any> = { content, platform, account_id: accountId, status: 'draft' };
 			if (imageUrl) body.image_url = imageUrl;
-			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
-			const data = await res.json();
-			if (!res.ok) { error = data.detail || 'Error'; return; }
+			const createRes = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
+			const created = await createRes.json();
+			if (!createRes.ok) { error = created.detail || 'Error'; return; }
+
+			// 2. Actually publish it through the real pipeline (sends to Telegram/LinkedIn/…).
+			const pubRes = await apiFetch(`/api/posts/${created.id}/publish`, { method: 'POST' });
+			const published = await pubRes.json();
+			if (!pubRes.ok) { error = published.detail || 'Не удалось опубликовать'; return; }
+			if (published.status !== 'published') {
+				error = `Публикация не удалась (статус: ${published.status}). Подробности — в Черновиках.`;
+				return;
+			}
 			success = $t('create.published');
 			content = ''; accountId = ''; removeImage();
 		} catch (e: any) {
