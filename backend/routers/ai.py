@@ -63,9 +63,17 @@ async def _gen_or_refund(request: Request, charge, **kwargs):
                 )
         raise
 
-async def _resolve_author_style(author_style_id: str) -> str:
-    """Fetch author_style prompt text from DB by id."""
+async def _resolve_author_style(author_style_id: str, authorization: Optional[str] = None) -> str:
+    """Fetch author_style prompt text from DB by id, scoped to the caller.
+
+    Only a shared system style or the user's own style is resolvable, so one
+    user can't pull another user's saved author style by guessing its id.
+    """
     if not author_style_id or not SUPABASE_URL:
+        return ""
+    try:
+        user_id = await get_current_user_id(authorization)
+    except HTTPException:
         return ""
     import httpx
     try:
@@ -73,7 +81,11 @@ async def _resolve_author_style(author_style_id: str) -> str:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
-                params={"id": f"eq.{author_style_id}", "select": "content", "limit": "1"},
+                params={
+                    "id": f"eq.{author_style_id}",
+                    "or": f"(is_system.eq.true,user_id.eq.{user_id})",
+                    "select": "content", "limit": "1",
+                },
             )
         data = resp.json()
         return data[0]["content"] if data else ""
@@ -245,7 +257,7 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
     lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
 
-    author_style_text = await _resolve_author_style(req.author_style_id or "")
+    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
 
     template_vars = {
         "topic":        req.topic,
@@ -326,7 +338,7 @@ async def _fetch_content_plan_prompt() -> str:
 @router.post("/content-plan")
 async def generate_content_plan(req: ContentPlanRequest, request: Request, authorization: str | None = Header(default=None)):
     """Generate a 7-day content plan using the system prompt from DB."""
-    author_style_text = await _resolve_author_style(req.author_style_id or "")
+    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
     template = await _fetch_content_plan_prompt()
 
     variables = {
@@ -538,7 +550,7 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
 
     # Reuse the system prompt for posts: pick from DB by platform×goal
     template = await _fetch_system_post_prompt(req.platform, req.goal or "share_insight")
-    author_style_text = await _resolve_author_style(req.author_style_id or "")
+    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
 
     variables = {
         "topic": req.topic,
