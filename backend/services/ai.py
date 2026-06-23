@@ -97,6 +97,11 @@ def _has_key(provider: str) -> bool:
 def _is_recoverable(status_code: int, body: str) -> bool:
     if status_code in (401, 402, 403, 429):
         return True
+    # 5xx are transient server-side errors (Anthropic 500/529 overloaded,
+    # gateway 502/503/504). Treat as recoverable so we fall back to the next
+    # provider instead of surfacing a raw 500 to the user.
+    if status_code >= 500:
+        return True
     if status_code == 400 and any(
         kw in body.lower() for kw in ("credit", "balance", "quota", "limit", "billing")
     ):
