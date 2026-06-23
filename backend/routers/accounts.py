@@ -8,8 +8,12 @@ import os
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
+
+# Resolve the caller's UUID from their JWT. Accounts hold publishing
+# credentials (bot tokens, OAuth tokens) and must be strictly per-user.
+from routers.api_keys import _get_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -102,13 +106,18 @@ class InstagramAccount(BaseModel):
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
-async def list_accounts():
+async def list_accounts(authorization: Optional[str] = Header(None)):
+    user_id = await _get_user_id(authorization)
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/publisher_accounts",
                 headers=_service_headers(),
-                params={"order": "created_at.desc", "select": "id,name,platform,created_at"},
+                params={
+                    "user_id": f"eq.{user_id}",
+                    "order": "created_at.desc",
+                    "select": "id,name,platform,created_at",
+                },
             )
         resp.raise_for_status()
         return resp.json()
@@ -121,12 +130,13 @@ async def list_accounts():
 
 
 @router.post("/telegram", response_model=Dict[str, Any], status_code=201)
-async def add_telegram_account(account: TelegramAccount):
+async def add_telegram_account(account: TelegramAccount, authorization: Optional[str] = Header(None)):
     payload = {
         "platform": "telegram",
         "name": account.name,
         "token": account.bot_token,
         "channel_id": account.channel_id,
+        "user_id": await _get_user_id(authorization),
     }
     try:
         async with httpx.AsyncClient() as client:
@@ -147,12 +157,13 @@ async def add_telegram_account(account: TelegramAccount):
 
 
 @router.post("/linkedin", response_model=Dict[str, Any], status_code=201)
-async def add_linkedin_account(account: LinkedInAccount):
+async def add_linkedin_account(account: LinkedInAccount, authorization: Optional[str] = Header(None)):
     payload = {
         "platform": "linkedin",
         "name": account.name,
         "token": account.access_token,
         "channel_id": account.profile_id,
+        "user_id": await _get_user_id(authorization),
     }
     try:
         async with httpx.AsyncClient() as client:
@@ -173,7 +184,8 @@ async def add_linkedin_account(account: LinkedInAccount):
 
 
 @router.post("/vk", response_model=Dict[str, Any], status_code=201)
-async def add_vk_account(account: VKAccount):
+async def add_vk_account(account: VKAccount, authorization: Optional[str] = Header(None)):
+    user_id = await _get_user_id(authorization)
     # Resolve the group screen name / id to a canonical negative owner_id so the
     # scheduler can post to the group wall without further lookups (gotcha #7).
     owner_id = ""
@@ -185,6 +197,7 @@ async def add_vk_account(account: VKAccount):
         "name": account.name,
         "token": account.access_token,
         "channel_id": owner_id,
+        "user_id": user_id,
     }
     try:
         async with httpx.AsyncClient() as client:
@@ -205,7 +218,7 @@ async def add_vk_account(account: VKAccount):
 
 
 @router.post("/instagram", response_model=Dict[str, Any], status_code=201)
-async def add_instagram_account(account: InstagramAccount):
+async def add_instagram_account(account: InstagramAccount, authorization: Optional[str] = Header(None)):
     # Instagram publishes via the Graph API; channel_id holds the IG user id of
     # the business/creator account linked to the connected Facebook Page.
     payload = {
@@ -213,6 +226,7 @@ async def add_instagram_account(account: InstagramAccount):
         "name": account.name,
         "token": account.access_token,
         "channel_id": account.ig_user_id,
+        "user_id": await _get_user_id(authorization),
     }
     try:
         async with httpx.AsyncClient() as client:
@@ -233,13 +247,14 @@ async def add_instagram_account(account: InstagramAccount):
 
 
 @router.delete("/{account_id}", status_code=204)
-async def delete_account(account_id: str):
+async def delete_account(account_id: str, authorization: Optional[str] = Header(None)):
+    user_id = await _get_user_id(authorization)
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.delete(
                 f"{SUPABASE_URL}/rest/v1/publisher_accounts",
                 headers=_service_headers(),
-                params={"id": f"eq.{account_id}"},
+                params={"id": f"eq.{account_id}", "user_id": f"eq.{user_id}"},
             )
         resp.raise_for_status()
     except httpx.HTTPStatusError as e:
@@ -257,7 +272,8 @@ class AccountUpdate(BaseModel):
 
 
 @router.patch("/{account_id}", response_model=Dict[str, Any])
-async def update_account(account_id: str, data: AccountUpdate):
+async def update_account(account_id: str, data: AccountUpdate, authorization: Optional[str] = Header(None)):
+    user_id = await _get_user_id(authorization)
     payload = {k: v for k, v in data.model_dump().items() if v is not None}
     if not payload:
         raise HTTPException(status_code=400, detail="No fields to update")
@@ -266,7 +282,7 @@ async def update_account(account_id: str, data: AccountUpdate):
             resp = await client.patch(
                 f"{SUPABASE_URL}/rest/v1/publisher_accounts",
                 headers=_service_headers(),
-                params={"id": f"eq.{account_id}"},
+                params={"id": f"eq.{account_id}", "user_id": f"eq.{user_id}"},
                 json=payload,
             )
         resp.raise_for_status()
