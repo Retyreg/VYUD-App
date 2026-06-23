@@ -7,8 +7,12 @@
 	import { isTokenExpired } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
 	import PaywallModal from '$lib/PaywallModal.svelte';
+	import { creditBalance, refreshBalance } from '$lib/stores/credits';
+	import { openBot } from '$lib/credits';
 
 	const PUBLIC_ROUTES = ['/login', '/register'];
+
+	let topupError: string | null = null;
 
 	onMount(() => {
 		if (browser) {
@@ -17,9 +21,15 @@
 			if (!token || isTokenExpired(token)) {
 				localStorage.removeItem('access_token');
 				if (!isPublic) goto('/login');
+			} else if (!isPublic) {
+				refreshBalance();
 			}
 		}
 	});
+
+	async function topup() {
+		topupError = await openBot();
+	}
 
 	function logout() {
 		localStorage.removeItem('access_token');
@@ -71,6 +81,16 @@
 					</nav>
 				</div>
 				<div class="flex items-center gap-2">
+					{#if $creditBalance !== null}
+						<button
+							on:click={topup}
+							title="Кредиты — нажмите, чтобы пополнить через Telegram"
+							class="flex items-center gap-1.5 text-sm font-semibold px-2.5 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-200 transition-colors border border-violet-500/40"
+						>
+							<span>⚡</span>
+							<span>{$creditBalance}</span>
+						</button>
+					{/if}
 					<button
 						on:click={toggleLang}
 						class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-gray-100 transition-colors border border-gray-700"
@@ -102,6 +122,13 @@
 				{/each}
 			</div>
 		</header>
+
+		{#if topupError}
+			<div class="bg-red-900/30 border-b border-red-800 text-red-300 text-sm px-4 py-2 text-center">
+				{topupError}
+				<button class="ml-2 underline" on:click={() => (topupError = null)}>закрыть</button>
+			</div>
+		{/if}
 
 		<main class="flex-1">
 			<slot />

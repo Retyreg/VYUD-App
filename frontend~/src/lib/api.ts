@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { browser } from '$app/environment';
 import { openPaywall } from '$lib/stores/paywall';
+import { refreshBalance } from '$lib/stores/credits';
 
 export function getToken(): string | null {
 	if (!browser) return null;
@@ -57,6 +58,12 @@ export async function apiFetch(url: string, options: RequestInit = {}): Promise<
 		} catch {
 			/* not a JSON paywall body — leave to the caller */
 		}
+	}
+
+	// A successful mutation may have consumed credits (generate, publish,
+	// schedule…), so refresh the header badge. Cheap and keeps the count honest.
+	if (browser && res.ok && (options.method ?? 'GET').toUpperCase() !== 'GET') {
+		void refreshBalance();
 	}
 
 	return res;
