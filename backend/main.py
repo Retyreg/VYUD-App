@@ -37,6 +37,25 @@ async def lifespan(app: FastAPI):
     # keys (user has no BYOK key for the model's provider). See routers/ai.py.
     app.state.credits = CreditsService()
     app.state.stars = TelegramStars(app.state.credits)
+
+    # Register the Telegram webhook on startup so a token rotation or redeploy
+    # never silently leaves the bot unreachable. No-op when unconfigured; on a
+    # bad/revoked token this surfaces a warning in the logs (instead of the bot
+    # going quiet with no trace). Never blocks startup.
+    webhook_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET")
+    public_base_url = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech")
+    if webhook_secret and public_base_url:
+        try:
+            await app.state.stars.set_webhook(public_base_url, webhook_secret)
+            logger.info(
+                "Telegram webhook registered at %s/api/telegram/webhook",
+                public_base_url.rstrip("/"),
+            )
+        except Exception as e:
+            logger.warning("Failed to register Telegram webhook on startup: %s", e)
+    else:
+        logger.info("Telegram webhook auto-registration skipped (TELEGRAM_WEBHOOK_SECRET unset)")
+
     yield
     await app.state.stars.close()
     await app.state.credits.close()
