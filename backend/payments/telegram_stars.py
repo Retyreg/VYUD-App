@@ -18,11 +18,14 @@ Account linking:
 
 from __future__ import annotations
 
+import logging
 import os
 import httpx
 
 from .credits_config import PACKAGES, package_or_none, WELCOME_CREDITS
 from .credits import CreditsService
+
+logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "")
@@ -152,7 +155,9 @@ class TelegramStars:
             await self.send_message(chat_id, "This link is invalid or expired. Generate a new one in VYUD Publisher.")
             return
         if WELCOME_CREDITS > 0:
-            await self.credits.add(user_id, WELCOME_CREDITS, reason="welcome")
+            # Idempotent: a web-signup user already got their welcome credits,
+            # so linking Telegram must not grant a second batch.
+            await self.credits.grant_welcome(user_id, WELCOME_CREDITS)
         await self.send_message(chat_id, "✅ Account linked. Use /buy to get credits or /balance to check.")
 
     async def _show_buy(self, chat_id: int, telegram_id: int) -> None:
@@ -245,4 +250,18 @@ class TelegramStars:
                 telegram_id,
                 f"✅ Payment received. +{pkg.credits} credits.\n"
                 f"Your balance: <b>{new_balance}</b> credits.",
+            )
+        elif await self.credits.user_for_telegram(telegram_id) is None:
+            # None can mean an idempotent webhook retry (fine) OR the account is
+            # not linked — in which case the user paid but got nothing. Alert so
+            # a lost payment is never silent.
+            logger.critical(
+                "Stars payment %s from telegram_id=%s could not be credited "
+                "(account not linked) — manual reconciliation needed",
+                charge_id, telegram_id,
+            )
+            await self.send_message(
+                telegram_id,
+                "⚠️ Payment received but your account isn't linked. "
+                "Link it in VYUD Publisher (Settings → Connect Telegram) and contact support.",
             )

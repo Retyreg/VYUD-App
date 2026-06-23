@@ -68,6 +68,29 @@ class CreditsService:
     async def add(self, user_id: str, amount: int, reason: str, ref: str | None = None) -> int:
         return int(await self._rpc("add_credits", p_user=user_id, p_amount=amount, p_reason=reason, p_ref=ref))
 
+    async def grant_welcome(self, user_id: str, amount: int) -> int | None:
+        """Grant the one-time welcome credits, idempotently.
+
+        Returns the new balance if granted, or None if the user already has a
+        'welcome' transaction — so signup and Telegram-link can both call this
+        without double-granting.
+        """
+        if amount <= 0:
+            return None
+        r = await self._client.get(
+            "/credit_transactions",
+            params={
+                "user_id": f"eq.{user_id}",
+                "reason": "eq.welcome",
+                "select": "delta",
+                "limit": "1",
+            },
+        )
+        r.raise_for_status()
+        if r.json():
+            return None  # already granted
+        return await self.add(user_id, amount, reason="welcome")
+
     async def consume(self, user_id: str, cost: int, reason: str, ref: str | None = None) -> int:
         """Returns the new balance, or -1 if the user does not have enough credits."""
         return int(await self._rpc("consume_credits", p_user=user_id, p_cost=cost, p_reason=reason, p_ref=ref))

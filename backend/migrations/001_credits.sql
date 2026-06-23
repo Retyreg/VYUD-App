@@ -172,6 +172,7 @@ set search_path = public
 as $$
 declare
     rec public.star_purchases%rowtype;
+    old_balance integer;
     new_balance integer;
 begin
     select * into rec from public.star_purchases
@@ -184,14 +185,25 @@ begin
     update public.star_purchases set refunded = true
      where telegram_payment_charge_id = p_charge_id;
 
+    select balance into old_balance from public.credit_balances
+     where user_id = rec.user_id;
+
     update public.credit_balances
-       set balance = greatest(balance - rec.credits, 0),
+       set balance = greatest(coalesce(old_balance, 0) - rec.credits, 0),
            updated_at = now()
      where user_id = rec.user_id
     returning balance into new_balance;
 
+    -- Record the ACTUAL change (clamped at zero), not a flat -credits, so the
+    -- ledger stays consistent when some purchased credits were already spent.
     insert into public.credit_transactions (user_id, delta, balance_after, reason, ref)
-    values (rec.user_id, -rec.credits, coalesce(new_balance, 0), 'refund:' || rec.package_id, p_charge_id);
+    values (
+        rec.user_id,
+        coalesce(new_balance, 0) - coalesce(old_balance, 0),
+        coalesce(new_balance, 0),
+        'refund:' || rec.package_id,
+        p_charge_id
+    );
 
     return new_balance;
 end;
