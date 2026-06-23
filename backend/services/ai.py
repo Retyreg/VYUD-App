@@ -27,8 +27,9 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
     {"id": "gpt-4o", "name": "GPT-4o", "provider": "openai", "description": "Best quality"},
     {"id": "gpt-4o-mini", "name": "GPT-4o Mini", "provider": "openai", "description": "Fast & cheap"},
     # Anthropic (direct)
-    {"id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "provider": "anthropic", "description": "High quality"},
-    {"id": "claude-3-5-haiku-20241022", "name": "Claude 3.5 Haiku", "provider": "anthropic", "description": "Fast"},
+    {"id": "claude-opus-4-8", "name": "Claude Opus 4.8", "provider": "anthropic", "description": "Best quality"},
+    {"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "provider": "anthropic", "description": "High quality"},
+    {"id": "claude-haiku-4-5", "name": "Claude Haiku 4.5", "provider": "anthropic", "description": "Fast"},
     # Google AI
     {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "provider": "google", "description": "Google flagship"},
     {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash", "provider": "google", "description": "Fast Google"},
@@ -56,7 +57,7 @@ _PROVIDER_MAP = {m["id"]: m["provider"] for m in AVAILABLE_MODELS}
 
 # Fallback chain — used when primary fails. First with a configured key wins.
 _FALLBACK_MODELS = [
-    "claude-sonnet-4-5",                    # anthropic direct
+    "claude-sonnet-4-6",                    # anthropic direct
     "openrouter/anthropic/claude-sonnet-4", # openrouter
     "gpt-4o-mini",                          # openai direct
     "llama-3.3-70b-versatile",              # groq (free)
