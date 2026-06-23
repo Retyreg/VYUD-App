@@ -324,15 +324,28 @@
 	}
 
 	async function publishNow() {
-		if (!generatedPost || !publishAccountId) return;
-		publishing = true;
+		if (!generatedPost) { error = 'Сначала сгенерируй пост'; return; }
+		if (!publishAccountId) { error = 'Выбери аккаунт для публикации'; return; }
+		publishing = true; error = '';
 		try {
-			const body: Record<string, any> = { content: generatedPost, platform, status: 'published', account_id: publishAccountId };
+			// 1. Create as draft — status:'published' alone only writes the row,
+			//    it does NOT send to the platform.
+			const body: Record<string, any> = { content: generatedPost, platform, status: 'draft', account_id: publishAccountId };
 			if (imageUrl) body.image_url = imageUrl;
 			if (lastPromptId) body.prompt_id = lastPromptId;
-			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
-			if (res.ok) successMsg = 'Опубликовано';
-			else { const d = await res.json(); error = d.detail || 'Error'; }
+			const createRes = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
+			const created = await createRes.json();
+			if (!createRes.ok) { error = created.detail || 'Error'; return; }
+
+			// 2. Actually publish via the real pipeline (sends to the platform).
+			const pubRes = await apiFetch(`/api/posts/${created.id}/publish`, { method: 'POST' });
+			const published = await pubRes.json();
+			if (!pubRes.ok) { error = published.detail || 'Не удалось опубликовать'; return; }
+			if (published.status !== 'published') {
+				error = `Публикация не удалась (статус: ${published.status}). Подробности — в Черновиках.`;
+				return;
+			}
+			successMsg = 'Опубликовано';
 		} catch (e: any) { error = e.message; }
 		finally { publishing = false; }
 	}
