@@ -14,6 +14,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# httpx logs every request line at INFO, including the full URL. The Telegram
+# Bot API carries the bot token in the URL path (/bot<token>/method), so those
+# INFO lines would leak the token straight into journald. Quiet httpx (and its
+# httpcore backend) to WARNING so secrets never reach the logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 ALLOWED_ORIGINS = [
     o.strip() for o in os.getenv(
         "ALLOWED_ORIGINS", "http://localhost:3000,https://publisher.vyud.tech"
