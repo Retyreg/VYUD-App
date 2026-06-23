@@ -8,6 +8,10 @@ from typing import Optional
 import httpx
 from fastapi import APIRouter, Header, HTTPException, UploadFile, File
 
+# Require a valid session to upload — otherwise anyone could dump files into
+# our storage bucket (abuse / cost / quota exhaustion).
+from routers.api_keys import _get_user_id
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -24,6 +28,8 @@ async def upload_media(
     file: UploadFile = File(...),
     authorization: Optional[str] = Header(None),
 ):
+    await _get_user_id(authorization)  # reject unauthenticated uploads
+
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(status_code=400, detail=f"Unsupported file type: {file.content_type}. Allowed: jpg, png, gif, webp")
 
