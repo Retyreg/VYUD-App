@@ -1,5 +1,6 @@
 """Multi-provider AI client with auto-fallback and OpenRouter support."""
 
+import asyncio
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -92,6 +93,11 @@ def _has_key(provider: str) -> bool:
         "openrouter": OPENROUTER_API_KEY,
     }
     return bool(keys.get(provider))
+
+
+# Transient statuses worth retrying in-place before falling back to another
+# provider: 429 rate-limit, 529 Anthropic overloaded, 5xx gateway errors.
+_RETRY_STATUSES = (429, 500, 502, 503, 504, 529)
 
 
 def _is_recoverable(status_code: int, body: str) -> bool:
@@ -191,20 +197,38 @@ async def _dispatch(prompt: str, model: str, system: str, provider: str, user_ke
 
 
 async def _post_with_recovery(
-    url: str, headers: Dict[str, str], payload: Dict[str, Any], provider: str, timeout: float = 60.0
+    url: str, headers: Dict[str, str], payload: Dict[str, Any], provider: str,
+    timeout: float = 60.0, max_retries: int = 2,
 ) -> Dict[str, Any]:
-    """POST and convert recoverable HTTP errors into ProviderError."""
+    """POST and convert recoverable HTTP errors into ProviderError.
+
+    Transient statuses (429 rate-limit, 529 overloaded, 5xx gateway) are
+    retried in-place with short exponential backoff before giving up, so a
+    brief Anthropic "overloaded_error" doesn't immediately bump the request
+    to a fallback provider. If retries are exhausted the error is raised as a
+    ProviderError, which still triggers the cross-provider fallback chain.
+    """
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(url, headers=headers, json=payload)
+        for attempt in range(max_retries + 1):
+            resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code == 200:
+                return resp.json()
+            if resp.status_code in _RETRY_STATUSES and attempt < max_retries:
+                delay = 0.5 * (2 ** attempt)  # 0.5s, 1.0s
+                logger.warning(
+                    "Provider %s returned %d, retrying %d/%d in %.1fs",
+                    provider, resp.status_code, attempt + 1, max_retries, delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+            break
 
-    if resp.status_code != 200:
-        body = resp.text
-        if _is_recoverable(resp.status_code, body):
-            raise ProviderError(
-                f"HTTP {resp.status_code}: {body[:200]}", provider, resp.status_code
-            )
-        resp.raise_for_status()
-
+    body = resp.text
+    if _is_recoverable(resp.status_code, body):
+        raise ProviderError(
+            f"HTTP {resp.status_code}: {body[:200]}", provider, resp.status_code
+        )
+    resp.raise_for_status()
     return resp.json()
 
 
