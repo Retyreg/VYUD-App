@@ -156,7 +156,7 @@ async def _test_key(provider: str, plaintext_key: str) -> tuple[bool, str]:
                 # Anthropic — minimal test message
                 resp = await client.post(
                     url, headers=headers,
-                    json={"model": "claude-3-5-haiku-20241022", "max_tokens": 5,
+                    json={"model": "claude-haiku-4-5", "max_tokens": 5,
                           "messages": [{"role": "user", "content": "hi"}]},
                 )
         if resp.status_code == 200:
