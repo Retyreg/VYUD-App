@@ -62,6 +62,23 @@ class TelegramStars:
             payload["error_message"] = error_message
         return await self._call("answerPreCheckoutQuery", **payload)
 
+    async def set_webhook(self, base_url: str, secret: str) -> dict:
+        """Register this bot's webhook with Telegram.
+
+        Idempotent: Telegram overwrites any previous registration, so it is
+        safe to call on every startup. Called from the app lifespan so a token
+        rotation or redeploy never silently leaves the bot unreachable (which
+        is exactly what happened once — a revoked token meant getMe returned
+        401 and no updates were delivered).
+        """
+        url = f"{base_url.rstrip('/')}/api/telegram/webhook"
+        return await self._call(
+            "setWebhook",
+            url=url,
+            secret_token=secret,
+            allowed_updates=["message", "callback_query", "pre_checkout_query"],
+        )
+
     async def send_invoice(self, chat_id: int, package_id: str) -> dict:
         pkg = package_or_none(package_id)
         if not pkg:
