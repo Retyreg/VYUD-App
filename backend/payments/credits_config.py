@@ -56,8 +56,10 @@ CREDIT_COSTS: dict[str, int] = {
     "analytics_refresh": 2,  # trigger a live metrics refresh
 }
 
-# Optional: credits granted for free on first link (freemium taste). 0 = off.
-WELCOME_CREDITS = 0
+# One-time welcome credits granted to a new user (freemium taste). 0 = off.
+# Granted once per user — on web signup, or on first Telegram link if they
+# never signed up on the web. 1 credit == 1 AI generation.
+WELCOME_CREDITS = 10
 
 
 def monetization_enabled() -> bool:

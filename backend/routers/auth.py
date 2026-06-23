@@ -11,8 +11,10 @@ import logging
 import os
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
+
+from payments.credits_config import WELCOME_CREDITS
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +73,7 @@ async def login(body: AuthRequest):
 
 
 @router.post("/register")
-async def register(body: AuthRequest):
+async def register(body: AuthRequest, request: Request):
     """Create a new user account. Returns access_token on success."""
     if not SUPABASE_URL or not SUPABASE_KEY:
         raise HTTPException(status_code=500, detail="Supabase not configured")
@@ -97,6 +99,21 @@ async def register(body: AuthRequest):
         raise HTTPException(status_code=resp.status_code, detail="Registration failed")
 
     data = resp.json()
+
+    # Grant one-time welcome credits so a new user can try generation for free.
+    # GoTrue returns the user nested under "user" (session) or at the top level
+    # (when email confirmation is on); handle both. Never block registration if
+    # the grant fails.
+    if WELCOME_CREDITS > 0:
+        user = data.get("user") or data
+        user_id = user.get("id") if isinstance(user, dict) else None
+        credits = getattr(request.app.state, "credits", None)
+        if user_id and credits is not None:
+            try:
+                await credits.grant_welcome(user_id, WELCOME_CREDITS)
+            except Exception as e:
+                logger.warning("welcome credits grant failed for %s: %s", user_id, e)
+
     return {
         "access_token": data.get("access_token"),
         "token_type": data.get("token_type", "bearer"),
