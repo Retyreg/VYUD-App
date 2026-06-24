@@ -15,6 +15,7 @@ no image_url raises a clear ValueError so the scheduler records it as the
 failure reason instead of hitting an opaque Graph API error.
 """
 
+import asyncio
 import logging
 import os
 from typing import Optional
@@ -60,6 +61,32 @@ class InstagramProvider(SocialProvider):
             ig_user_id=account.get("channel_id") or os.getenv("INSTAGRAM_USER_ID", ""),
         )
 
+    async def _wait_until_finished(
+        self, client: httpx.AsyncClient, creation_id: str, attempts: int = 15, delay: float = 2.0
+    ) -> None:
+        """Poll a media container's status_code until it is FINISHED.
+
+        Instagram processes the container asynchronously; calling media_publish
+        while it is still IN_PROGRESS fails with "Media ID is not available".
+        Raises on an ERROR status; if it never reaches FINISHED within the
+        budget we still proceed, letting media_publish surface the real error.
+        """
+        status_url = f"{_GRAPH_API}/{_GRAPH_API_VERSION}/{creation_id}"
+        for _ in range(attempts):
+            resp = await client.get(
+                status_url,
+                params={"fields": "status_code", "access_token": self.access_token},
+            )
+            if resp.is_success:
+                status = resp.json().get("status_code")
+                if status == "FINISHED":
+                    return
+                if status == "ERROR":
+                    raise ValueError("Instagram media container failed to process (status ERROR)")
+            await asyncio.sleep(delay)
+        logger.warning("Instagram container %s not FINISHED after %d checks — publishing anyway",
+                       creation_id, attempts)
+
     async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
         if not image_url:
             raise ValueError("Instagram requires an image — text-only posts are not supported")
@@ -81,6 +108,11 @@ class InstagramProvider(SocialProvider):
             creation_id = _check_graph_error(create_resp, "media").get("id")
             if not creation_id:
                 raise ValueError("Instagram media container returned no id")
+
+            # 1b. The container is processed asynchronously. Publishing before it
+            # finishes returns "Media ID is not available", so poll status_code
+            # until FINISHED (images usually take a few seconds).
+            await self._wait_until_finished(client, creation_id)
 
             # 2. Publish the container.
             publish_resp = await client.post(
