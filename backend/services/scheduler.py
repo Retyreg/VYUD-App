@@ -110,6 +110,66 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
         return account
 
 
+# Refresh an Instagram token once it is within this many days of expiry.
+_INSTAGRAM_REFRESH_WINDOW_DAYS = 10
+
+
+async def _ensure_fresh_instagram_token(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Refresh an Instagram long-lived token nearing (or of unknown) expiry.
+
+    Instagram tokens last ~60 days and refresh in place (no separate refresh
+    token), so we renew when within the refresh window, or once when the expiry
+    is unknown to learn the real value. No-op when expiry is still far off.
+    """
+    if account.get("platform") != "instagram":
+        return account
+    token = account.get("token")
+    if not token:
+        return account
+
+    expires_at = account.get("token_expires_at")
+    now = datetime.now(timezone.utc)
+    if not expires_at:
+        # Unknown expiry (older accounts) — refresh once to learn the real
+        # value from the API instead of guessing.
+        needs_refresh = True
+    else:
+        try:
+            exp = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            needs_refresh = exp <= now + timedelta(days=_INSTAGRAM_REFRESH_WINDOW_DAYS)
+        except ValueError:
+            needs_refresh = True
+    if not needs_refresh:
+        return account
+
+    try:
+        from services.providers.instagram import refresh_instagram_token
+
+        tokens = await refresh_instagram_token(token)
+        updates: Dict[str, Any] = {"token": tokens["access_token"]}
+        if tokens.get("expires_in"):
+            updates["token_expires_at"] = (
+                now + timedelta(seconds=int(tokens["expires_in"]))
+            ).isoformat()
+            updates["expiry_alerted_at"] = None
+        await _update_account(account["id"], updates)
+        logger.info("Refreshed Instagram token for account %s", account.get("id"))
+        return {**account, **updates}
+    except Exception as e:
+        logger.warning("Instagram token refresh failed for %s: %s", account.get("id"), e)
+        return account
+
+
+async def _ensure_fresh_token(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Renew an expiring token for platforms that support it, before publishing."""
+    platform = account.get("platform")
+    if platform == "linkedin":
+        return await _ensure_fresh_linkedin_token(account)
+    if platform == "instagram":
+        return await _ensure_fresh_instagram_token(account)
+    return account
+
+
 async def _update_post(post_id: str, data: Dict[str, Any]) -> None:
     try:
         async with httpx.AsyncClient() as client:
@@ -141,8 +201,8 @@ async def _publish_post(post: Dict[str, Any]) -> None:
     if account_id:
         try:
             account = await _fetch_account(account_id)
-            # Renew an expiring LinkedIn token before we try to post with it.
-            account = await _ensure_fresh_linkedin_token(account)
+            # Renew an expiring token (LinkedIn/Instagram) before posting.
+            account = await _ensure_fresh_token(account)
         except Exception as e:
             logger.error("Failed to fetch account %s: %s", account_id, e)
             await _handle_failure(post_id, retry_count, str(e))

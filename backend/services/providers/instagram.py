@@ -33,6 +33,23 @@ _GRAPH_API = "https://graph.instagram.com"
 _GRAPH_API_VERSION = "v21.0"
 
 
+async def refresh_instagram_token(access_token: str) -> dict:
+    """Refresh a long-lived Instagram User access token.
+
+    Unlike LinkedIn, Instagram refreshes in place — there is no separate refresh
+    token; the current long-lived token is exchanged for a new one valid ~60
+    days. The token must be valid and at least 24h old. Returns the raw response
+    ({access_token, token_type, expires_in}); raises on a non-2xx.
+    """
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.get(
+            f"{_GRAPH_API}/refresh_access_token",
+            params={"grant_type": "ig_refresh_token", "access_token": access_token},
+        )
+    _check_graph_error(resp, "refresh_access_token")
+    return resp.json()
+
+
 def _check_graph_error(resp: httpx.Response, step: str) -> dict:
     """Graph API returns {"error": {...}} with a non-2xx status. Raise a
     readable ValueError so the reason is surfaced in the post's last_error."""

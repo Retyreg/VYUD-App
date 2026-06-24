@@ -29,7 +29,7 @@ def _parse_linkedin_social_counts(data: dict) -> StatsResult:
 
     # Shape A — counts nested under socialDetail.totalSocialActivityCounts.
     # Shape B — the same block at the top level.
-    counts = data.get("socialDetail", {}).get("totalSocialActivityCounts") or data.get(
+    counts = (data.get("socialDetail") or {}).get("totalSocialActivityCounts") or data.get(
         "totalSocialActivityCounts"
     )
     if isinstance(counts, dict) and counts:
