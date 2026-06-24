@@ -163,6 +163,21 @@ class LinkedInProvider(SocialProvider):
         logger.info("LinkedIn post published, author=%s post_id=%s", self.author, post_id)
         return PostResult(platform_post_id=post_id, raw=dict(resp.headers))
 
+    async def validate(self) -> "tuple[bool, str]":
+        """Confirm the token still authenticates via the OpenID userinfo endpoint."""
+        if not self.access_token:
+            return False, "Нет access token"
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                "https://api.linkedin.com/v2/userinfo",
+                headers={"Authorization": f"Bearer {self.access_token}"},
+            )
+        if resp.status_code == 401:
+            return False, "LinkedIn токен истёк/недействителен (401)"
+        if not resp.is_success:
+            return False, f"LinkedIn userinfo HTTP {resp.status_code}"
+        return True, ""
+
     async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
         """Fetch likes/comments/shares via the LinkedIn socialMetadata API.
 

@@ -3,6 +3,7 @@
 IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 """
 
+import asyncio
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
 from services import linkedin_oauth
+from services.providers import get_provider
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +121,7 @@ async def list_accounts(authorization: Optional[str] = Header(None)):
                 params={
                     "user_id": f"eq.{user_id}",
                     "order": "created_at.desc",
-                    "select": "id,name,platform,created_at",
+                    "select": "id,name,platform,created_at,last_checked_at,last_check_ok,last_check_error",
                 },
             )
         resp.raise_for_status()
@@ -369,3 +371,73 @@ async def update_account(account_id: str, data: AccountUpdate, authorization: Op
     except Exception as e:
         logger.error("Error updating account: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── Connection health-check ──────────────────────────────────────────────────
+
+
+async def _check_one_account(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate one account's credentials via its provider and persist the result.
+
+    Turns silently-revoked tokens (e.g. a Telegram bot kicked from a channel)
+    into a visible status instead of a post that just fails later.
+    """
+    acc_id = account.get("id")
+    try:
+        provider = get_provider(account.get("platform", ""), account)
+        ok, error = await provider.validate()
+    except ValueError as e:
+        ok, error = False, str(e)
+    except Exception as e:  # network/unexpected — report, don't crash the batch
+        ok, error = False, f"Ошибка проверки: {str(e)[:120]}"
+
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.patch(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                params={"id": f"eq.{acc_id}"},
+                json={
+                    "last_checked_at": now,
+                    "last_check_ok": ok,
+                    "last_check_error": None if ok else (error or "")[:300],
+                },
+            )
+    except Exception as e:
+        logger.warning("Failed to persist check result for %s: %s", acc_id, e)
+
+    return {"id": acc_id, "ok": ok, "error": None if ok else error}
+
+
+@router.post("/check-all")
+async def check_all_accounts(authorization: Optional[str] = Header(None)):
+    """Validate every account of the caller concurrently; returns per-account results."""
+    user_id = await _get_user_id(authorization)
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"user_id": f"eq.{user_id}", "select": "*"},
+        )
+    resp.raise_for_status()
+    accounts = resp.json()
+    results = await asyncio.gather(*[_check_one_account(a) for a in accounts])
+    return {"results": list(results)}
+
+
+@router.post("/{account_id}/check")
+async def check_account(account_id: str, authorization: Optional[str] = Header(None)):
+    """Validate a single account's credentials (token valid / channel reachable)."""
+    user_id = await _get_user_id(authorization)
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"id": f"eq.{account_id}", "user_id": f"eq.{user_id}", "limit": "1"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return await _check_one_account(rows[0])

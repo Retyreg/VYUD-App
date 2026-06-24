@@ -130,6 +130,28 @@ class VKProvider(SocialProvider):
         logger.info("VK post published, post_id=%s owner_id=%s", post_id, self.owner_id)
         return PostResult(platform_post_id=str(post_id) if post_id else None, raw=result)
 
+    async def validate(self) -> "tuple[bool, str]":
+        """Confirm the token works — groups.getById for a community owner_id,
+        else users.get. VK returns {"error": {...}} with HTTP 200 on bad tokens."""
+        if not self.access_token:
+            return False, "Нет access token"
+        params: dict = {"access_token": self.access_token, "v": _VK_API_VERSION}
+        group_id = _group_id_param(self.owner_id)
+        if group_id:
+            method = "groups.getById"
+            params["group_ids"] = group_id
+        else:
+            method = "users.get"
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(f"{_VK_API}/{method}", params=params)
+        data = resp.json() if resp.is_success else {}
+        if "error" in data:
+            err = data["error"]
+            return False, f"VK {err.get('error_code')}: {err.get('error_msg')}"
+        if "response" not in data:
+            return False, f"VK HTTP {resp.status_code}"
+        return True, ""
+
     async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
         """Fetch likes/comments/reposts/views for a VK wall post via wall.getById."""
         if not platform_post_id or not self.access_token or not self.owner_id:

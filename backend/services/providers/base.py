@@ -61,3 +61,14 @@ class SocialProvider(ABC):
         log them; returns an empty StatsResult when there is nothing to record.
         """
         return StatsResult()
+
+    async def validate(self) -> "tuple[bool, str]":
+        """Cheaply check the account's credentials are still usable.
+
+        Returns (ok, error_message). A lightweight "whoami"-style call per
+        platform so the UI can flag revoked tokens / lost channel access
+        instead of discovering them only when a post silently fails. Default
+        assumes valid; providers override with a real check.
+        """
+        return True, ""
+
