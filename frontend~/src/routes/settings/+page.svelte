@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { browser } from '$app/environment';
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
 
@@ -164,7 +165,17 @@
 		finally { loadingPrompts = false; }
 	}
 
-	onMount(() => { loadAccounts(); loadPrompts(); });
+	onMount(() => {
+		loadAccounts();
+		loadPrompts();
+		// Surface the result of the LinkedIn OAuth round-trip (?linkedin=...).
+		if (browser) {
+			const li = new URLSearchParams(window.location.search).get('linkedin');
+			if (li === 'connected') success = 'LinkedIn подключён через OAuth!';
+			else if (li) error = 'Не удалось подключить LinkedIn (' + li + '). Попробуйте ещё раз.';
+			if (li) history.replaceState({}, '', '/settings');
+		}
+	});
 
 	// ── Accounts ──
 	function startEdit(acc: any) { editingId = acc.id; editState = { name: acc.name, token: '', channel_id: acc.channel_id || '' }; confirmDeleteId = null; }
@@ -215,6 +226,22 @@
 			success = 'LinkedIn подключён!'; liName = ''; liToken = ''; liProfileId = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
+	}
+
+	async function connectLinkedInOAuth() {
+		// OAuth flow: ask the backend for the consent URL (it signs our user id
+		// into the state) and navigate there. LinkedIn redirects back to
+		// /settings?linkedin=connected once the account is stored.
+		error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/linkedin/oauth/start');
+			const d = await res.json();
+			if (!res.ok || !d.authorize_url) {
+				error = (typeof d.detail === 'string' && d.detail) || 'LinkedIn OAuth недоступен';
+				return;
+			}
+			window.location.href = d.authorize_url;
+		} catch (e: any) { error = e.message; }
 	}
 
 	async function addVK() {
@@ -420,10 +447,19 @@
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
 				<h3 class="font-semibold text-blue-300 mb-4">💼 LinkedIn</h3>
 				<div class="flex flex-col gap-3">
-					<input bind:value={liName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-					<input bind:value={liToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
-					<input bind:value={liProfileId} placeholder="Profile / Org ID" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-					<button on:click={addLinkedIn} disabled={submitting} class="bg-blue-700 hover:bg-blue-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} LinkedIn</button>
+					<button on:click={connectLinkedInOAuth} disabled={submitting} class="bg-blue-700 hover:bg-blue-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors flex items-center justify-center gap-2">
+						<span>🔗</span> Подключить через LinkedIn (OAuth)
+					</button>
+					<p class="text-xs text-gray-500">Рекомендуется — токен обновляется автоматически.</p>
+					<details class="text-xs text-gray-500">
+						<summary class="cursor-pointer hover:text-gray-300">Подключить вручную (access token)</summary>
+						<div class="flex flex-col gap-3 mt-3">
+							<input bind:value={liName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+							<input bind:value={liToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+							<input bind:value={liProfileId} placeholder="Profile / Org ID" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+							<button on:click={addLinkedIn} disabled={submitting} class="bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} LinkedIn</button>
+						</div>
+					</details>
 				</div>
 			</div>
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
