@@ -317,6 +317,12 @@ async def refresh_analytics() -> None:
 
             stats = await provider.fetch_stats(platform_post_id)
             if stats.is_empty():
+                # Don't overwrite an existing row with zeros, but make the empty
+                # result visible — recurring empties point at a stats-API issue.
+                logger.info(
+                    "Analytics: empty stats for %s post %s (platform_post_id=%s)",
+                    platform, post_id, platform_post_id,
+                )
                 continue
 
             row = {

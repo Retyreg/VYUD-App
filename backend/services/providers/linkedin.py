@@ -16,6 +16,49 @@ _LINKEDIN_VERSION = "202604"
 _LINKEDIN_ANALYTICS_VERSION = "202401"
 
 
+def _parse_linkedin_social_counts(data: dict) -> StatsResult:
+    """Extract like/comment/share counts from a socialMetadata response.
+
+    LinkedIn has shipped a few response shapes for social counts across API
+    versions, so we probe the known ones in order and return the first that
+    yields data. Defensive by design — an unrecognised shape returns empties
+    (logged by the caller) rather than guessing wrong.
+    """
+    if not isinstance(data, dict):
+        return StatsResult()
+
+    # Shape A — counts nested under socialDetail.totalSocialActivityCounts.
+    # Shape B — the same block at the top level.
+    counts = data.get("socialDetail", {}).get("totalSocialActivityCounts") or data.get(
+        "totalSocialActivityCounts"
+    )
+    if isinstance(counts, dict) and counts:
+        return StatsResult(
+            likes=counts.get("numLikes", 0) or 0,
+            comments=counts.get("numComments", 0) or 0,
+            shares=counts.get("numShares", 0) or 0,
+            raw=data,
+        )
+
+    # Shape C — reactionSummaries (map keyed by reaction type) + commentSummary.
+    reactions = data.get("reactionSummaries") or {}
+    likes = (
+        sum(v.get("count", 0) or 0 for v in reactions.values() if isinstance(v, dict))
+        if isinstance(reactions, dict)
+        else 0
+    )
+    comment_block = data.get("commentSummary") or data.get("commentsSummary") or {}
+    comments = (
+        comment_block.get("count", 0) or comment_block.get("aggregatedTotalComments", 0) or 0
+        if isinstance(comment_block, dict)
+        else 0
+    )
+    if likes or comments:
+        return StatsResult(likes=likes, comments=comments, raw=data)
+
+    return StatsResult()
+
+
 async def _upload_linkedin_image(
     client: httpx.AsyncClient,
     access_token: str,
@@ -122,42 +165,56 @@ class LinkedInProvider(SocialProvider):
     async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
         """Fetch likes/comments/shares via the LinkedIn socialMetadata API.
 
-        platform_post_id may be a bare numeric id or a full URN. Views require
-        the r_organization_social scope and are not fetched here.
+        platform_post_id may be a bare numeric id or a full URN. A bare id is
+        ambiguous (share vs ugcPost), so we try both entity URN forms. Views
+        require the r_organization_social scope and are not fetched here.
         """
         if not platform_post_id or not self.access_token:
             return StatsResult()
 
-        if not platform_post_id.startswith("urn:"):
-            post_urn = f"urn:li:ugcPost:{platform_post_id}"
+        if platform_post_id.startswith("urn:"):
+            candidates = [platform_post_id]
         else:
-            post_urn = platform_post_id
-        # URL-encode the URN for use as a path segment.
-        encoded = post_urn.replace(":", "%3A").replace(",", "%2C")
+            # A post id can resolve to either entity type depending on how it
+            # was created; try the modern share URN first, then ugcPost.
+            candidates = [
+                f"urn:li:share:{platform_post_id}",
+                f"urn:li:ugcPost:{platform_post_id}",
+            ]
+
+        headers = {
+            "Authorization": f"Bearer {self.access_token}",
+            "LinkedIn-Version": _LINKEDIN_ANALYTICS_VERSION,
+            "X-Restli-Protocol-Version": "2.0.0",
+        }
 
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f"https://api.linkedin.com/rest/socialMetadata/{encoded}",
-                headers={
-                    "Authorization": f"Bearer {self.access_token}",
-                    "LinkedIn-Version": _LINKEDIN_ANALYTICS_VERSION,
-                    "X-Restli-Protocol-Version": "2.0.0",
-                },
-            )
+            for urn in candidates:
+                # URL-encode the URN for use as a path segment.
+                encoded = urn.replace(":", "%3A").replace(",", "%2C")
+                resp = await client.get(
+                    f"https://api.linkedin.com/rest/socialMetadata/{encoded}",
+                    headers=headers,
+                )
 
-        if resp.status_code == 401:
-            raise ValueError("LinkedIn token expired or missing r_member_social scope")
-        if resp.status_code != 200:
-            logger.warning(
-                "LinkedIn socialMetadata returned %s for %s", resp.status_code, platform_post_id
-            )
-            return StatsResult()
+                if resp.status_code == 401:
+                    raise ValueError("LinkedIn token expired or missing r_member_social scope")
+                if resp.status_code != 200:
+                    logger.warning(
+                        "LinkedIn socialMetadata %s for %s: %s",
+                        resp.status_code, urn, resp.text[:300],
+                    )
+                    continue
 
-        data = resp.json()
-        counts = data.get("socialDetail", {}).get("totalSocialActivityCounts", {})
-        return StatsResult(
-            likes=counts.get("numLikes", 0),
-            comments=counts.get("numComments", 0),
-            shares=counts.get("numShares", 0),
-            raw=data,
-        )
+                data = resp.json()
+                stats = _parse_linkedin_social_counts(data)
+                if not stats.is_empty():
+                    return stats
+                # 200 but nothing parsed — log the shape so we can see why the
+                # numbers stay at zero, then try the next URN candidate.
+                logger.info(
+                    "LinkedIn socialMetadata empty for %s; keys=%s",
+                    urn, list(data.keys()) if isinstance(data, dict) else type(data).__name__,
+                )
+
+        return StatsResult()
