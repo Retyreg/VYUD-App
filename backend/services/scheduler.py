@@ -402,6 +402,10 @@ async def refresh_analytics() -> None:
                 upsert_resp = await client.post(
                     f"{SUPABASE_URL}/rest/v1/analytics",
                     headers={**_service_headers(), "Prefer": "resolution=merge-duplicates,return=minimal"},
+                    # post_id has a UNIQUE index; name it as the conflict target
+                    # so an existing row is UPDATED in place instead of raising
+                    # 409 (which silently froze analytics at first-insert values).
+                    params={"on_conflict": "post_id"},
                     json=row,
                 )
             upsert_resp.raise_for_status()
