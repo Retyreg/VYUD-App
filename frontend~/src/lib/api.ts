@@ -34,10 +34,18 @@ export async function apiFetch(url: string, options: RequestInit = {}): Promise<
 		}
 	}
 
-	const res = await fetch(url, {
-		...options,
-		headers: { ...authHeaders(), ...(options.headers as Record<string, string> || {}) }
-	});
+	const headers: Record<string, string> = {
+		...authHeaders(),
+		...((options.headers as Record<string, string>) || {})
+	};
+	// A FormData body carries its own multipart boundary in the Content-Type the
+	// browser generates. authHeaders() forces application/json, which corrupts
+	// the upload (the server can't parse the file part) — so drop it for FormData.
+	if (options.body instanceof FormData) {
+		delete headers['Content-Type'];
+	}
+
+	const res = await fetch(url, { ...options, headers });
 
 	if (res.status === 401 && browser) {
 		localStorage.removeItem('access_token');

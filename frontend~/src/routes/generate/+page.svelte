@@ -226,7 +226,7 @@
 			form.append('file', file);
 			const res = await apiFetch('/api/media/upload', { method: 'POST', body: form });
 			const data = await res.json();
-			if (!res.ok) { error = data.detail || 'Upload failed'; imagePreview = ''; return; }
+			if (!res.ok) { error = (typeof data.detail === 'string' && data.detail) || 'Не удалось загрузить изображение'; imagePreview = ''; return; }
 			imageUrl = data.url;
 		} catch (e: any) { error = e.message || 'Upload error'; imagePreview = ''; }
 		finally { uploadingImage = false; }
@@ -239,7 +239,7 @@
 			const prompt = generatedPost ? generatedPost.slice(0, 300) : topic;
 			const res = await apiFetch('/api/ai/generate-image', { method: 'POST', body: JSON.stringify({ prompt, platform }) });
 			const data = await res.json();
-			if (!res.ok) { error = data.detail || 'Image generation failed'; return; }
+			if (!res.ok) { error = (typeof data.detail === 'string' && data.detail) || 'Не удалось сгенерировать изображение'; return; }
 			imageUrl = data.url; imagePreview = data.url;
 		} catch (e: any) { error = e.message || 'Error'; }
 		finally { generatingImage = false; }
