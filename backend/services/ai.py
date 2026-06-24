@@ -384,5 +384,15 @@ async def generate_image(prompt: str, size: str = "1024x1024") -> str:
                 "response_format": "url",
             },
         )
-    resp.raise_for_status()
+    if resp.status_code != 200:
+        # raise_for_status() hides the body, leaving an opaque "400 Bad Request".
+        # Surface OpenAI's actual error message so the cause is visible (content
+        # policy, billing limit, model access, etc.).
+        detail = resp.text
+        try:
+            detail = resp.json()["error"]["message"]
+        except Exception:
+            pass
+        logger.error("DALL-E generation failed: HTTP %s — %s", resp.status_code, detail)
+        raise ValueError(f"DALL-E error ({resp.status_code}): {detail}")
     return resp.json()["data"][0]["url"]

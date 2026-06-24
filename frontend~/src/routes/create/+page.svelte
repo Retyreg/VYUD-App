@@ -51,7 +51,7 @@
 			form.append('file', file);
 			const res = await apiFetch('/api/media/upload', { method: 'POST', body: form });
 			const data = await res.json();
-			if (!res.ok) { error = data.detail || 'Upload failed'; imagePreview = ''; return; }
+			if (!res.ok) { error = (typeof data.detail === 'string' && data.detail) || 'Не удалось загрузить изображение'; imagePreview = ''; return; }
 			imageUrl = data.url;
 		} catch (e: any) {
 			error = e.message || 'Upload error';
