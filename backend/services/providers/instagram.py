@@ -1,4 +1,10 @@
-"""Instagram social provider (Graph API, business/creator accounts only).
+"""Instagram social provider (Instagram API with Instagram Login).
+
+Uses the Instagram Platform API (graph.instagram.com) with an Instagram User
+access token — the account is a Professional (Business/Creator) account
+connected to the app via Instagram Login. The `channel_id` stored on the
+account is the Instagram-scoped user id (the `user_id` returned by
+GET graph.instagram.com/<ver>/me?fields=user_id).
 
 Publishing is a two-step flow:
   1. POST /{ig_user_id}/media        → create a media container (creation_id)
@@ -19,7 +25,10 @@ from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
-_GRAPH_API = "https://graph.facebook.com"
+# Instagram API with Instagram Login is served from graph.instagram.com (NOT
+# graph.facebook.com — that host is for the Facebook-Login flavour, which needs
+# a Page token). The request/response shapes are otherwise identical.
+_GRAPH_API = "https://graph.instagram.com"
 _GRAPH_API_VERSION = "v21.0"
 
 
