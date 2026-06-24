@@ -12,8 +12,9 @@ logger = logging.getLogger(__name__)
 
 _LINKEDIN_REST_API = "https://api.linkedin.com/rest"
 _LINKEDIN_VERSION = "202604"
-# socialMetadata is served under an older versioned schema than the posting API.
-_LINKEDIN_ANALYTICS_VERSION = "202401"
+# socialMetadata must use a currently-active version. The old 202401 was
+# deprecated (HTTP 426 NONEXISTENT_VERSION), so track the posting version.
+_LINKEDIN_ANALYTICS_VERSION = "202604"
 
 
 def _parse_linkedin_social_counts(data: dict) -> StatsResult:
