@@ -97,6 +97,8 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
             updates["token_expires_at"] = (
                 now + timedelta(seconds=int(tokens["expires_in"]))
             ).isoformat()
+            # New expiry window → allow a fresh expiry alert later.
+            updates["expiry_alerted_at"] = None
         # LinkedIn may rotate the refresh token on use.
         if tokens.get("refresh_token"):
             updates["refresh_token"] = tokens["refresh_token"]
@@ -345,6 +347,97 @@ async def refresh_analytics() -> None:
     logger.info("Analytics refresh complete — updated %d/%d posts", refreshed, len(posts))
 
 
+async def _send_telegram_alert(chat_id: int, text: str) -> bool:
+    """Fire-and-report a Telegram message via the existing bot token."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
+            )
+        return resp.is_success
+    except Exception as e:
+        logger.warning("Telegram alert to %s failed: %s", chat_id, e)
+        return False
+
+
+async def _telegram_chat_for_user(user_id: str) -> Optional[int]:
+    """Resolve a user's linked Telegram chat id (telegram_links table)."""
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/telegram_links",
+                headers=_service_headers(),
+                params={"user_id": f"eq.{user_id}", "select": "telegram_id"},
+            )
+        rows = resp.json() if resp.is_success else []
+        return int(rows[0]["telegram_id"]) if rows else None
+    except Exception as e:
+        logger.warning("Failed to resolve telegram chat for user %s: %s", user_id, e)
+        return None
+
+
+# How many days before expiry to warn. LinkedIn member tokens last ~60 days and
+# the app isn't approved for refresh tokens, so a heads-up avoids silent death.
+TOKEN_ALERT_WINDOW_DAYS = 5
+
+
+async def check_expiring_tokens() -> None:
+    """Warn account owners (via Telegram) about tokens expiring soon.
+
+    Only accounts with a known expiry (currently LinkedIn OAuth) are tracked.
+    `expiry_alerted_at` gates re-sending; auto-refresh clears it so a future
+    expiry alerts again. Falls back to ADMIN_TELEGRAM_IDS when the owner has no
+    linked Telegram so the warning still reaches someone.
+    """
+    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
+        return
+
+    horizon = (datetime.now(timezone.utc) + timedelta(days=TOKEN_ALERT_WINDOW_DAYS)).isoformat()
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                params={
+                    "select": "id,name,platform,user_id,token_expires_at,expiry_alerted_at",
+                    "token_expires_at": f"lte.{horizon}",
+                    "expiry_alerted_at": "is.null",
+                },
+            )
+        resp.raise_for_status()
+        accounts = resp.json()
+    except Exception as e:
+        logger.warning("Token expiry check: failed to fetch accounts: %s", e)
+        return
+
+    admins = [int(x) for x in os.getenv("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()]
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for acc in accounts:
+        expires = acc.get("token_expires_at")
+        if not expires:
+            continue
+        chat_id = await _telegram_chat_for_user(acc["user_id"]) or (admins[0] if admins else None)
+        if not chat_id:
+            logger.warning(
+                "Account %s (%s) token expires %s but no Telegram recipient",
+                acc["id"], acc.get("name"), expires,
+            )
+            continue
+        platform = (acc.get("platform") or "").capitalize()
+        text = (
+            f"⚠️ Токен <b>{platform}</b> «{acc.get('name')}» истекает <b>{expires[:10]}</b>.\n"
+            f"Переподключи: Настройки → Добавить аккаунт → Подключить через {platform} (OAuth)."
+        )
+        if await _send_telegram_alert(chat_id, text):
+            await _update_account(acc["id"], {"expiry_alerted_at": now_iso})
+            logger.info("Sent token-expiry alert for account %s to chat %s", acc["id"], chat_id)
+
+
 async def start_scheduler() -> None:
     global _scheduler
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
@@ -366,8 +459,18 @@ async def start_scheduler() -> None:
         id="analytics_refresh",
         replace_existing=True,
     )
+    _scheduler.add_job(
+        check_expiring_tokens,
+        trigger="interval",
+        hours=24,
+        id="token_expiry_alerts",
+        replace_existing=True,
+    )
     _scheduler.start()
-    logger.info("APScheduler started — publishing every 1 min, analytics every 30 min")
+    logger.info(
+        "APScheduler started — publishing every 1 min, analytics every 30 min, "
+        "token-expiry check daily"
+    )
 
 
 async def stop_scheduler() -> None:
