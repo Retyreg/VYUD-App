@@ -133,6 +133,12 @@ class VKProvider(SocialProvider):
     async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
         """Fetch likes/comments/reposts/views for a VK wall post via wall.getById."""
         if not platform_post_id or not self.access_token or not self.owner_id:
+            # A missing owner_id (the account's numeric group id) is the usual
+            # silent cause of zeroed VK analytics — surface it for diagnosis.
+            logger.info(
+                "VK fetch_stats skipped: post_id=%s owner_id=%s token=%s",
+                platform_post_id, self.owner_id, bool(self.access_token),
+            )
             return StatsResult()
 
         posts_param = f"{self.owner_id}_{platform_post_id}"

@@ -291,12 +291,17 @@ async def add_vk_account(account: VKAccount, authorization: Optional[str] = Head
 async def add_instagram_account(account: InstagramAccount, authorization: Optional[str] = Header(None)):
     # Instagram publishes via the Graph API; channel_id holds the IG user id of
     # the business/creator account linked to the connected Facebook Page.
+    # Long-lived IG tokens last ~60 days and refresh in place, so seed an expiry
+    # the scheduler can act on; the first successful refresh records the exact
+    # value. (The pasted token may be older, so this is an upper bound.)
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=60)).isoformat()
     payload = {
         "platform": "instagram",
         "name": account.name,
         "token": account.access_token,
         "channel_id": account.ig_user_id,
         "user_id": await _get_user_id(authorization),
+        "token_expires_at": expires_at,
     }
     try:
         async with httpx.AsyncClient() as client:
