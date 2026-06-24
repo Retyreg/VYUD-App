@@ -5,15 +5,18 @@ IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 # Resolve the caller's UUID from their JWT. Accounts hold publishing
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
+from services import linkedin_oauth
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +157,73 @@ async def add_telegram_account(account: TelegramAccount, authorization: Optional
     except Exception as e:
         logger.error("Error adding Telegram account: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/linkedin/oauth/start")
+async def linkedin_oauth_start(authorization: Optional[str] = Header(None)):
+    """Return the LinkedIn consent URL. The frontend opens it; the signed state
+    carries the caller's id so the public callback can attribute the account."""
+    if not linkedin_oauth.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="LinkedIn OAuth not configured (set LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET)",
+        )
+    user_id = await _get_user_id(authorization)
+    state = linkedin_oauth.sign_state(user_id)
+    return {"authorize_url": linkedin_oauth.build_authorize_url(state)}
+
+
+@router.get("/linkedin/callback")
+async def linkedin_oauth_callback(
+    code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None
+):
+    """LinkedIn redirects here after consent. Exchanges the code for access +
+    refresh tokens, stores the account, and bounces back to Settings. This is a
+    browser redirect (no JWT) — the user is trusted via the signed state."""
+    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+
+    if error or not code or not state:
+        return RedirectResponse(f"{front}/settings?linkedin=error")
+    user_id = linkedin_oauth.verify_state(state)
+    if not user_id:
+        return RedirectResponse(f"{front}/settings?linkedin=badstate")
+
+    try:
+        tokens = await linkedin_oauth.exchange_code(code)
+        access = tokens["access_token"]
+        info = await linkedin_oauth.fetch_userinfo(access)
+        sub = info.get("sub", "")
+
+        now = datetime.now(timezone.utc)
+
+        def _expiry(seconds_key: str) -> Optional[str]:
+            secs = tokens.get(seconds_key)
+            return (now + timedelta(seconds=int(secs))).isoformat() if secs else None
+
+        payload = {
+            "platform": "linkedin",
+            "name": info.get("name") or "LinkedIn",
+            "token": access,
+            "channel_id": f"urn:li:person:{sub}" if sub else "",
+            "user_id": user_id,
+            "refresh_token": tokens.get("refresh_token"),
+            "token_expires_at": _expiry("expires_in"),
+            "refresh_token_expires_at": _expiry("refresh_token_expires_in"),
+        }
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        return RedirectResponse(f"{front}/settings?linkedin=connected")
+    except httpx.HTTPStatusError as e:
+        logger.error("LinkedIn OAuth callback failed: %s — %s", e, e.response.text)
+        return RedirectResponse(f"{front}/settings?linkedin=error")
+    except Exception as e:
+        logger.error("LinkedIn OAuth callback failed: %s", e)
+        return RedirectResponse(f"{front}/settings?linkedin=error")
 
 
 @router.post("/linkedin", response_model=Dict[str, Any], status_code=201)

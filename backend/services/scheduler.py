@@ -53,6 +53,61 @@ async def _fetch_account(account_id: str) -> Dict[str, Any]:
     return rows[0] if rows else {}
 
 
+async def _update_account(account_id: str, data: Dict[str, Any]) -> None:
+    async with httpx.AsyncClient() as client:
+        await client.patch(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"id": f"eq.{account_id}"},
+            json=data,
+        )
+
+
+async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Refresh a LinkedIn access token that is expired or about to expire.
+
+    LinkedIn access tokens last ~60 days; with a stored refresh token we renew
+    them automatically (and persist the new token) so posting never silently
+    dies. No-op for other platforms or when no refresh token is stored.
+    """
+    if account.get("platform") != "linkedin":
+        return account
+    refresh_token = account.get("refresh_token")
+    if not refresh_token:
+        return account
+
+    expires_at = account.get("token_expires_at")
+    needs_refresh = True
+    if expires_at:
+        try:
+            exp = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            needs_refresh = exp <= datetime.now(timezone.utc) + timedelta(days=1)
+        except ValueError:
+            needs_refresh = True
+    if not needs_refresh:
+        return account
+
+    try:
+        from services import linkedin_oauth
+
+        tokens = await linkedin_oauth.refresh_access_token(refresh_token)
+        now = datetime.now(timezone.utc)
+        updates: Dict[str, Any] = {"token": tokens["access_token"]}
+        if tokens.get("expires_in"):
+            updates["token_expires_at"] = (
+                now + timedelta(seconds=int(tokens["expires_in"]))
+            ).isoformat()
+        # LinkedIn may rotate the refresh token on use.
+        if tokens.get("refresh_token"):
+            updates["refresh_token"] = tokens["refresh_token"]
+        await _update_account(account["id"], updates)
+        logger.info("Refreshed LinkedIn token for account %s", account.get("id"))
+        return {**account, **updates}
+    except Exception as e:
+        logger.warning("LinkedIn token refresh failed for %s: %s", account.get("id"), e)
+        return account
+
+
 async def _update_post(post_id: str, data: Dict[str, Any]) -> None:
     try:
         async with httpx.AsyncClient() as client:
@@ -84,6 +139,8 @@ async def _publish_post(post: Dict[str, Any]) -> None:
     if account_id:
         try:
             account = await _fetch_account(account_id)
+            # Renew an expiring LinkedIn token before we try to post with it.
+            account = await _ensure_fresh_linkedin_token(account)
         except Exception as e:
             logger.error("Failed to fetch account %s: %s", account_id, e)
             await _handle_failure(post_id, retry_count, str(e))
