@@ -1,5 +1,6 @@
 """Telegram social provider."""
 
+import html
 import logging
 import os
 from typing import Optional
@@ -28,6 +29,12 @@ class TelegramProvider(SocialProvider):
     async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
         base_url = f"https://api.telegram.org/bot{self.bot_token}"
 
+        # parse_mode=HTML rejects raw <, >, & (common in AI text and UTM URLs)
+        # with HTTP 400 — the post would then fail and exhaust retries. We don't
+        # emit intentional HTML markup, so escaping is lossless and makes plain
+        # text always post. Telegram still auto-links URLs in escaped text.
+        safe_content = html.escape(content or "")
+
         async with httpx.AsyncClient(timeout=30.0) as client:
             if image_url:
                 resp = await client.post(
@@ -35,7 +42,7 @@ class TelegramProvider(SocialProvider):
                     json={
                         "chat_id": self.channel_id,
                         "photo": image_url,
-                        "caption": content,
+                        "caption": safe_content,
                         "parse_mode": "HTML",
                     },
                 )
@@ -44,7 +51,7 @@ class TelegramProvider(SocialProvider):
                     f"{base_url}/sendMessage",
                     json={
                         "chat_id": self.channel_id,
-                        "text": content,
+                        "text": safe_content,
                         "parse_mode": "HTML",
                     },
                 )
