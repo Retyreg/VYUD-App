@@ -18,6 +18,7 @@ from pydantic import BaseModel
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
 from services import linkedin_oauth
+from services.encryption import encrypt
 from services.providers import get_provider
 
 logger = logging.getLogger(__name__)
@@ -139,7 +140,7 @@ async def add_telegram_account(account: TelegramAccount, authorization: Optional
     payload = {
         "platform": "telegram",
         "name": account.name,
-        "token": account.bot_token,
+        "token": encrypt(account.bot_token),
         "channel_id": account.channel_id,
         "user_id": await _get_user_id(authorization),
     }
@@ -205,10 +206,10 @@ async def linkedin_oauth_callback(
         payload = {
             "platform": "linkedin",
             "name": info.get("name") or "LinkedIn",
-            "token": access,
+            "token": encrypt(access),
             "channel_id": f"urn:li:person:{sub}" if sub else "",
             "user_id": user_id,
-            "refresh_token": tokens.get("refresh_token"),
+            "refresh_token": encrypt(tokens["refresh_token"]) if tokens.get("refresh_token") else None,
             "token_expires_at": _expiry("expires_in"),
             "refresh_token_expires_at": _expiry("refresh_token_expires_in"),
         }
@@ -233,7 +234,7 @@ async def add_linkedin_account(account: LinkedInAccount, authorization: Optional
     payload = {
         "platform": "linkedin",
         "name": account.name,
-        "token": account.access_token,
+        "token": encrypt(account.access_token),
         "channel_id": account.profile_id,
         "user_id": await _get_user_id(authorization),
     }
@@ -267,7 +268,7 @@ async def add_vk_account(account: VKAccount, authorization: Optional[str] = Head
     payload = {
         "platform": "vk",
         "name": account.name,
-        "token": account.access_token,
+        "token": encrypt(account.access_token),
         "channel_id": owner_id,
         "user_id": user_id,
     }
@@ -300,7 +301,7 @@ async def add_instagram_account(account: InstagramAccount, authorization: Option
     payload = {
         "platform": "instagram",
         "name": account.name,
-        "token": account.access_token,
+        "token": encrypt(account.access_token),
         "channel_id": account.ig_user_id,
         "user_id": await _get_user_id(authorization),
         "token_expires_at": expires_at,
@@ -354,6 +355,9 @@ async def update_account(account_id: str, data: AccountUpdate, authorization: Op
     payload = {k: v for k, v in data.model_dump().items() if v is not None}
     if not payload:
         raise HTTPException(status_code=400, detail="No fields to update")
+    # Encrypt a replacement token at rest, same as the connect endpoints.
+    if payload.get("token"):
+        payload["token"] = encrypt(payload["token"])
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.patch(

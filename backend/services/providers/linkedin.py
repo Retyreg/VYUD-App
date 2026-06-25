@@ -119,8 +119,10 @@ class LinkedInProvider(SocialProvider):
 
     @classmethod
     def from_account(cls, account: dict) -> "LinkedInProvider":
+        from services.encryption import decrypt_or_plaintext
+
         return cls(
-            access_token=account.get("token") or os.getenv("LINKEDIN_ACCESS_TOKEN", ""),
+            access_token=decrypt_or_plaintext(account.get("token") or "") or os.getenv("LINKEDIN_ACCESS_TOKEN", ""),
             profile_id=account.get("channel_id") or os.getenv("LINKEDIN_PROFILE_ID", ""),
         )
 

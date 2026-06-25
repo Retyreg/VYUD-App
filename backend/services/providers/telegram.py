@@ -18,8 +18,10 @@ class TelegramProvider(SocialProvider):
 
     @classmethod
     def from_account(cls, account: dict) -> "TelegramProvider":
+        from services.encryption import decrypt_or_plaintext
+
         return cls(
-            bot_token=account.get("token") or os.getenv("TELEGRAM_BOT_TOKEN", ""),
+            bot_token=decrypt_or_plaintext(account.get("token") or "") or os.getenv("TELEGRAM_BOT_TOKEN", ""),
             channel_id=account.get("channel_id") or os.getenv("TELEGRAM_CHAT_ID", ""),
         )
 

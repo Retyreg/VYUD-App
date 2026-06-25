@@ -73,8 +73,10 @@ class InstagramProvider(SocialProvider):
 
     @classmethod
     def from_account(cls, account: dict) -> "InstagramProvider":
+        from services.encryption import decrypt_or_plaintext
+
         return cls(
-            access_token=account.get("token") or os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
+            access_token=decrypt_or_plaintext(account.get("token") or "") or os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
             ig_user_id=account.get("channel_id") or os.getenv("INSTAGRAM_USER_ID", ""),
         )
 

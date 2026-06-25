@@ -99,8 +99,10 @@ class VKProvider(SocialProvider):
 
     @classmethod
     def from_account(cls, account: dict) -> "VKProvider":
+        from services.encryption import decrypt_or_plaintext
+
         return cls(
-            access_token=account.get("token") or os.getenv("VK_ACCESS_TOKEN", ""),
+            access_token=decrypt_or_plaintext(account.get("token") or "") or os.getenv("VK_ACCESS_TOKEN", ""),
             owner_id=account.get("channel_id") or None,
         )
 
