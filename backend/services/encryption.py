@@ -35,6 +35,22 @@ def decrypt(ciphertext: str) -> str:
         raise ValueError("Invalid or tampered ciphertext") from e
 
 
+def decrypt_or_plaintext(value: str) -> str:
+    """Decrypt a Fernet ciphertext, or return the value unchanged if it isn't one.
+
+    Supports the encrypt-at-rest rollout: existing publisher_accounts rows hold
+    plaintext tokens (and env-var fallbacks are plaintext too). New writes are
+    encrypted; this lets both coexist until every row is re-encrypted on its next
+    edit/refresh. Empty/None passes through untouched.
+    """
+    if not value:
+        return value
+    try:
+        return decrypt(value)
+    except Exception:
+        return value
+
+
 def mask(plaintext: str) -> str:
     """Return last-4-chars mask: 'sk-...3F2a'."""
     if not plaintext or len(plaintext) < 4:

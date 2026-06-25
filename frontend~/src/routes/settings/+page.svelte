@@ -4,7 +4,10 @@
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
 
-	type Account = { id: string; name: string; platform: string; channel_id?: string };
+	type Account = {
+		id: string; name: string; platform: string; channel_id?: string;
+		last_checked_at?: string | null; last_check_ok?: boolean | null; last_check_error?: string | null;
+	};
 	type Prompt = { id: string; name: string; platform: string; content: string; type?: string; is_default?: boolean; is_system?: boolean; goal?: string };
 
 	// Accounts
@@ -154,6 +157,42 @@
 			else { const d = await res.json(); error = d.detail || 'Error'; }
 		} catch (e: any) { error = e.message; }
 		finally { loadingAccounts = false; }
+	}
+
+	// ── Account health-check ──
+	let checkingId: string | null = null;
+	let checkingAll = false;
+
+	function applyCheckResult(r: { id: string; ok: boolean; error?: string | null }) {
+		accounts = accounts.map((a) =>
+			a.id === r.id
+				? { ...a, last_check_ok: r.ok, last_check_error: r.error, last_checked_at: new Date().toISOString() }
+				: a
+		);
+	}
+
+	async function checkAccount(id: string) {
+		checkingId = id; error = '';
+		try {
+			const res = await apiFetch(`/api/accounts/${id}/check`, { method: 'POST' });
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Ошибка проверки'; return; }
+			applyCheckResult(d);
+		} catch (e: any) { error = e.message; }
+		finally { checkingId = null; }
+	}
+
+	async function checkAllAccounts() {
+		checkingAll = true; error = '';
+		try {
+			const res = await apiFetch('/api/accounts/check-all', { method: 'POST' });
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Ошибка проверки'; return; }
+			(d.results || []).forEach(applyCheckResult);
+			const bad = (d.results || []).filter((r: any) => !r.ok).length;
+			success = bad ? `Проверено. Проблемных аккаунтов: ${bad}` : 'Все аккаунты в порядке ✓';
+		} catch (e: any) { error = e.message; }
+		finally { checkingAll = false; }
 	}
 
 	async function loadPrompts() {
@@ -386,6 +425,12 @@
 				<button on:click={() => activeTab = 'add'} class="text-violet-400 hover:text-violet-300 text-sm">{$t('set.addFirst')}</button>
 			</div>
 		{:else}
+			<div class="flex justify-end mb-4">
+				<button on:click={checkAllAccounts} disabled={checkingAll}
+					class="px-4 py-2 text-sm bg-gray-800 hover:bg-gray-700 disabled:opacity-60 text-gray-200 rounded-xl transition-colors flex items-center gap-2">
+					{#if checkingAll}<span class="animate-spin">↻</span> Проверяю...{:else}🔍 Проверить все{/if}
+				</button>
+			</div>
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 				{#each accounts as acc (acc.id)}
 					<div class="bg-gray-900 border border-gray-800 rounded-2xl p-5">
@@ -409,10 +454,20 @@
 									<span class="w-8 h-8 shrink-0 rounded-full {PLATFORM_COLORS[acc.platform] || 'bg-gray-600'} flex items-center justify-center text-xs text-white font-bold">{acc.platform[0].toUpperCase()}</span>
 									<div class="min-w-0">
 										<p class="font-medium text-gray-100 text-sm truncate">{acc.name}</p>
-										<p class="text-xs text-gray-400 capitalize">{acc.platform}</p>
+										<div class="flex items-center gap-1.5">
+											<span class="text-xs text-gray-400 capitalize">{acc.platform}</span>
+											{#if acc.last_check_ok === true}
+												<span class="text-xs text-green-400" title="Токен валиден">● ок</span>
+											{:else if acc.last_check_ok === false}
+												<span class="text-xs text-red-400 truncate" title={acc.last_check_error || 'Ошибка'}>● {acc.last_check_error || 'ошибка'}</span>
+											{/if}
+										</div>
 									</div>
 								</div>
 								<div class="flex gap-1 shrink-0">
+									<button on:click={() => checkAccount(acc.id)} disabled={checkingId === acc.id} class="p-1.5 text-gray-600 hover:text-blue-400 hover:bg-blue-900/30 rounded-lg transition-colors disabled:opacity-60" title="Проверить токен">
+										{#if checkingId === acc.id}<span class="animate-spin text-xs">↻</span>{:else}<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>{/if}
+									</button>
 									<button on:click={() => startEdit(acc)} class="p-1.5 text-gray-600 hover:text-violet-400 hover:bg-violet-900/30 rounded-lg transition-colors" title="Редактировать">
 										<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
 									</button>

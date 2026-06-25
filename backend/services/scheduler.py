@@ -18,6 +18,7 @@ from typing import Any, Dict, Optional
 import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from services.encryption import decrypt_or_plaintext, encrypt
 from services.providers import get_provider
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
     """
     if account.get("platform") != "linkedin":
         return account
-    refresh_token = account.get("refresh_token")
+    refresh_token = decrypt_or_plaintext(account.get("refresh_token"))
     if not refresh_token:
         return account
 
@@ -92,7 +93,7 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
 
         tokens = await linkedin_oauth.refresh_access_token(refresh_token)
         now = datetime.now(timezone.utc)
-        updates: Dict[str, Any] = {"token": tokens["access_token"]}
+        updates: Dict[str, Any] = {"token": encrypt(tokens["access_token"])}
         if tokens.get("expires_in"):
             updates["token_expires_at"] = (
                 now + timedelta(seconds=int(tokens["expires_in"]))
@@ -101,7 +102,7 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
             updates["expiry_alerted_at"] = None
         # LinkedIn may rotate the refresh token on use.
         if tokens.get("refresh_token"):
-            updates["refresh_token"] = tokens["refresh_token"]
+            updates["refresh_token"] = encrypt(tokens["refresh_token"])
         await _update_account(account["id"], updates)
         logger.info("Refreshed LinkedIn token for account %s", account.get("id"))
         return {**account, **updates}
@@ -123,7 +124,7 @@ async def _ensure_fresh_instagram_token(account: Dict[str, Any]) -> Dict[str, An
     """
     if account.get("platform") != "instagram":
         return account
-    token = account.get("token")
+    token = decrypt_or_plaintext(account.get("token"))
     if not token:
         return account
 
@@ -146,7 +147,7 @@ async def _ensure_fresh_instagram_token(account: Dict[str, Any]) -> Dict[str, An
         from services.providers.instagram import refresh_instagram_token
 
         tokens = await refresh_instagram_token(token)
-        updates: Dict[str, Any] = {"token": tokens["access_token"]}
+        updates: Dict[str, Any] = {"token": encrypt(tokens["access_token"])}
         if tokens.get("expires_in"):
             updates["token_expires_at"] = (
                 now + timedelta(seconds=int(tokens["expires_in"]))

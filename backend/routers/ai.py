@@ -45,22 +45,27 @@ async def _charge_or_402(request: Request, authorization, model, user_keys, *, r
     return (user_id, cost, reason)
 
 
+async def _refund(request: Request, charge) -> None:
+    """Return a prior _charge_or_402 charge to the user (no-op if not charged)."""
+    user_id, cost, reason = charge
+    if user_id is not None and cost:
+        try:
+            await request.app.state.credits.add(user_id, cost, reason=f"refund:{reason}")
+        except Exception as refund_err:
+            # Never swallow a failed refund — the user paid but got nothing.
+            # Log loudly so it can be reconciled manually.
+            logger.critical(
+                "Refund FAILED for user %s (%s credits, action=%s) — credits lost: %s",
+                user_id, cost, reason, refund_err,
+            )
+
+
 async def _gen_or_refund(request: Request, charge, **kwargs):
     """Run generate_text_with_meta; refund the prior charge if generation raises."""
-    user_id, cost, reason = charge
     try:
         return await generate_text_with_meta(**kwargs)
     except Exception:
-        if user_id is not None and cost:
-            try:
-                await request.app.state.credits.add(user_id, cost, reason=f"refund:{reason}")
-            except Exception as refund_err:
-                # Never swallow a failed refund — the user paid but got nothing.
-                # Log loudly so it can be reconciled manually.
-                logger.critical(
-                    "Refund FAILED for user %s (%s credits, action=%s) — credits lost: %s",
-                    user_id, cost, reason, refund_err,
-                )
+        await _refund(request, charge)
         raise
 
 async def _resolve_author_style(author_style_id: str, authorization: Optional[str] = None) -> str:
@@ -425,10 +430,23 @@ class GenerateImageRequest(BaseModel):
 
 
 @router.post("/generate-image")
-async def generate_image_endpoint(req: GenerateImageRequest):
-    """Generate via DALL-E 3 then persist to Supabase Storage (DALL-E URLs expire ~1h)."""
+async def generate_image_endpoint(
+    req: GenerateImageRequest, request: Request, authorization: str | None = Header(default=None)
+):
+    """Generate via DALL-E 3 then persist to Supabase Storage (DALL-E URLs expire ~1h).
+
+    Requires a valid session and charges credits up front — DALL-E runs on our
+    OpenAI key, so leaving this open invited unbounded billing/storage abuse.
+    """
     from services.ai import generate_image
     import uuid
+
+    # 401 if no session; 402 if out of credits. DALL-E isn't BYOK-mapped, so this
+    # always charges when monetization is on. Refunded below if generation fails.
+    user_keys = await get_user_keys_for_request(authorization)
+    charge = await _charge_or_402(
+        request, authorization, "dall-e-3", user_keys, reason="image", cost=CREDIT_COSTS["image"]
+    )
 
     size_map = {
         "telegram": "1024x1024",
@@ -475,10 +493,12 @@ async def generate_image_endpoint(req: GenerateImageRequest):
         return {"url": permanent_url, "prompt": req.prompt, "persistent": True}
 
     except ValueError as e:
+        await _refund(request, charge)
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        await _refund(request, charge)
         logger.error("Image generation error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Image generation failed")
 
 
 @router.post("/refine-post")
