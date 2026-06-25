@@ -16,6 +16,11 @@ import asyncio
 import os
 
 import httpx
+from dotenv import load_dotenv
+
+# Load backend/.env the same way the app does, so a manual run has the same
+# SUPABASE_URL / SERVICE_KEY / ENCRYPTION_KEY the service uses.
+load_dotenv()
 
 from services.encryption import decrypt, encrypt
 
