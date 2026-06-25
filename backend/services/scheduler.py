@@ -171,6 +171,37 @@ async def _ensure_fresh_token(account: Dict[str, Any]) -> Dict[str, Any]:
     return account
 
 
+async def _claim_post(post_id: str) -> bool:
+    """Atomically transition a post to 'publishing' iff it's claimable.
+
+    A conditional PATCH (status in draft/scheduled/retrying/failed) acts as a
+    compare-and-set lock. Returns True only if THIS caller won the claim; if an
+    overlapping scheduler tick or a concurrent manual "publish now" already
+    flipped it to 'publishing'/'published', the PATCH matches zero rows and we
+    skip — the guard against double-posting to a live channel.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0)) as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                # _service_headers already sets Prefer: return=representation, so
+                # the body echoes the rows actually updated.
+                headers=_service_headers(),
+                params={
+                    "id": f"eq.{post_id}",
+                    "status": "in.(draft,scheduled,retrying,failed)",
+                },
+                json={"status": "publishing", "last_error": None},
+            )
+        if resp.is_success:
+            return bool(resp.json())
+        logger.warning("Claim PATCH for post %s -> %s: %s", post_id, resp.status_code, resp.text[:200])
+        return False
+    except Exception as e:
+        logger.error("Failed to claim post %s: %s", post_id, e)
+        return False
+
+
 async def _update_post(post_id: str, data: Dict[str, Any]) -> None:
     try:
         async with httpx.AsyncClient() as client:
@@ -194,9 +225,12 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 
     logger.info("Publishing post id=%s platform=%s attempt=%d", post_id, platform, retry_count + 1)
 
-    # Mark as publishing to prevent double-publish; clear any stale error from
-    # a previous attempt so a re-published post doesn't show an old reason.
-    await _update_post(post_id, {"status": "publishing", "last_error": None})
+    # Atomically claim the post (draft/scheduled/retrying/failed -> publishing).
+    # If an overlapping scheduler tick or a concurrent manual publish already
+    # claimed it, skip — this is the guard against double-posting to a channel.
+    if not await _claim_post(post_id):
+        logger.info("Post %s already claimed or published — skipping", post_id)
+        return
 
     account: Dict[str, Any] = {}
     if account_id:
