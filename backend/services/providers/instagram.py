@@ -73,8 +73,10 @@ class InstagramProvider(SocialProvider):
 
     @classmethod
     def from_account(cls, account: dict) -> "InstagramProvider":
+        from services.encryption import decrypt_or_plaintext
+
         return cls(
-            access_token=account.get("token") or os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
+            access_token=decrypt_or_plaintext(account.get("token") or "") or os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
             ig_user_id=account.get("channel_id") or os.getenv("INSTAGRAM_USER_ID", ""),
         )
 
@@ -141,6 +143,23 @@ class InstagramProvider(SocialProvider):
         media_id = result.get("id")
         logger.info("Instagram post published, ig_user_id=%s media_id=%s", self.ig_user_id, media_id)
         return PostResult(platform_post_id=str(media_id) if media_id else None, raw=result)
+
+    async def validate(self) -> "tuple[bool, str]":
+        """Confirm the token can read the IG account object."""
+        if not self.access_token or not self.ig_user_id:
+            return False, "Нет токена или IG user id"
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{_GRAPH_API}/{_GRAPH_API_VERSION}/{self.ig_user_id}",
+                params={"fields": "id,username", "access_token": self.access_token},
+            )
+        if resp.is_success:
+            return True, ""
+        try:
+            msg = resp.json().get("error", {}).get("message") or f"HTTP {resp.status_code}"
+        except ValueError:
+            msg = f"HTTP {resp.status_code}"
+        return False, f"Instagram: {msg}"
 
     async def fetch_stats(self, platform_post_id: Optional[str] = None) -> StatsResult:
         """Fetch engagement for a published Instagram media via the Graph API.
