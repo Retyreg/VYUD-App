@@ -497,6 +497,14 @@
 					<input bind:value={tgToken} placeholder="Bot Token (@BotFather)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
 					<input bind:value={tgChatId} placeholder="Channel ID (e.g. -100123456)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
 					<button on:click={addTelegram} disabled={submitting} class="bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Telegram</button>
+					<details class="text-xs text-gray-500 mt-1">
+						<summary class="cursor-pointer hover:text-gray-300">Как получить токен и Channel ID?</summary>
+						<ol class="list-decimal ml-4 mt-2 space-y-1 text-gray-400">
+							<li>Открой <span class="text-blue-400">@BotFather</span> в Telegram → <code>/newbot</code> → получи <b>Bot Token</b>.</li>
+							<li>Добавь созданного бота в свой канал <b>администратором</b> с правом публикации постов.</li>
+							<li>Channel ID: для публичного канала — <code>@username</code>; для приватного — числовой <code>-100…</code> (можно получить, переслав пост из канала боту <span class="text-blue-400">@userinfobot</span>).</li>
+						</ol>
+					</details>
 				</div>
 			</div>
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
