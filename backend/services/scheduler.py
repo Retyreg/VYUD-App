@@ -30,6 +30,14 @@ MAX_RETRIES = 3
 # Backoff delays in minutes: attempt 1 → 5m, attempt 2 → 15m, attempt 3 → 45m
 RETRY_DELAYS = [5, 15, 45]
 
+# Every Supabase REST call in the scheduler must be bounded — an unbounded await
+# in the APScheduler coroutine is exactly what can hang the event loop (a failure
+# mode this service has hit before). Connect fast, allow slower reads.
+_DB_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+
+# Posts left in 'publishing' longer than this are reconciled by the sweeper.
+_PUBLISHING_STUCK_MINUTES = 15
+
 _scheduler: Optional[AsyncIOScheduler] = None
 
 
@@ -43,7 +51,7 @@ def _service_headers() -> Dict[str, str]:
 
 
 async def _fetch_account(account_id: str) -> Dict[str, Any]:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
         resp = await client.get(
             f"{SUPABASE_URL}/rest/v1/publisher_accounts",
             headers=_service_headers(),
@@ -55,7 +63,7 @@ async def _fetch_account(account_id: str) -> Dict[str, Any]:
 
 
 async def _update_account(account_id: str, data: Dict[str, Any]) -> None:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
         await client.patch(
             f"{SUPABASE_URL}/rest/v1/publisher_accounts",
             headers=_service_headers(),
@@ -181,7 +189,7 @@ async def _claim_post(post_id: str) -> bool:
     skip — the guard against double-posting to a live channel.
     """
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
             resp = await client.patch(
                 f"{SUPABASE_URL}/rest/v1/posts",
                 # _service_headers already sets Prefer: return=representation, so
@@ -191,7 +199,13 @@ async def _claim_post(post_id: str) -> bool:
                     "id": f"eq.{post_id}",
                     "status": "in.(draft,scheduled,retrying,failed)",
                 },
-                json={"status": "publishing", "last_error": None},
+                # Stamp updated_at so the stuck-publishing sweeper measures time
+                # since the claim, not since some unrelated earlier edit.
+                json={
+                    "status": "publishing",
+                    "last_error": None,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
             )
         if resp.is_success:
             return bool(resp.json())
@@ -204,7 +218,7 @@ async def _claim_post(post_id: str) -> bool:
 
 async def _update_post(post_id: str, data: Dict[str, Any]) -> None:
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
             await client.patch(
                 f"{SUPABASE_URL}/rest/v1/posts",
                 headers=_service_headers(),
@@ -301,7 +315,7 @@ async def publish_post_now(post_id: str) -> Dict[str, Any]:
     Raises:
         ValueError: If no post exists with the given id.
     """
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
         resp = await client.get(
             f"{SUPABASE_URL}/rest/v1/posts",
             headers=_service_headers(),
@@ -314,7 +328,7 @@ async def publish_post_now(post_id: str) -> Dict[str, Any]:
 
     await _publish_post(rows[0])
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
         resp = await client.get(
             f"{SUPABASE_URL}/rest/v1/posts",
             headers=_service_headers(),
@@ -330,7 +344,7 @@ async def check_and_publish_scheduled_posts() -> None:
     logger.debug("Checking scheduled/retrying posts at %s", now)
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
             # Fetch posts that are scheduled OR retrying and due
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/posts",
@@ -359,7 +373,7 @@ async def refresh_analytics() -> None:
     logger.info("Starting analytics refresh")
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/posts",
                 headers=_service_headers(),
@@ -383,7 +397,7 @@ async def refresh_analytics() -> None:
     accounts_map: Dict[str, Dict[str, Any]] = {}
     if account_ids:
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
                 resp = await client.get(
                     f"{SUPABASE_URL}/rest/v1/publisher_accounts",
                     headers=_service_headers(),
@@ -433,7 +447,7 @@ async def refresh_analytics() -> None:
                 "post_content": (post.get("content") or "")[:200],
             }
 
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
                 upsert_resp = await client.post(
                     f"{SUPABASE_URL}/rest/v1/analytics",
                     headers={**_service_headers(), "Prefer": "resolution=merge-duplicates,return=minimal"},
@@ -472,7 +486,7 @@ async def _send_telegram_alert(chat_id: int, text: str) -> bool:
 async def _telegram_chat_for_user(user_id: str) -> Optional[int]:
     """Resolve a user's linked Telegram chat id (telegram_links table)."""
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/telegram_links",
                 headers=_service_headers(),
@@ -503,7 +517,7 @@ async def check_expiring_tokens() -> None:
 
     horizon = (datetime.now(timezone.utc) + timedelta(days=TOKEN_ALERT_WINDOW_DAYS)).isoformat()
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/publisher_accounts",
                 headers=_service_headers(),
@@ -543,6 +557,59 @@ async def check_expiring_tokens() -> None:
             logger.info("Sent token-expiry alert for account %s to chat %s", acc["id"], chat_id)
 
 
+async def reconcile_stuck_publishing() -> None:
+    """Recover posts stranded in 'publishing'.
+
+    A post is flipped to 'publishing' before the platform call; if the process
+    dies mid-publish or the final status write fails (e.g. a Supabase blip),
+    it stays 'publishing' forever — the publish query never re-selects it, so it
+    neither completes nor retries, and the UI shows it stuck.
+
+    Reconciliation is conservative to avoid a duplicate post: if platform_post_id
+    is set, the post DID go out → mark published; otherwise mark failed (we can't
+    safely re-publish something that might already be live).
+    """
+    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
+        return
+
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(minutes=_PUBLISHING_STUCK_MINUTES)
+    ).isoformat()
+    try:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params={
+                    "status": "eq.publishing",
+                    "updated_at": f"lt.{cutoff}",
+                    "select": "id,platform_post_id",
+                },
+            )
+        resp.raise_for_status()
+        stuck = resp.json()
+    except Exception as e:
+        logger.error("Stuck-publishing sweep: fetch failed: %s", e)
+        return
+
+    for post in stuck:
+        post_id = post["id"]
+        if post.get("platform_post_id"):
+            await _update_post(post_id, {
+                "status": "published",
+                "published_at": datetime.now(timezone.utc).isoformat(),
+                "next_retry_at": None,
+            })
+            logger.info("Reconciled stuck post %s → published (had platform_post_id)", post_id)
+        else:
+            await _update_post(post_id, {
+                "status": "failed",
+                "next_retry_at": None,
+                "last_error": "Reconciled: interrupted while publishing",
+            })
+            logger.warning("Reconciled stuck post %s → failed (no platform_post_id)", post_id)
+
+
 async def start_scheduler() -> None:
     global _scheduler
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
@@ -556,6 +623,12 @@ async def start_scheduler() -> None:
         minutes=1,
         id="auto_publish",
         replace_existing=True,
+        # Don't let a slow run overlap the next tick, and collapse a backlog of
+        # missed ticks into one. The atomic claim makes overlap harmless even if
+        # it occurs, but this avoids piling up work in the first place.
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=30,
     )
     _scheduler.add_job(
         refresh_analytics,
@@ -563,6 +636,17 @@ async def start_scheduler() -> None:
         minutes=30,
         id="analytics_refresh",
         replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    _scheduler.add_job(
+        reconcile_stuck_publishing,
+        trigger="interval",
+        minutes=5,
+        id="reconcile_stuck_publishing",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
     _scheduler.add_job(
         check_expiring_tokens,
@@ -574,7 +658,7 @@ async def start_scheduler() -> None:
     _scheduler.start()
     logger.info(
         "APScheduler started — publishing every 1 min, analytics every 30 min, "
-        "token-expiry check daily"
+        "stuck-publishing sweep every 5 min, token-expiry check daily"
     )
 
 
