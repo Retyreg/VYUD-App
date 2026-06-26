@@ -17,7 +17,7 @@ from pydantic import BaseModel
 # Resolve the caller's UUID from their JWT. Accounts hold publishing
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
-from services import linkedin_oauth
+from services import linkedin_oauth, vk_oauth
 from services.encryption import encrypt
 from services.providers import get_provider
 
@@ -232,6 +232,70 @@ async def linkedin_oauth_callback(
     except Exception as e:
         logger.error("LinkedIn OAuth callback failed: %s", e)
         return RedirectResponse(f"{front}/settings?linkedin=error")
+
+
+@router.get("/vk/oauth/start")
+async def vk_oauth_start(authorization: Optional[str] = Header(None)):
+    """Return the VK consent URL. The signed state carries the caller's id so the
+    public callback can attribute the created accounts."""
+    if not vk_oauth.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="VK OAuth not configured (set VK_CLIENT_ID / VK_CLIENT_SECRET)",
+        )
+    user_id = await _get_user_id(authorization)
+    state = vk_oauth.sign_state(user_id)
+    return {"authorize_url": vk_oauth.build_authorize_url(state)}
+
+
+@router.get("/vk/callback")
+async def vk_oauth_callback(
+    code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None
+):
+    """VK redirects here after consent. Exchanges the code for a (non-expiring)
+    token, enumerates the user's admin groups, and creates one account per group
+    so they can post to any of their communities. Browser redirect (no JWT) — the
+    user is trusted via the signed state."""
+    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+
+    if error or not code or not state:
+        return RedirectResponse(f"{front}/settings?vk=error")
+    user_id = vk_oauth.verify_state(state)
+    if not user_id:
+        return RedirectResponse(f"{front}/settings?vk=badstate")
+
+    try:
+        tokens = await vk_oauth.exchange_code(code)
+        access = tokens["access_token"]
+        groups = await vk_oauth.fetch_admin_groups(access)
+        if not groups:
+            return RedirectResponse(f"{front}/settings?vk=nogroups")
+
+        # One account per admin group; VK wall.post wants a negative owner id.
+        rows = [
+            {
+                "platform": "vk",
+                "name": g["name"],
+                "token": encrypt(access),
+                "channel_id": f"-{g['id']}",
+                "user_id": user_id,
+            }
+            for g in groups
+        ]
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=rows,
+            )
+        resp.raise_for_status()
+        return RedirectResponse(f"{front}/settings?vk=connected&groups={len(rows)}")
+    except httpx.HTTPStatusError as e:
+        logger.error("VK OAuth callback failed: %s — %s", e, e.response.text)
+        return RedirectResponse(f"{front}/settings?vk=error")
+    except Exception as e:
+        logger.error("VK OAuth callback failed: %s", e)
+        return RedirectResponse(f"{front}/settings?vk=error")
 
 
 @router.post("/linkedin", response_model=Dict[str, Any], status_code=201)
