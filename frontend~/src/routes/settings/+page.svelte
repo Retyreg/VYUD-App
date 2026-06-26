@@ -207,12 +207,19 @@
 	onMount(() => {
 		loadAccounts();
 		loadPrompts();
-		// Surface the result of the LinkedIn OAuth round-trip (?linkedin=...).
+		// Surface the result of an OAuth round-trip (?linkedin=… / ?vk=…).
 		if (browser) {
-			const li = new URLSearchParams(window.location.search).get('linkedin');
+			const params = new URLSearchParams(window.location.search);
+			const li = params.get('linkedin');
 			if (li === 'connected') success = 'LinkedIn подключён через OAuth!';
 			else if (li) error = 'Не удалось подключить LinkedIn (' + li + '). Попробуйте ещё раз.';
-			if (li) history.replaceState({}, '', '/settings');
+
+			const vk = params.get('vk');
+			if (vk === 'connected') success = `VK подключён! Сообществ добавлено: ${params.get('groups') || ''}`.trim();
+			else if (vk === 'nogroups') error = 'VK подключён, но у тебя нет сообществ с правами администратора.';
+			else if (vk) error = 'Не удалось подключить VK (' + vk + '). Попробуйте ещё раз.';
+
+			if (li || vk) history.replaceState({}, '', '/settings');
 		}
 	});
 
@@ -529,9 +536,17 @@
 				<h3 class="font-semibold text-blue-200 mb-4">🔵 VK</h3>
 				<div class="flex flex-col gap-3">
 					<input bind:value={vkName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-					<input bind:value={vkToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
-					<input bind:value={vkGroupId} placeholder="Group screen name or ID (e.g. my_group)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<input bind:value={vkToken} placeholder="Ключ доступа сообщества" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={vkGroupId} placeholder="Имя или ID сообщества (e.g. my_group)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
 					<button on:click={addVK} disabled={submitting} class="bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} VK</button>
+					<details class="text-xs text-gray-500 mt-1">
+						<summary class="cursor-pointer hover:text-gray-300">Как получить ключ доступа сообщества?</summary>
+						<ol class="list-decimal ml-4 mt-2 space-y-1 text-gray-400">
+							<li>Открой своё сообщество → <b>Управление</b> → <b>Работа с API</b> → <b>Создать ключ</b>.</li>
+							<li>Отметь права: <b>Управление, Стена, Фотографии</b> → создай ключ.</li>
+							<li>Скопируй ключ в поле выше и впиши короткое имя сообщества (числовой ID подставится автоматически).</li>
+						</ol>
+					</details>
 				</div>
 			</div>
 			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
@@ -542,6 +557,16 @@
 					<input bind:value={igUserId} placeholder="IG User ID (business account)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full"/>
 					<p class="text-xs text-gray-500">Только business/creator аккаунты. Пост требует картинку.</p>
 					<button on:click={addIG} disabled={submitting} class="bg-pink-500 hover:bg-pink-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Instagram</button>
+					<details class="text-xs text-gray-500 mt-1">
+						<summary class="cursor-pointer hover:text-gray-300">Как получить Access Token и IG User ID?</summary>
+						<ol class="list-decimal ml-4 mt-2 space-y-1 text-gray-400">
+							<li>Нужен аккаунт Instagram <b>Business/Creator</b>, привязанный к Facebook-странице.</li>
+							<li>Создай приложение на <span class="text-pink-300">developers.facebook.com</span> → добавь продукт <b>Instagram</b>.</li>
+							<li>Получи <b>long-lived access token</b> (Graph API Explorer → обмен на долгоживущий, ~60 дней; продлевается автоматически).</li>
+							<li><b>IG User ID</b>: запрос <code>GET graph.instagram.com/me?fields=user_id</code> с этим токеном.</li>
+						</ol>
+						<p class="mt-2 text-gray-500">Подключение в один клик появится после одобрения Meta App Review.</p>
+					</details>
 				</div>
 			</div>
 		</div>
