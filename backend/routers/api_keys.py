@@ -8,6 +8,7 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
 
+from payments.auth import get_current_user_id
 from services.encryption import decrypt, encrypt, mask
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,19 @@ def _service_headers() -> Dict[str, str]:
 
 
 async def _get_user_id(authorization: Optional[str]) -> str:
+    """Resolve the caller's user id from their JWT.
+
+    Prefer LOCAL verification (signature/exp/aud) — fast, no network, and the
+    same verifier the billing/credits path uses, so data writes and charges
+    can't resolve identity differently. Fall back to the GoTrue /auth/v1/user
+    lookup only if local verification can't decide (e.g. a config gap), which
+    preserves the previous behaviour with no regression.
+    """
+    try:
+        return await get_current_user_id(authorization)
+    except Exception:
+        pass
+
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Authorization header")
     token = authorization[len("Bearer "):]

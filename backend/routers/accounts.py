@@ -153,7 +153,12 @@ async def add_telegram_account(account: TelegramAccount, authorization: Optional
             )
         resp.raise_for_status()
         data = resp.json()
-        return data[0] if isinstance(data, list) else data
+        account = data[0] if isinstance(data, list) else data
+        # Validate the credentials right away and record the health status, so a
+        # bad token/channel shows a red badge immediately instead of silently
+        # failing on the first scheduled post. Never raises.
+        await _check_one_account(account)
+        return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding Telegram account: %s", e.response.text)
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
@@ -247,7 +252,12 @@ async def add_linkedin_account(account: LinkedInAccount, authorization: Optional
             )
         resp.raise_for_status()
         data = resp.json()
-        return data[0] if isinstance(data, list) else data
+        account = data[0] if isinstance(data, list) else data
+        # Validate the credentials right away and record the health status, so a
+        # bad token/channel shows a red badge immediately instead of silently
+        # failing on the first scheduled post. Never raises.
+        await _check_one_account(account)
+        return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding LinkedIn account: %s", e.response.text)
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
@@ -281,7 +291,12 @@ async def add_vk_account(account: VKAccount, authorization: Optional[str] = Head
             )
         resp.raise_for_status()
         data = resp.json()
-        return data[0] if isinstance(data, list) else data
+        account = data[0] if isinstance(data, list) else data
+        # Validate the credentials right away and record the health status, so a
+        # bad token/channel shows a red badge immediately instead of silently
+        # failing on the first scheduled post. Never raises.
+        await _check_one_account(account)
+        return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding VK account: %s", e.response.text)
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
@@ -315,7 +330,12 @@ async def add_instagram_account(account: InstagramAccount, authorization: Option
             )
         resp.raise_for_status()
         data = resp.json()
-        return data[0] if isinstance(data, list) else data
+        account = data[0] if isinstance(data, list) else data
+        # Validate the credentials right away and record the health status, so a
+        # bad token/channel shows a red badge immediately instead of silently
+        # failing on the first scheduled post. Never raises.
+        await _check_one_account(account)
+        return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding Instagram account: %s", e.response.text)
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
