@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, HTTPException, UploadFile, File
 # Require a valid session to upload — otherwise anyone could dump files into
 # our storage bucket (abuse / cost / quota exhaustion).
 from routers.api_keys import _get_user_id
+from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -55,7 +56,7 @@ async def upload_media(
 
         if not resp.is_success:
             logger.error("Storage upload failed: %s %s", resp.status_code, resp.text)
-            raise HTTPException(status_code=502, detail=f"Storage error: {resp.text}")
+            raise HTTPException(status_code=502, detail=UPSTREAM_ERROR_DETAIL)
 
         public_url = f"{SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{filename}"
         logger.info("Uploaded media: %s (%d bytes)", filename, len(data))
@@ -65,4 +66,4 @@ async def upload_media(
         raise
     except Exception as e:
         logger.error("Media upload error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)

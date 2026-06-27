@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
 # inner-joining posts and filtering on posts.user_id, reusing the trusted
 # service-role helpers so the join is evaluated under a deterministic identity.
 from routers.api_keys import _get_user_id, _service_headers
+from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +50,10 @@ async def get_analytics(
         return resp.json()
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error fetching analytics: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error fetching analytics: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/refresh")
@@ -90,7 +91,7 @@ async def get_summary(authorization: Optional[str] = Header(None)):
         rows = resp.json()
     except Exception as e:
         logger.error("Error fetching analytics summary: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
     totals: Dict[str, Any] = {
         "total_posts": len(rows),
@@ -136,6 +137,6 @@ async def get_tgstat_stats(channel_id: str, authorization: Optional[str] = Heade
         resp.raise_for_status()
         return resp.json()
     except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)

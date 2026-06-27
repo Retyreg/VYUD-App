@@ -20,6 +20,7 @@ from routers.api_keys import _get_user_id
 from services import linkedin_oauth, vk_oauth
 from services.encryption import encrypt
 from services.providers import get_provider
+from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +56,10 @@ async def _resolve_vk_owner_id(access_token: str, group_id: str) -> str:
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as e:
-        logger.error("VK groups.getById request failed: %s", e)
-        raise HTTPException(status_code=502, detail=f"VK API request failed: {e}")
+        # NB: str(e) for an HTTPStatusError embeds the request URL, which carries
+        # the VK access_token query param — never log or return it. Class name only.
+        logger.error("VK groups.getById request failed: %s", type(e).__name__)
+        raise HTTPException(status_code=502, detail=UPSTREAM_ERROR_DETAIL)
 
     if "error" in data:
         err = data["error"]
@@ -129,10 +132,10 @@ async def list_accounts(authorization: Optional[str] = Header(None)):
         return resp.json()
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error listing accounts: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error listing accounts: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/telegram", response_model=Dict[str, Any], status_code=201)
@@ -161,10 +164,10 @@ async def add_telegram_account(account: TelegramAccount, authorization: Optional
         return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding Telegram account: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error adding Telegram account: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.get("/linkedin/oauth/start")
@@ -324,10 +327,10 @@ async def add_linkedin_account(account: LinkedInAccount, authorization: Optional
         return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding LinkedIn account: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error adding LinkedIn account: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/vk", response_model=Dict[str, Any], status_code=201)
@@ -363,10 +366,10 @@ async def add_vk_account(account: VKAccount, authorization: Optional[str] = Head
         return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding VK account: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error adding VK account: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/instagram", response_model=Dict[str, Any], status_code=201)
@@ -402,10 +405,10 @@ async def add_instagram_account(account: InstagramAccount, authorization: Option
         return account
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error adding Instagram account: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error adding Instagram account: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.delete("/{account_id}", status_code=204)
@@ -421,10 +424,10 @@ async def delete_account(account_id: str, authorization: Optional[str] = Header(
         resp.raise_for_status()
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error deleting account: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error deleting account: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 class AccountUpdate(BaseModel):
@@ -455,10 +458,10 @@ async def update_account(account_id: str, data: AccountUpdate, authorization: Op
         return data_list[0] if isinstance(data_list, list) and data_list else {"id": account_id}
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error updating account: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error updating account: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 # ─── Connection health-check ──────────────────────────────────────────────────
