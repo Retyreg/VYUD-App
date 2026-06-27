@@ -14,6 +14,7 @@ from pydantic import BaseModel
 # (is_system=true) or a user's own templates (user_id = owner). Reuse the
 # JWT->uuid resolver so every endpoint can scope to the caller.
 from routers.api_keys import _get_user_id
+from errors import INTERNAL_ERROR_DETAIL
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -66,7 +67,7 @@ async def list_prompts(authorization: Optional[str] = Header(None)):
         return resp.json()
     except Exception as e:
         logger.error("Error listing prompts: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/", response_model=Dict[str, Any], status_code=201)
@@ -97,7 +98,7 @@ async def create_prompt(data: PromptCreate, authorization: Optional[str] = Heade
         return result[0] if isinstance(result, list) else result
     except Exception as e:
         logger.error("Error creating prompt: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.patch("/{prompt_id}", response_model=Dict[str, Any])
@@ -121,7 +122,7 @@ async def update_prompt(prompt_id: str, data: PromptUpdate, authorization: Optio
         return result[0] if isinstance(result, list) and result else {"id": prompt_id}
     except Exception as e:
         logger.error("Error updating prompt: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 
@@ -155,4 +156,4 @@ async def delete_prompt(prompt_id: str, authorization: Optional[str] = Header(No
         resp.raise_for_status()
     except Exception as e:
         logger.error("Error deleting prompt: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
