@@ -6,7 +6,13 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider, StatsResult
+from services.providers.base import (
+    PostResult,
+    SocialProvider,
+    StatsResult,
+    VK_MESSAGE_LIMIT,
+    clamp_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +115,7 @@ class VKProvider(SocialProvider):
     async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
         params: dict = {
             "access_token": self.access_token,
-            "message": content,
+            "message": clamp_text(content, VK_MESSAGE_LIMIT, label="VK"),
             "v": _VK_API_VERSION,
             "from_group": 1,
         }

@@ -22,7 +22,13 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider, StatsResult
+from services.providers.base import (
+    INSTAGRAM_CAPTION_LIMIT,
+    PostResult,
+    SocialProvider,
+    StatsResult,
+    clamp_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +119,9 @@ class InstagramProvider(SocialProvider):
             raise ValueError("Instagram account is missing the IG user id")
 
         base = f"{_GRAPH_API}/{_GRAPH_API_VERSION}/{self.ig_user_id}"
+        # Graph API rejects a caption over 2200 chars with a 400; clamp so the
+        # post publishes instead of failing every scheduler retry.
+        caption = clamp_text(content, INSTAGRAM_CAPTION_LIMIT, label="Instagram")
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             # 1. Create a media container referencing the image + caption.
@@ -120,7 +129,7 @@ class InstagramProvider(SocialProvider):
                 f"{base}/media",
                 data={
                     "image_url": image_url,
-                    "caption": content,
+                    "caption": caption,
                     "access_token": self.access_token,
                 },
             )
