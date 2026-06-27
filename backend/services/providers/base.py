@@ -1,8 +1,52 @@
 """Abstract base for all social platform providers."""
 
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+# Per-platform text length ceilings (characters). Posting content longer than
+# these makes the platform API reject the request with a 400 — a *deterministic*
+# failure that the scheduler would otherwise retry to exhaustion before marking
+# the post 'failed'. We clamp the text to fit so the post still goes out.
+#   * Telegram: a photo caption is capped far lower than a plain message.
+#   * Instagram: single caption limit (it always posts with an image).
+#   * VK: wall posts allow a lot; this is a safe ceiling that almost never trims.
+TELEGRAM_CAPTION_LIMIT = 1024   # sendPhoto caption
+TELEGRAM_TEXT_LIMIT = 4096      # sendMessage text
+INSTAGRAM_CAPTION_LIMIT = 2200
+VK_MESSAGE_LIMIT = 16000
+
+_ELLIPSIS = "…"
+
+
+def clamp_text(text: Optional[str], limit: int, *, label: str = "post") -> str:
+    """Trim `text` to at most `limit` characters, appending an ellipsis when it
+    had to be cut. Prefers breaking on the last whitespace near the end so a
+    word isn't split; falls back to a hard cut. No-op when already within limit.
+
+    Note: counts Unicode code points, not UTF-16 units, so a caption packed with
+    astral emoji right at the boundary can still marginally exceed a platform's
+    own UTF-16 count. Rare; the scheduler still handles the resulting failure.
+    """
+    if not text:
+        return ""
+    if len(text) <= limit:
+        return text
+
+    logger.warning(
+        "%s content %d chars exceeds %d-char limit — truncating",
+        label, len(text), limit,
+    )
+    budget = max(limit - len(_ELLIPSIS), 0)
+    cut = text[:budget]
+    # Break on a word boundary if one sits reasonably close to the cut point.
+    space = cut.rfind(" ")
+    if space > 0 and space >= budget - 30:
+        cut = cut[:space]
+    return cut.rstrip() + _ELLIPSIS
 
 
 @dataclass

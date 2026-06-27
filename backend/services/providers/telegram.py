@@ -7,7 +7,14 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider, StatsResult
+from services.providers.base import (
+    PostResult,
+    SocialProvider,
+    StatsResult,
+    TELEGRAM_CAPTION_LIMIT,
+    TELEGRAM_TEXT_LIMIT,
+    clamp_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +35,13 @@ class TelegramProvider(SocialProvider):
 
     async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
         base_url = f"https://api.telegram.org/bot{self.bot_token}"
+
+        # Clamp to Telegram's limit (lower for a photo caption than a plain
+        # message) BEFORE escaping: Telegram counts the parsed text length, so
+        # raw-content length is what its limit applies to. Over-limit content
+        # otherwise gets a deterministic 400 and burns every scheduler retry.
+        limit = TELEGRAM_CAPTION_LIMIT if image_url else TELEGRAM_TEXT_LIMIT
+        content = clamp_text(content, limit, label="Telegram")
 
         # parse_mode=HTML rejects raw <, >, & (common in AI text and UTM URLs)
         # with HTTP 400 — the post would then fail and exhaust retries. We don't
