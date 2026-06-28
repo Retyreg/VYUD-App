@@ -433,45 +433,40 @@ class GenerateImageRequest(BaseModel):
 async def generate_image_endpoint(
     req: GenerateImageRequest, request: Request, authorization: str | None = Header(default=None)
 ):
-    """Generate via DALL-E 3 then persist to Supabase Storage (DALL-E URLs expire ~1h).
+    """Generate via Google Imagen, then persist to Supabase Storage.
 
-    Requires a valid session and charges credits up front — DALL-E runs on our
-    OpenAI key, so leaving this open invited unbounded billing/storage abuse.
+    Requires a valid session and charges credits up front — Imagen runs on our
+    Google key, so leaving this open invited unbounded billing/storage abuse.
     """
     from services.ai import generate_image
     import uuid
 
-    # 401 if no session; 402 if out of credits. DALL-E isn't BYOK-mapped, so this
-    # always charges when monetization is on. Refunded below if generation fails.
+    # 401 if no session; 402 if out of credits. Image gen isn't BYOK-mapped, so
+    # this always charges when monetization is on. Refunded below if it fails.
     user_keys = await get_user_keys_for_request(authorization)
     charge = await _charge_or_402(
-        request, authorization, "dall-e-3", user_keys, reason="image", cost=CREDIT_COSTS["image"]
+        request, authorization, "imagen-3", user_keys, reason="image", cost=CREDIT_COSTS["image"]
     )
 
-    size_map = {
-        "telegram": "1024x1024",
-        "linkedin": "1792x1024",
-        "vk": "1024x1024",
+    # Imagen takes an aspect ratio rather than pixel dimensions.
+    aspect_map = {
+        "telegram": "1:1",
+        "linkedin": "16:9",
+        "vk": "1:1",
+        "instagram": "1:1",
     }
-    size = size_map.get(req.platform, "1024x1024") if req.size == "auto" else req.size
+    aspect = aspect_map.get(req.platform, "1:1")
 
     try:
-        # 1. Generate via DALL-E
-        temp_url = await generate_image(req.prompt, size=size)
+        # 1. Generate via Imagen (returns raw bytes, not a URL).
+        img_bytes, content_type = await generate_image(req.prompt, aspect_ratio=aspect)
 
-        # 2. Download bytes (DALL-E URL is valid only ~1h)
-        import httpx
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            img_resp = await client.get(temp_url)
-            img_resp.raise_for_status()
-            img_bytes = img_resp.content
-            content_type = img_resp.headers.get("content-type", "image/png")
-
-        # 3. Upload to Supabase Storage (permanent)
+        # 2. Upload to Supabase Storage (permanent).
         ext = "png" if "png" in content_type else "jpg"
-        filename = f"dalle_{uuid.uuid4()}.{ext}"
+        filename = f"gemini_{uuid.uuid4()}.{ext}"
         bucket = "post-media"
 
+        import httpx
         async with httpx.AsyncClient(timeout=30.0) as client:
             up_resp = await client.post(
                 f"{SUPABASE_URL}/storage/v1/object/{bucket}/{filename}",
@@ -484,14 +479,16 @@ async def generate_image_endpoint(
                 content=img_bytes,
             )
         if not up_resp.is_success:
-            logger.error("DALL-E storage upload failed: %s %s", up_resp.status_code, up_resp.text)
-            # Fall back to temp URL — caller still gets something
-            return {"url": temp_url, "prompt": req.prompt, "persistent": False}
+            logger.error("Imagen storage upload failed: %s %s", up_resp.status_code, up_resp.text)
+            raise HTTPException(status_code=502, detail="Image storage failed")
 
         permanent_url = f"{SUPABASE_URL}/storage/v1/object/public/{bucket}/{filename}"
-        logger.info("DALL-E persisted: %s (%d bytes)", filename, len(img_bytes))
+        logger.info("Imagen persisted: %s (%d bytes)", filename, len(img_bytes))
         return {"url": permanent_url, "prompt": req.prompt, "persistent": True}
 
+    except HTTPException:
+        await _refund(request, charge)
+        raise
     except ValueError as e:
         await _refund(request, charge)
         raise HTTPException(status_code=400, detail=str(e))

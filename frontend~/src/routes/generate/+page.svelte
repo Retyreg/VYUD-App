@@ -682,7 +682,7 @@
 							</label>
 							<button on:click={generateImage} disabled={generatingImage}
 								class="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-60 text-white text-xs font-medium rounded-xl py-2 transition-colors">
-								{generatingImage ? 'Генерация...' : '🎨 DALL-E'}
+								{generatingImage ? 'Генерация...' : '🎨 Сгенерировать'}
 							</button>
 						</div>
 					</div>

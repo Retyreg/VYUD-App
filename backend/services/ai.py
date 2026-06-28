@@ -1,6 +1,7 @@
 """Multi-provider AI client with auto-fallback and OpenRouter support."""
 
 import asyncio
+import base64
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -361,38 +362,60 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
     return data["choices"][0]["message"]["content"].strip()
 
 
-# ─── Image generation (DALL-E) ────────────────────────────────────────────────
+# ─── Image generation (Google Imagen via Gemini API) ──────────────────────────
 
-async def generate_image(prompt: str, size: str = "1024x1024") -> str:
-    """Generate an image via DALL-E 3 and return the URL."""
-    if not OPENAI_API_KEY:
-        raise ValueError("OPENAI_API_KEY not configured")
+# Imagen runs on the GOOGLE_AI_API_KEY already configured for text generation,
+# so no extra provider key is needed (this replaced DALL-E). Override the model
+# with GEMINI_IMAGE_MODEL if a newer Imagen is available to the key.
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002")
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+
+async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes, str]:
+    """Generate an image via Google Imagen and return (image_bytes, content_type).
+
+    Unlike DALL-E (which returned a short-lived URL), Imagen returns the image
+    inline as base64, so the caller persists the bytes directly to storage.
+    """
+    if not GOOGLE_AI_API_KEY:
+        raise ValueError("GOOGLE_AI_API_KEY not configured")
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_IMAGE_MODEL}:predict"
+    )
+    async with httpx.AsyncClient(timeout=120.0) as client:
         resp = await client.post(
-            "https://api.openai.com/v1/images/generations",
+            url,
             headers={
-                "Authorization": f"Bearer {OPENAI_API_KEY}",
+                "x-goog-api-key": GOOGLE_AI_API_KEY,
                 "Content-Type": "application/json",
             },
             json={
-                "model": "dall-e-3",
-                "prompt": prompt,
-                "n": 1,
-                "size": size,
-                "quality": "standard",
-                "response_format": "url",
+                "instances": [{"prompt": prompt}],
+                "parameters": {
+                    "sampleCount": 1,
+                    "aspectRatio": aspect_ratio,
+                    "personGeneration": "allow_adult",
+                },
             },
         )
     if resp.status_code != 200:
-        # raise_for_status() hides the body, leaving an opaque "400 Bad Request".
-        # Surface OpenAI's actual error message so the cause is visible (content
-        # policy, billing limit, model access, etc.).
+        # Surface Google's actual error (quota, model access, billing, safety)
+        # instead of an opaque "400 Bad Request".
         detail = resp.text
         try:
             detail = resp.json()["error"]["message"]
         except Exception:
             pass
-        logger.error("DALL-E generation failed: HTTP %s — %s", resp.status_code, detail)
-        raise ValueError(f"DALL-E error ({resp.status_code}): {detail}")
-    return resp.json()["data"][0]["url"]
+        logger.error("Imagen generation failed: HTTP %s — %s", resp.status_code, detail)
+        raise ValueError(f"Gemini image error ({resp.status_code}): {detail}")
+
+    preds = resp.json().get("predictions") or []
+    if not preds:
+        raise ValueError("Gemini image error: empty response (likely blocked by safety filters)")
+    pred = preds[0]
+    b64 = pred.get("bytesBase64Encoded") or (pred.get("image") or {}).get("bytesBase64Encoded")
+    if not b64:
+        raise ValueError("Gemini image error: no image bytes in response")
+    content_type = pred.get("mimeType") or "image/png"
+    return base64.b64decode(b64), content_type
