@@ -33,8 +33,113 @@ def _service_headers() -> Dict[str, str]:
     }
 
 
+class PostNotFound(Exception):
+    """No post with the given id is owned by the caller."""
+
+
+class PostNotPublishable(Exception):
+    """The post exists but its status is not in the publishable allowlist."""
+
+    def __init__(self, status: str):
+        self.status = status
+        super().__init__(f"Post is '{status}', not publishable")
+
+
+async def _claim_post(
+    post_id: str,
+    from_statuses: list[str],
+    user_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Atomically move a post out of `from_statuses` into `publishing`.
+
+    This is the single guard against double-publishing: the minute poller and
+    the manual "publish now" path both go through here, and PostgREST applies
+    the status filter inside the UPDATE, so exactly one caller wins the row.
+    A losing caller gets an empty result (someone already claimed it, the
+    status is wrong, or — when `user_id` is given — it isn't theirs).
+
+    Returns the freshly-claimed row, or None if the claim did not match.
+    """
+    params = {
+        "id": f"eq.{post_id}",
+        "status": f"in.({','.join(from_statuses)})",
+    }
+    if user_id is not None:
+        params["user_id"] = f"eq.{user_id}"
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params=params,
+                json={"status": "publishing"},
+            )
+        resp.raise_for_status()
+        rows = resp.json()
+        return rows[0] if rows else None
+    except Exception as e:
+        logger.error("Failed to claim post %s: %s", post_id, e)
+        raise
+
+
+async def publish_post_now(post_id: str, user_id: str) -> Dict[str, Any]:
+    """Publish a single post immediately on behalf of `user_id`.
+
+    Reuses the scheduler's own publish pipeline (so status transitions stay
+    identical to auto-posting) but first claims the row with an ownership +
+    status check, since this runs under the service_role key and RLS does not
+    protect it. The claim also removes the post from the poller's
+    `status=eq.scheduled` filter, so a near-due post can't be double-posted.
+
+    Raises:
+        PostNotFound: no such post owned by `user_id`.
+        PostNotPublishable: post exists but is past the draft/scheduled stage.
+    """
+    claimed = await _claim_post(post_id, ["draft", "scheduled"], user_id=user_id)
+    if claimed is None:
+        # Disambiguate 404 vs 409 with a service-role read.
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params={"id": f"eq.{post_id}", "select": "id,user_id,status"},
+            )
+        resp.raise_for_status()
+        rows = resp.json()
+        if not rows or rows[0].get("user_id") != user_id:
+            raise PostNotFound(post_id)
+        raise PostNotPublishable(rows[0].get("status", ""))
+
+    await _do_publish(claimed)
+
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/posts",
+            headers=_service_headers(),
+            params={"id": f"eq.{post_id}", "select": "id,status,platform,platform_post_id"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    return rows[0] if rows else {}
+
+
 async def _publish_post(post: Dict[str, Any]) -> None:
-    """Publish a single post via the correct platform service."""
+    """Poller entry point: claim a due `scheduled` post, then publish it.
+
+    The claim makes the poller idempotent against a concurrent "publish now"
+    click — if the row is no longer `scheduled`, someone else owns it and we
+    skip silently.
+    """
+    post_id = post.get("id")
+    claimed = await _claim_post(post_id, ["scheduled"])
+    if claimed is None:
+        logger.debug("Post %s already claimed/handled — skipping", post_id)
+        return
+    await _do_publish(claimed)
+
+
+async def _do_publish(post: Dict[str, Any]) -> None:
+    """Publish a single (already-claimed) post via the correct platform service."""
     platform = post.get("platform", "")
     content = post.get("content", "")
     post_id = post.get("id")
