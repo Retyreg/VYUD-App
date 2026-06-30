@@ -128,7 +128,7 @@
 
 	$: scheduledPosts = posts
 		.filter((p) => {
-			if (!p.scheduled_at) return false;
+			if (p.status !== 'scheduled' || !p.scheduled_at) return false;
 			return new Date(p.scheduled_at) >= new Date();
 		})
 		.sort((a, b) => new Date(a.scheduled_at!).getTime() - new Date(b.scheduled_at!).getTime())
