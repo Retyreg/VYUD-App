@@ -2,6 +2,7 @@
 
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -19,6 +20,11 @@ router = APIRouter()
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
+# A post can only be edited / rescheduled / deleted / returned-to-draft while it
+# is still queued. Once it enters the publish pipeline the scheduler owns it, so
+# user-facing mutations are rejected with 409.
+EDITABLE_STATUSES = {"draft", "scheduled"}
+
 
 def _headers(token: Optional[str] = None) -> Dict[str, str]:
     key = SUPABASE_KEY
@@ -29,6 +35,38 @@ def _headers(token: Optional[str] = None) -> Dict[str, str]:
         "Content-Type": "application/json",
         "Prefer": "return=representation",
     }
+
+
+def _require_future(scheduled_at: str) -> None:
+    """Reject a schedule time that is not strictly in the future (400)."""
+    try:
+        when = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid scheduled_at format")
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    if when <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="scheduled_at must be in the future")
+
+
+async def _get_owned_post(post_id: str, token: Optional[str]) -> Dict[str, Any]:
+    """Fetch a post under the caller's JWT so RLS scopes it to the owner.
+
+    Returns the row, or raises 404 if it doesn't exist or isn't the caller's
+    (RLS makes both cases indistinguishable, which is the desired no-leak
+    behavior). Used to enforce status guards before a mutation.
+    """
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/posts",
+            headers=_headers(token),
+            params={"id": f"eq.{post_id}"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return rows[0]
 
 
 class PostCreate(BaseModel):
@@ -167,6 +205,15 @@ async def update_post(
 ):
     token = authorization.replace("Bearer ", "") if authorization else None
     try:
+        current = await _get_owned_post(post_id, token)
+        if current.get("status") not in EDITABLE_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Post is '{current.get('status')}' and can no longer be edited",
+            )
+        if post.scheduled_at is not None:
+            _require_future(post.scheduled_at)
+
         async with httpx.AsyncClient() as client:
             resp = await client.patch(
                 f"{SUPABASE_URL}/rest/v1/posts",
@@ -189,6 +236,76 @@ async def update_post(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/{post_id}/publish", response_model=Dict[str, Any])
+async def publish_post(
+    post_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Publish a queued post immediately, reusing the scheduler pipeline."""
+    # Local import avoids a posts <-> scheduler circular import at module load.
+    from services.scheduler import (
+        PostNotFound,
+        PostNotPublishable,
+        publish_post_now,
+    )
+
+    try:
+        return await publish_post_now(post_id, user_id)
+    except PostNotFound:
+        raise HTTPException(status_code=404, detail="Post not found")
+    except PostNotPublishable as e:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Post is '{e.status}' and can no longer be published",
+        )
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error publishing post: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error publishing post: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{post_id}/draft", response_model=Dict[str, Any])
+async def revert_to_draft(
+    post_id: str,
+    authorization: Optional[str] = Header(None),
+):
+    """Move a scheduled post back to draft and clear its schedule.
+
+    Unlike PATCH (which uses exclude_none and would silently drop a null), this
+    explicitly nulls scheduled_at so the post leaves the calendar/queue.
+    """
+    token = authorization.replace("Bearer ", "") if authorization else None
+    try:
+        current = await _get_owned_post(post_id, token)
+        if current.get("status") not in EDITABLE_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Post is '{current.get('status')}' and cannot be reverted to draft",
+            )
+        async with httpx.AsyncClient() as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_headers(token),
+                params={"id": f"eq.{post_id}"},
+                json={"status": "draft", "scheduled_at": None},
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        if not data:
+            raise HTTPException(status_code=404, detail="Post not found")
+        return data[0]
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error reverting post to draft: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error reverting post to draft: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.delete("/{post_id}", status_code=204)
 async def delete_post(
     post_id: str,
@@ -196,6 +313,12 @@ async def delete_post(
 ):
     token = authorization.replace("Bearer ", "") if authorization else None
     try:
+        current = await _get_owned_post(post_id, token)
+        if current.get("status") not in EDITABLE_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Post is '{current.get('status')}' and can no longer be deleted",
+            )
         async with httpx.AsyncClient() as client:
             resp = await client.delete(
                 f"{SUPABASE_URL}/rest/v1/posts",
@@ -203,6 +326,8 @@ async def delete_post(
                 params={"id": f"eq.{post_id}"},
             )
         resp.raise_for_status()
+    except HTTPException:
+        raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error deleting post: %s", e.response.text)
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
