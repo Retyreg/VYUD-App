@@ -669,7 +669,7 @@
 						<label class="block text-sm text-gray-400 mb-2">Изображение</label>
 						{#if imagePreview}
 							<div class="relative mb-2">
-								<img src={imagePreview} alt="preview" class="w-full max-h-48 object-cover rounded-xl" />
+								<img src={imagePreview} alt="preview" class="max-h-48 max-w-full object-contain rounded-xl" />
 								<button on:click={removeImage} class="absolute top-2 right-2 bg-red-600 hover:bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs">✕</button>
 							</div>
 						{/if}
