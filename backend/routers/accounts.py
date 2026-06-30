@@ -103,6 +103,11 @@ class VKAccount(BaseModel):
     name: str
     access_token: str
     group_id: Optional[str] = None
+    # Optional VK *user* token (admin of the community). Community tokens cannot
+    # call photos.getWallUploadServer (VK error 27), so posting an image needs a
+    # user token; it is used only for the photo-upload chain. Omit it for
+    # text-only communities.
+    user_token: Optional[str] = None
 
 
 class InstagramAccount(BaseModel):
@@ -346,6 +351,10 @@ async def add_vk_account(account: VKAccount, authorization: Optional[str] = Head
         "channel_id": owner_id,
         "user_id": user_id,
     }
+    # Store the optional user token (for image uploads) encrypted, same as the
+    # community token. Left NULL when not supplied.
+    if account.user_token:
+        payload["upload_token"] = encrypt(account.user_token)
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(
@@ -431,6 +440,9 @@ class AccountUpdate(BaseModel):
     name: Optional[str] = None
     token: Optional[str] = None
     channel_id: Optional[str] = None
+    # VK only: attach/replace the user token used for image uploads on an
+    # already-connected community without delete + re-add.
+    upload_token: Optional[str] = None
 
 
 @router.patch("/{account_id}", response_model=Dict[str, Any])
@@ -442,6 +454,8 @@ async def update_account(account_id: str, data: AccountUpdate, authorization: Op
     # Encrypt a replacement token at rest, same as the connect endpoints.
     if payload.get("token"):
         payload["token"] = encrypt(payload["token"])
+    if payload.get("upload_token"):
+        payload["upload_token"] = encrypt(payload["upload_token"])
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.patch(

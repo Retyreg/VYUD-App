@@ -18,9 +18,22 @@ def _check_vk_error(result: dict, step: str) -> dict:
     """VK returns {"error": {...}} with HTTP 200. Raise ValueError if present."""
     if isinstance(result, dict) and "error" in result:
         err = result["error"]
+        code = err.get("error_code")
+        # Error 27 ("Group authorization failed: method is unavailable with group
+        # auth") on the photo-upload chain means a *community* token was used —
+        # community tokens cannot call photos.getWallUploadServer / saveWallPhoto
+        # even with the Photos permission granted (VKCOM/vk-api-schema#242). A VK
+        # *user* token (admin of the community) is required for image uploads.
+        if code == 27 and step in ("getWallUploadServer", "saveWallPhoto"):
+            raise ValueError(
+                "VK API error at {step} 27: для публикации изображений нужен "
+                "пользовательский токен VK — ключ доступа сообщества не может "
+                "загружать фото. Добавьте «Ключ доступа пользователя» в настройках "
+                "VK-аккаунта (см. подсказку в форме подключения).".format(step=step)
+            )
         raise ValueError(
             f"VK API error at {step} "
-            f"{err.get('error_code')}: {err.get('error_msg')}"
+            f"{code}: {err.get('error_msg')}"
         )
     return result
 
@@ -93,17 +106,30 @@ async def _upload_wall_photo(
 
 
 class VKProvider(SocialProvider):
-    def __init__(self, access_token: str, owner_id: Optional[str]) -> None:
+    def __init__(
+        self,
+        access_token: str,
+        owner_id: Optional[str],
+        upload_token: Optional[str] = None,
+    ) -> None:
         self.access_token = access_token
         self.owner_id = owner_id  # negative numeric ID for groups, e.g. "-123456"
+        # Optional VK *user* token used only for the photo-upload chain. A
+        # community token (self.access_token) can post text and attach photos but
+        # cannot call photos.getWallUploadServer (VK error 27), so image posts
+        # need a user token. Falls back to access_token when not provided (correct
+        # for the OAuth flow, which already mints a user token).
+        self.upload_token = upload_token
 
     @classmethod
     def from_account(cls, account: dict) -> "VKProvider":
         from services.encryption import decrypt_or_plaintext
 
+        upload = decrypt_or_plaintext(account.get("upload_token") or "") or None
         return cls(
             access_token=decrypt_or_plaintext(account.get("token") or "") or os.getenv("VK_ACCESS_TOKEN", ""),
             owner_id=account.get("channel_id") or None,
+            upload_token=upload or os.getenv("VK_UPLOAD_TOKEN", "") or None,
         )
 
     async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
@@ -118,8 +144,11 @@ class VKProvider(SocialProvider):
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             if image_url:
+                # Photo upload requires a VK user token; the community token can
+                # then attach the resulting group-owned photo in wall.post below.
+                upload_token = self.upload_token or self.access_token
                 params["attachments"] = await _upload_wall_photo(
-                    client, self.access_token, self.owner_id, image_url
+                    client, upload_token, self.owner_id, image_url
                 )
 
             resp = await client.post(f"{_VK_API}/wall.post", data=params)
