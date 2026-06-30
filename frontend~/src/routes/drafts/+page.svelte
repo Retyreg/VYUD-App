@@ -311,7 +311,9 @@
 					{:else}
 						<p class="text-sm text-gray-200 whitespace-pre-wrap line-clamp-6">{p.content}</p>
 						{#if p.image_url}
-							<img src={p.image_url} alt="" class="max-h-32 w-auto rounded-lg" loading="lazy" />
+							<!-- self-start cancels the flex-col stretch (which would force full width);
+							     object-contain + bounded box keeps any aspect ratio undistorted. -->
+							<img src={p.image_url} alt="" class="max-h-48 max-w-xs w-auto self-start object-contain rounded-lg border border-gray-800" loading="lazy" />
 						{/if}
 						{#if (p.status === 'failed' || p.status === 'retrying') && p.last_error}
 							<div class="text-xs text-red-300 bg-red-900/20 border border-red-900/40 rounded-lg px-3 py-2 break-words">

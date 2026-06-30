@@ -181,7 +181,7 @@
 
 			{#if imagePreview}
 				<div class="relative inline-block">
-					<img src={imagePreview} alt="Preview" class="max-h-48 rounded-xl object-cover border border-gray-700"/>
+					<img src={imagePreview} alt="Preview" class="max-h-48 max-w-xs object-contain rounded-xl border border-gray-700"/>
 					<button on:click={removeImage}
 						class="absolute -top-2 -right-2 w-6 h-6 bg-red-600 hover:bg-red-500 text-white rounded-full flex items-center justify-center text-xs font-bold shadow-lg transition-colors">×</button>
 					{#if uploadingImage}
