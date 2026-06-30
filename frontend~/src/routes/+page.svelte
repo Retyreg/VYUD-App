@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
+	import PostModal from '$lib/PostModal.svelte';
 
 	type Post = {
 		id: string;
@@ -10,11 +11,15 @@
 		status: string;
 		scheduled_at: string | null;
 		created_at: string;
+		account_id?: string | null;
 	};
+	type Account = { id: string; name: string; platform: string };
 
 	let posts: Post[] = [];
+	let accounts: Account[] = [];
 	let loading = true;
 	let error = '';
+	let selectedPost: Post | null = null;
 
 	let currentDate = new Date();
 	let currentYear = currentDate.getFullYear();
@@ -67,7 +72,31 @@
 		}
 	}
 
-	onMount(loadPosts);
+	async function loadAccounts() {
+		try {
+			const res = await apiFetch('/api/accounts/');
+			if (res.ok) accounts = await res.json();
+		} catch {
+			/* account names are a nicety in the modal — ignore failures */
+		}
+	}
+
+	onMount(() => {
+		loadPosts();
+		loadAccounts();
+	});
+
+	function openModal(post: Post) {
+		selectedPost = post;
+	}
+
+	function onModalChanged() {
+		loadPosts();
+	}
+
+	function onModalClose() {
+		selectedPost = null;
+	}
 
 	function getDaysInMonth(year: number, month: number) {
 		return new Date(year, month + 1, 0).getDate();
@@ -186,13 +215,15 @@
 							{@const dayPosts = getPostsForDay(day)}
 							<div class="flex flex-wrap gap-0.5">
 								{#each dayPosts.slice(0, 4) as post}
-									<span
-										class="inline-flex items-center justify-center w-6 h-6 rounded text-xs font-bold text-white
+									<button
+										type="button"
+										class="inline-flex items-center justify-center w-6 h-6 rounded text-xs font-bold text-white cursor-pointer hover:ring-2 hover:ring-white/40 transition
 											{PLATFORM_COLORS[post.platform] || 'bg-gray-600'}"
 										title={post.content?.slice(0, 60)}
+										on:click|stopPropagation={() => openModal(post)}
 									>
 										{PLATFORM_LABELS[post.platform] || '?'}
-									</span>
+									</button>
 								{/each}
 								{#if dayPosts.length > 4}
 									<span class="text-xs text-gray-400 self-center">+{dayPosts.length - 4}</span>
@@ -227,7 +258,11 @@
 			{:else}
 				<div class="flex flex-col gap-3">
 					{#each scheduledPosts as post}
-						<div class="flex flex-col gap-1">
+						<button
+							type="button"
+							class="flex flex-col gap-1 text-left rounded-lg -mx-2 px-2 py-1 hover:bg-gray-800 transition-colors cursor-pointer"
+							on:click={() => openModal(post)}
+						>
 							<div class="flex items-center gap-2">
 								<span
 									class="text-xs font-bold text-white px-1.5 py-0.5 rounded {PLATFORM_COLORS[post.platform] || 'bg-gray-600'}"
@@ -239,10 +274,19 @@
 								</span>
 							</div>
 							<p class="text-sm text-gray-200 line-clamp-2">{post.content}</p>
-						</div>
+						</button>
 					{/each}
 				</div>
 			{/if}
 		</div>
 	</div>
 </div>
+
+{#if selectedPost}
+	<PostModal
+		post={selectedPost}
+		{accounts}
+		on:changed={onModalChanged}
+		on:close={onModalClose}
+	/>
+{/if}
