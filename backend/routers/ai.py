@@ -433,11 +433,10 @@ class GenerateImageRequest(BaseModel):
 async def generate_image_endpoint(
     req: GenerateImageRequest, request: Request, authorization: str | None = Header(default=None)
 ):
-    """Generate via Replicate (FLUX), then persist to Supabase Storage.
+    """Generate via Google Imagen, then persist to Supabase Storage.
 
-    Requires a valid session and charges credits up front — generation runs on
-    our Replicate token, so leaving this open invited unbounded billing/storage
-    abuse.
+    Requires a valid session and charges credits up front — Imagen runs on our
+    Google key, so leaving this open invited unbounded billing/storage abuse.
     """
     from services.ai import generate_image
     import uuid
@@ -446,10 +445,10 @@ async def generate_image_endpoint(
     # this always charges when monetization is on. Refunded below if it fails.
     user_keys = await get_user_keys_for_request(authorization)
     charge = await _charge_or_402(
-        request, authorization, "flux-schnell", user_keys, reason="image", cost=CREDIT_COSTS["image"]
+        request, authorization, "imagen-3", user_keys, reason="image", cost=CREDIT_COSTS["image"]
     )
 
-    # FLUX takes an aspect ratio rather than pixel dimensions.
+    # Imagen takes an aspect ratio rather than pixel dimensions.
     aspect_map = {
         "telegram": "1:1",
         "linkedin": "16:9",
@@ -459,12 +458,12 @@ async def generate_image_endpoint(
     aspect = aspect_map.get(req.platform, "1:1")
 
     try:
-        # 1. Generate via Replicate (returns raw bytes, not a short-lived URL).
+        # 1. Generate via Imagen (returns raw bytes, not a URL).
         img_bytes, content_type = await generate_image(req.prompt, aspect_ratio=aspect)
 
         # 2. Upload to Supabase Storage (permanent).
         ext = "png" if "png" in content_type else "jpg"
-        filename = f"replicate_{uuid.uuid4()}.{ext}"
+        filename = f"gemini_{uuid.uuid4()}.{ext}"
         bucket = "post-media"
 
         import httpx
@@ -480,11 +479,11 @@ async def generate_image_endpoint(
                 content=img_bytes,
             )
         if not up_resp.is_success:
-            logger.error("Replicate storage upload failed: %s %s", up_resp.status_code, up_resp.text)
+            logger.error("Imagen storage upload failed: %s %s", up_resp.status_code, up_resp.text)
             raise HTTPException(status_code=502, detail="Image storage failed")
 
         permanent_url = f"{SUPABASE_URL}/storage/v1/object/public/{bucket}/{filename}"
-        logger.info("Replicate image persisted: %s (%d bytes)", filename, len(img_bytes))
+        logger.info("Imagen persisted: %s (%d bytes)", filename, len(img_bytes))
         return {"url": permanent_url, "prompt": req.prompt, "persistent": True}
 
     except HTTPException:
