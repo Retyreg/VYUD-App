@@ -1,7 +1,6 @@
 """Multi-provider AI client with auto-fallback and OpenRouter support."""
 
 import asyncio
-import base64
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -362,60 +361,68 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
     return data["choices"][0]["message"]["content"].strip()
 
 
-# ─── Image generation (Google Imagen via Gemini API) ──────────────────────────
+# ─── Image generation (Replicate / FLUX) ───────────────────────────────────────
 
-# Imagen runs on the GOOGLE_AI_API_KEY already configured for text generation,
-# so no extra provider key is needed (this replaced DALL-E). Override the model
-# with GEMINI_IMAGE_MODEL if a newer Imagen is available to the key.
-GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "imagen-3.0-generate-002")
+# Google Imagen was tried first but the account's API key had no image-generation
+# quota (works fine for text; Imagen calls need billing enabled on the Google
+# Cloud project — see PR history). Replicate needs only a single pay-as-you-go
+# token, no GCP project/billing wiring, so it replaced Imagen here.
+REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN")
+REPLICATE_IMAGE_MODEL = os.getenv("REPLICATE_IMAGE_MODEL", "black-forest-labs/flux-schnell")
 
 
 async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes, str]:
-    """Generate an image via Google Imagen and return (image_bytes, content_type).
+    """Generate an image via Replicate (FLUX) and return (image_bytes, content_type)."""
+    if not REPLICATE_API_TOKEN:
+        raise ValueError("REPLICATE_API_TOKEN not configured")
 
-    Unlike DALL-E (which returned a short-lived URL), Imagen returns the image
-    inline as base64, so the caller persists the bytes directly to storage.
-    """
-    if not GOOGLE_AI_API_KEY:
-        raise ValueError("GOOGLE_AI_API_KEY not configured")
-
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_IMAGE_MODEL}:predict"
-    )
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    headers = {
+        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
+        "Content-Type": "application/json",
+        "Prefer": "wait",  # block up to 60s and return the finished prediction inline
+    }
+    async with httpx.AsyncClient(timeout=90.0) as client:
         resp = await client.post(
-            url,
-            headers={
-                "x-goog-api-key": GOOGLE_AI_API_KEY,
-                "Content-Type": "application/json",
-            },
+            f"https://api.replicate.com/v1/models/{REPLICATE_IMAGE_MODEL}/predictions",
+            headers=headers,
             json={
-                "instances": [{"prompt": prompt}],
-                "parameters": {
-                    "sampleCount": 1,
-                    "aspectRatio": aspect_ratio,
-                    "personGeneration": "allow_adult",
-                },
+                "input": {
+                    "prompt": prompt,
+                    "aspect_ratio": aspect_ratio,
+                    "num_outputs": 1,
+                    "output_format": "jpg",
+                }
             },
         )
-    if resp.status_code != 200:
-        # Surface Google's actual error (quota, model access, billing, safety)
-        # instead of an opaque "400 Bad Request".
-        detail = resp.text
-        try:
-            detail = resp.json()["error"]["message"]
-        except Exception:
-            pass
-        logger.error("Imagen generation failed: HTTP %s — %s", resp.status_code, detail)
-        raise ValueError(f"Gemini image error ({resp.status_code}): {detail}")
+        if resp.status_code not in (200, 201):
+            detail = resp.text
+            try:
+                detail = resp.json().get("detail") or detail
+            except Exception:
+                pass
+            logger.error("Replicate generation failed: HTTP %s — %s", resp.status_code, detail)
+            raise ValueError(f"Replicate error ({resp.status_code}): {detail}")
 
-    preds = resp.json().get("predictions") or []
-    if not preds:
-        raise ValueError("Gemini image error: empty response (likely blocked by safety filters)")
-    pred = preds[0]
-    b64 = pred.get("bytesBase64Encoded") or (pred.get("image") or {}).get("bytesBase64Encoded")
-    if not b64:
-        raise ValueError("Gemini image error: no image bytes in response")
-    content_type = pred.get("mimeType") or "image/png"
-    return base64.b64decode(b64), content_type
+        pred = resp.json()
+        # "Prefer: wait" usually finishes flux-schnell inline (it's fast by
+        # design), but fall back to polling in case it doesn't.
+        get_url = pred.get("urls", {}).get("get")
+        while pred.get("status") in ("starting", "processing") and get_url:
+            await asyncio.sleep(1)
+            poll = await client.get(get_url, headers=headers)
+            pred = poll.json()
+
+        if pred.get("status") != "succeeded":
+            err = pred.get("error") or pred.get("status")
+            logger.error("Replicate prediction did not succeed: %s", err)
+            raise ValueError(f"Replicate error: {err}")
+
+        output = pred.get("output")
+        image_url = output[0] if isinstance(output, list) else output
+        if not image_url:
+            raise ValueError("Replicate error: empty output")
+
+        img_resp = await client.get(image_url)
+        img_resp.raise_for_status()
+        content_type = img_resp.headers.get("content-type", "image/jpeg")
+        return img_resp.content, content_type
