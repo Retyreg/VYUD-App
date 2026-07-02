@@ -45,14 +45,14 @@
 	// Add account form
 	let tgName = ''; let tgToken = ''; let tgChatId = '';
 	let liName = ''; let liToken = ''; let liProfileId = '';
-	let vkName = ''; let vkToken = ''; let vkGroupId = '';
+	let vkName = ''; let vkToken = ''; let vkGroupId = ''; let vkUserToken = '';
 	let igName = ''; let igToken = ''; let igUserId = '';
 	let submitting = false;
 	let deletingId: string | null = null;
 	let confirmDeleteId: string | null = null;
-	type EditState = { name: string; token: string; channel_id: string };
+	type EditState = { name: string; token: string; channel_id: string; upload_token: string };
 	let editingId: string | null = null;
-	let editState: EditState = { name: '', token: '', channel_id: '' };
+	let editState: EditState = { name: '', token: '', channel_id: '', upload_token: '' };
 	let editSubmitting = false;
 
 	let activeTab = 'accounts';
@@ -224,7 +224,7 @@
 	});
 
 	// ── Accounts ──
-	function startEdit(acc: any) { editingId = acc.id; editState = { name: acc.name, token: '', channel_id: acc.channel_id || '' }; confirmDeleteId = null; }
+	function startEdit(acc: any) { editingId = acc.id; editState = { name: acc.name, token: '', channel_id: acc.channel_id || '', upload_token: '' }; confirmDeleteId = null; }
 	function cancelEdit() { editingId = null; }
 
 	async function saveEdit(id: string) {
@@ -232,6 +232,7 @@
 		const payload: Record<string, string> = { name: editState.name };
 		if (editState.token) payload.token = editState.token;
 		if (editState.channel_id) payload.channel_id = editState.channel_id;
+		if (editState.upload_token) payload.upload_token = editState.upload_token;
 		try {
 			const res = await apiFetch(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
 			if (!res.ok) { const d = await res.json(); error = d.detail || 'Update failed'; return; }
@@ -294,10 +295,10 @@
 		if (!vkName || !vkToken) { error = 'Fill VK fields'; return; }
 		submitting = true; error = ''; success = '';
 		try {
-			const res = await apiFetch('/api/accounts/vk', { method: 'POST', body: JSON.stringify({ name: vkName, access_token: vkToken, group_id: vkGroupId || null }) });
+			const res = await apiFetch('/api/accounts/vk', { method: 'POST', body: JSON.stringify({ name: vkName, access_token: vkToken, group_id: vkGroupId || null, user_token: vkUserToken || null }) });
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
-			success = 'VK подключён!'; vkName = ''; vkToken = ''; vkGroupId = ''; await loadAccounts();
+			success = 'VK подключён!'; vkName = ''; vkToken = ''; vkGroupId = ''; vkUserToken = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -450,6 +451,9 @@
 								<input bind:value={editState.name} placeholder="Название" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
 								<input bind:value={editState.token} placeholder="Новый токен (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
 								<input bind:value={editState.channel_id} placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+								{#if acc.platform === 'vk'}
+									<input bind:value={editState.upload_token} placeholder="Ключ пользователя для картинок (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
+								{/if}
 								<div class="flex gap-2 mt-1">
 									<button on:click={() => saveEdit(acc.id)} disabled={editSubmitting} class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg transition-colors font-medium">{editSubmitting ? 'Сохраняю...' : 'Сохранить'}</button>
 									<button on:click={cancelEdit} class="flex-1 py-2 text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors">Отмена</button>
@@ -538,6 +542,7 @@
 					<input bind:value={vkName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
 					<input bind:value={vkToken} placeholder="Ключ доступа сообщества" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
 					<input bind:value={vkGroupId} placeholder="Имя или ID сообщества (e.g. my_group)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
+					<input bind:value={vkUserToken} placeholder="Ключ доступа пользователя (для картинок, необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
 					<button on:click={addVK} disabled={submitting} class="bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} VK</button>
 					<details class="text-xs text-gray-500 mt-1">
 						<summary class="cursor-pointer hover:text-gray-300">Как получить ключ доступа сообщества?</summary>
@@ -546,6 +551,17 @@
 							<li>Отметь права: <b>Управление, Стена, Фотографии</b> → создай ключ.</li>
 							<li>Скопируй ключ в поле выше и впиши короткое имя сообщества (числовой ID подставится автоматически).</li>
 						</ol>
+					</details>
+					<details class="text-xs text-gray-500 mt-1">
+						<summary class="cursor-pointer hover:text-gray-300">Зачем «Ключ доступа пользователя»? (нужен для картинок)</summary>
+						<div class="ml-1 mt-2 space-y-1 text-gray-400">
+							<p>Текстовые посты работают с ключом сообщества. Но VK не разрешает ключу <b>сообщества</b> загружать фото на стену (ошибка 27) — для постов <b>с картинкой</b> нужен ключ <b>пользователя</b>-администратора сообщества.</p>
+							<ol class="list-decimal ml-4 space-y-1">
+								<li>Получи пользовательский токен с правами <b>photos, wall, groups, offline</b> (например через «VK Admin» / vkhost — приложение Standalone, implicit-flow на oauth.vk.com).</li>
+								<li>Вставь его в это поле. Он хранится зашифрованным и используется только для загрузки изображений.</li>
+							</ol>
+							<p class="text-gray-500">Важно: токен с правом <b>offline</b> работает с сервера (не привязан к одному IP) — токены «VK Admin» / Kate Mobile обычно подходят. Можно оставить пустым — тогда сообщество публикует только текст.</p>
+						</div>
 					</details>
 				</div>
 			</div>
