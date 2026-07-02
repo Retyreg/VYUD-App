@@ -38,6 +38,12 @@ Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
 
 ---
 
+## 📘 Admin Guide
+
+Connecting/reconnecting channels, VK's two-token setup (community token vs.
+upload token), and troubleshooting — see
+[`docs/ADMIN_ONBOARDING.md`](docs/ADMIN_ONBOARDING.md) (RU).
+
 ## 🚀 Deploy (VPS)
 
 > All commands run **on the server** (`ssh root@<server-ip>`), not on your local machine.
