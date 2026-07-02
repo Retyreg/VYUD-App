@@ -109,6 +109,20 @@ const translations: Record<Lang, Record<string, string>> = {
 		'loading': 'Загрузка...',
 		'chars': 'символов',
 		'selectAccount': '— Выберите аккаунт —',
+		// Post management modal
+		'modal.close': 'Закрыть',
+		'modal.readonly': 'Этот пост уже в работе и доступен только для чтения.',
+		'modal.content': 'Текст поста',
+		'modal.chars': 'символов',
+		'modal.schedule': 'Дата и время публикации',
+		'modal.save': 'Сохранить',
+		'modal.publishNow': 'Опубликовать сейчас',
+		'modal.toDraft': 'В черновик',
+		'modal.delete': 'Удалить',
+		'modal.deleteConfirm': 'Удалить этот пост? Действие необратимо.',
+		'modal.deleteYes': 'Да, удалить',
+		'modal.deleteCancel': 'Отмена',
+		'modal.publishFailed': 'Не удалось опубликовать. Попробуйте позже.',
 	},
 	en: {
 		// Nav
@@ -205,6 +219,20 @@ const translations: Record<Lang, Record<string, string>> = {
 		'loading': 'Loading...',
 		'chars': 'characters',
 		'selectAccount': '— Select account —',
+		// Post management modal
+		'modal.close': 'Close',
+		'modal.readonly': 'This post is already in progress and is read-only.',
+		'modal.content': 'Post text',
+		'modal.chars': 'characters',
+		'modal.schedule': 'Publish date & time',
+		'modal.save': 'Save',
+		'modal.publishNow': 'Publish now',
+		'modal.toDraft': 'Move to draft',
+		'modal.delete': 'Delete',
+		'modal.deleteConfirm': 'Delete this post? This cannot be undone.',
+		'modal.deleteYes': 'Yes, delete',
+		'modal.deleteCancel': 'Cancel',
+		'modal.publishFailed': 'Publishing failed. Please try again later.',
 	}
 };
 
