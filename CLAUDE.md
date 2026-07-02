@@ -271,9 +271,15 @@ ssh root@188.116.20.174 '
 
 ### Healthcheck
 ```bash
-curl -s https://publisher.vyud.tech/api/health
+# ВАЖНО: путь /health, НЕ /api/health (последний отдаёт 404 {"detail":"Not Found"})
+sleep 5 && curl -s https://publisher.vyud.tech/health   # → {"status":"ok","version":...}
 curl -s http://188.116.20.174:8000/api/ai/models | jq
 ```
+> После `systemctl restart publisher-api` uvicorn+APScheduler поднимаются несколько
+> секунд — немедленный curl может словить временный nginx **502**. Дай `sleep 5`.
+> Frontend: команды деплоя выполняй **из любой папки** через абсолютный путь
+> `cd /root/publisher_app/frontend~` — если ты уже внутри `frontend~`, голый
+> `cd frontend~` падает и рвёт цепочку `&&` (сборка молча не выполняется).
 
 ### Логи
 ```bash
@@ -374,7 +380,20 @@ ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend ngin
 - Если есть риски → назови их прямо + альтернатива
 - Если идея плохая → скажи честно, объясни почему, дай лучший путь
 
+### Ветки и база кода (ПРОЧИТАЙ ПЕРЕД ЛЮБОЙ ФИЧЕЙ)
+Источник правды один — **`origin/main`**. На машине лежит несколько устаревших
+клонов/веток (`~/vyud-backend`, `~/VYUD-AI-Scheduler` feature/automation,
+`feat/prod-uncommitted-wip` и т.п.) — они **НЕ прод** и расходятся с trunk.
+1. Всегда: `git fetch origin` → ветку режь от `origin/main`, не от локальной копии.
+2. Перед тем как что-то строить или деплоить — **сверь реальный прод по SSH**:
+   `ssh root@188.116.20.174 'cd /root/publisher_app && git log --oneline -1 && wc -l backend/services/scheduler.py'`.
+   Сервер может отставать от `origin/main` на пару коммитов — это норм, но база для
+   работы = `origin/main`, а не случайный локальный чекаут.
+3. Прежде чем реализовывать фичу — проверь, нет ли её УЖЕ на trunk (grep по
+   эндпоинтам/компонентам). Половина «новой» работы может быть уже в проде.
+
 ### Чего НЕ делать
+- ❌ НЕ ветвиться от локальных копий репо — только от `origin/main` после `git fetch` (см. выше)
 - ❌ НЕ предлагать Prisma, Next.js, Temporal или NestJS — наш стек зафиксирован
 - ❌ НЕ возвращаться к Supabase Python SDK без явного запроса
 - ❌ НЕ писать маркетинговые тексты / копирайтинг / UX-копи (это зона партнёра)
