@@ -13,7 +13,10 @@ Required env:
   VK_CLIENT_ID, VK_CLIENT_SECRET
 Optional env:
   VK_REDIRECT_URI  (default https://publisher.vyud.tech/api/accounts/vk/callback)
-  VK_SCOPES        (default "wall,groups,offline")
+  VK_SCOPES        (default "photos,wall,groups,offline")
+
+`photos` is required so the minted user token can run the photos.getWallUpload-
+Server / saveWallPhoto chain for image posts. Prod may override via the env var.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ CLIENT_SECRET = os.getenv("VK_CLIENT_SECRET", "")
 REDIRECT_URI = os.getenv(
     "VK_REDIRECT_URI", "https://publisher.vyud.tech/api/accounts/vk/callback"
 )
-SCOPES = os.getenv("VK_SCOPES", "wall,groups,offline")
+SCOPES = os.getenv("VK_SCOPES", "photos,wall,groups,offline")
 API_VERSION = "5.199"
 
 _AUTH_URL = "https://oauth.vk.com/authorize"
