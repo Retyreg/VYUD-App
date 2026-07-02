@@ -51,7 +51,7 @@ PACKAGES: dict[str, Package] = {
 CREDIT_COSTS: dict[str, int] = {
     "ai_generate": 1,        # one AI post generation
     "content_plan_day": 1,   # per day of a generated content plan
-    "image": 5,              # one Replicate/FLUX image (≈ several text gens in real cost)
+    "image": 5,              # one Imagen image (≈ several text gens in real cost)
     "publish": 1,            # publish a post now
     "schedule": 1,           # schedule a post
     "analytics_refresh": 2,  # trigger a live metrics refresh
