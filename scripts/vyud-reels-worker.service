@@ -1,0 +1,21 @@
+# Reels Studio worker — transcription (faster-whisper) + render (ffmpeg).
+# Install: cp scripts/vyud-reels-worker.service /etc/systemd/system/
+#          systemctl daemon-reload && systemctl enable --now vyud-reels-worker
+[Unit]
+Description=VYUD Publisher Reels Studio worker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/publisher_app/backend
+EnvironmentFile=/root/publisher_app/backend/.env
+ExecStart=/root/publisher_app/backend/venv/bin/python reels_worker.py
+Restart=always
+RestartSec=5
+# Whisper + ffmpeg are memory-hungry; keep the worker from starving the API.
+MemoryHigh=2G
+MemoryMax=3G
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

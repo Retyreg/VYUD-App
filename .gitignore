@@ -15,3 +15,4 @@ frontend~/build/
 frontend~/node_modules/
 
 backend/.env.save
+backend/.venv-test/
