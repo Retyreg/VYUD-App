@@ -154,8 +154,13 @@ async def confirm_upload(job_id: str, authorization: Optional[str] = Header(None
     if job["status"] not in ("created", "uploaded"):
         raise HTTPException(status_code=409, detail=f"Job is already '{job['status']}'")
 
-    if not await storage.object_exists(job["source_url"]):
+    # Check the REAL uploaded object: the size declared to /upload is
+    # client-controlled, and the bytes went browser -> Storage directly.
+    info = await storage.object_info(job["source_url"])
+    if not info["exists"]:
         raise HTTPException(status_code=400, detail="Source file not found in storage")
+    if info["size"] is not None and info["size"] > MAX_SOURCE_MB * 1024 * 1024:
+        raise HTTPException(status_code=400, detail=f"File too large. Max {MAX_SOURCE_MB}MB")
 
     return await _patch_job(job_id, token, {"status": "uploaded", "error": None},
                             require_status=["created", "uploaded"])
@@ -193,6 +198,17 @@ class ConfigureRequest(BaseModel):
     music_url: Optional[str] = None
 
 
+def _validate_music_key(music_url: str, user_id: str) -> None:
+    """music_url is a Storage key the worker downloads with the SERVICE key
+    (bypasses RLS) — restrict it to the caller's own reels/ namespace so it
+    can't be pointed at another user's objects."""
+    if ".." in music_url or not music_url.startswith(f"reels/{user_id}/"):
+        raise HTTPException(
+            status_code=400,
+            detail="music_url must be a storage key inside your reels/ folder",
+        )
+
+
 @router.post("/{job_id}/configure")
 async def configure_and_render(
     job_id: str,
@@ -214,6 +230,8 @@ async def configure_and_render(
         and body.trim_end_sec <= body.trim_start_sec
     ):
         raise HTTPException(status_code=400, detail="trim_end_sec must be after trim_start_sec")
+    if body.music_url:
+        _validate_music_key(body.music_url, job["user_id"])
 
     fields = {k: v for k, v in body.model_dump().items() if v is not None}
     fields.update({"status": "render_queued", "error": None})
@@ -258,6 +276,15 @@ async def to_post(
     job = await _get_owned_job(job_id, token)
     if job["status"] != "done" or not job.get("output_url"):
         raise HTTPException(status_code=409, detail="Reel is not rendered yet")
+
+    # Same guards as posts.py::create_post — a reel must never be attached to
+    # (and later auto-published through) someone else's account.
+    from routers.posts import _assert_account_owned, _require_future
+
+    if body.account_id:
+        await _assert_account_owned(body.account_id, user_id)
+    if body.scheduled_at:
+        _require_future(body.scheduled_at)
 
     post_payload: Dict[str, Any] = {
         "user_id": user_id,

@@ -179,12 +179,107 @@ def test_render_from_failed_requeues(monkeypatch):
     assert resp.json()["status"] == "render_queued"
 
 
+def test_configure_rejects_foreign_music_key(monkeypatch):
+    _rest_with_job(monkeypatch, _job(status="range"))
+    for bad in ("reels/other-user/j2/music.mp3", "reels/test-user/../other-user/x.mp3"):
+        resp = client.post(
+            "/api/reels/job-1/configure",
+            headers=AUTH,
+            json={"music_url": bad},
+        )
+        assert resp.status_code == 400, bad
+
+
+def test_configure_accepts_own_music_key(monkeypatch):
+    _rest_with_job(monkeypatch, _job(status="range"))
+    resp = client.post(
+        "/api/reels/job-1/configure",
+        headers=AUTH,
+        json={"music_url": "reels/test-user/job-1/music.mp3"},
+    )
+    assert resp.status_code == 200
+
+
+# --- ingest ------------------------------------------------------------------
+
+def test_ingest_rejects_oversized_real_object(monkeypatch):
+    _rest_with_job(monkeypatch, _job(status="created"))
+
+    async def _info(key):
+        return {"exists": True, "size": 600 * 1024 * 1024}
+
+    monkeypatch.setattr("routers.reels.storage.object_info", _info)
+    resp = client.post("/api/reels/job-1/ingest", headers=AUTH)
+    assert resp.status_code == 400
+    assert "too large" in resp.json()["detail"].lower()
+
+
+def test_ingest_accepts_valid_object(monkeypatch):
+    _rest_with_job(monkeypatch, _job(status="created"))
+
+    async def _info(key):
+        return {"exists": True, "size": 1024}
+
+    monkeypatch.setattr("routers.reels.storage.object_info", _info)
+    resp = client.post("/api/reels/job-1/ingest", headers=AUTH)
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "uploaded"
+
+
 # --- to-post ----------------------------------------------------------------
 
 def test_to_post_requires_done(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="range"))
     resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={})
     assert resp.status_code == 409
+
+
+def test_to_post_rejects_foreign_account(monkeypatch):
+    """A reel must never be attachable to another user's account (same guard
+    as posts.py::create_post)."""
+    job = _job(status="done", output_url="https://cdn/reels/output.mp4")
+    _rest_with_job(monkeypatch, job)
+
+    async def _deny(account_id, user_id):
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=403, detail="Account not found or not yours")
+
+    monkeypatch.setattr("routers.posts._assert_account_owned", _deny)
+    resp = client.post(
+        "/api/reels/job-1/to-post",
+        headers=AUTH,
+        json={"account_id": "someone-elses-account"},
+    )
+    assert resp.status_code == 403
+
+
+def test_to_post_checks_account_ownership_before_insert(monkeypatch):
+    job = _job(status="done", output_url="https://cdn/reels/output.mp4")
+    checked = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/rest/v1/reel_jobs") and request.method == "GET":
+            return httpx.Response(200, json=[job])
+        if path.endswith("/rest/v1/posts") and request.method == "POST":
+            assert checked.get("ok"), "posts insert happened before ownership check"
+            return httpx.Response(201, json=[{"id": "post-9", "status": "draft"}])
+        if path.endswith("/rest/v1/reel_jobs") and request.method == "PATCH":
+            return httpx.Response(200, json=[job])
+        raise AssertionError(f"unexpected {request.method} {path}")
+
+    _patch_rest(monkeypatch, handler)
+
+    async def _allow(account_id, user_id):
+        assert account_id == "acc-1"
+        assert user_id == "test-user"
+        checked["ok"] = True
+
+    monkeypatch.setattr("routers.posts._assert_account_owned", _allow)
+    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={"account_id": "acc-1"})
+    assert resp.status_code == 200
+    assert checked.get("ok")
 
 
 def test_to_post_creates_draft_with_video_media(monkeypatch):

@@ -5,6 +5,7 @@ presets are just alternative dicts. Unknown keys are ignored; missing keys
 fall back to the brand defaults below.
 """
 
+import re
 from typing import Any, Dict
 
 # Output canvas — vertical Reels.
@@ -36,13 +37,62 @@ DEFAULT_THEME: Dict[str, Any] = {
 }
 
 
+_HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+# Font names may contain letters, digits, spaces and hyphens — never ASS
+# syntax characters (',' separates Style fields, '{'/'}' open override blocks).
+_SAFE_FONT = re.compile(r"^[\w \-]{1,64}$")
+
+_NUMERIC_BOUNDS = {
+    "font_size": (12, 300),
+    "outline": (0, 20),
+    "shadow": (0, 20),
+    "words_per_line": (1, 6),
+    "bottom_margin_pct": (0.0, 0.5),
+    "hook_font_size": (12, 300),
+    "hook_duration_sec": (0.5, 10.0),
+    "hook_top_margin_pct": (0.0, 0.5),
+}
+_COLOR_KEYS = {"text_color", "active_color", "outline_color", "hook_text_color", "hook_bg_color"}
+
+
+def _sanitize(key: str, value: Any) -> Any:
+    """Return a safe value for a theme key, or None to keep the default.
+
+    Theme values are interpolated into the ASS [V4+ Styles] block, so a stray
+    comma or newline would corrupt the style line (or inject new ASS lines).
+    Invalid values silently fall back to the brand default — a bad theme must
+    not permanently fail a job.
+    """
+    if key in _NUMERIC_BOUNDS:
+        lo, hi = _NUMERIC_BOUNDS[key]
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return None
+        if not (lo <= num <= hi):
+            return None
+        return int(num) if isinstance(lo, int) else num
+    if key in _COLOR_KEYS:
+        return value if isinstance(value, str) and _HEX_COLOR.match(value) else None
+    if key == "font":
+        return value if isinstance(value, str) and _SAFE_FONT.match(value) else None
+    if key == "bold":
+        return bool(value)
+    return None
+
+
 def resolve_theme(theme: Any) -> Dict[str, Any]:
-    """Merge a stored (possibly partial/None) theme over the brand defaults."""
+    """Merge a stored (possibly partial/None) theme over the brand defaults.
+
+    Every user-supplied value is validated/sanitized; anything malformed is
+    replaced by the brand default."""
     merged = dict(DEFAULT_THEME)
     if isinstance(theme, dict):
         for key, value in theme.items():
             if key in merged and value is not None:
-                merged[key] = value
+                safe = _sanitize(key, value)
+                if safe is not None:
+                    merged[key] = safe
     return merged
 
 

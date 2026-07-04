@@ -35,7 +35,10 @@ logging.basicConfig(
 logger = logging.getLogger("reels_worker")
 
 POLL_SEC = float(os.getenv("REELS_POLL_SEC", "5"))
-STALE_MINUTES = int(os.getenv("REELS_STALE_MINUTES", "30"))
+# The sweep must never reset a job whose ffmpeg is still legitimately running,
+# so keep it comfortably above the render timeout.
+_RENDER_TIMEOUT_MIN = int(os.getenv("REELS_RENDER_TIMEOUT_SEC", "1800")) // 60
+STALE_MINUTES = max(int(os.getenv("REELS_STALE_MINUTES", "45")), _RENDER_TIMEOUT_MIN + 15)
 SWEEP_EVERY_LOOPS = 12  # sweep roughly once a minute at the default poll
 
 

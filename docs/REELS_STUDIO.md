@@ -52,7 +52,7 @@ reels_worker (отдельный процесс, systemd):
 | `WHISPER_DEVICE` | `cpu` | `cuda` при наличии GPU |
 | `WHISPER_COMPUTE_TYPE` | `int8` | `float16` на GPU |
 | `REELS_POLL_SEC` | `5` | период опроса очереди воркером |
-| `REELS_STALE_MINUTES` | `30` | таймаут зависших in-flight джобов |
+| `REELS_STALE_MINUTES` | `45` (мин. render-timeout+15) | таймаут зависших in-flight джобов |
 | `REELS_MAX_SOURCE_MB` | `500` | лимит исходника |
 | `REELS_RENDER_TIMEOUT_SEC` | `1800` | таймаут ffmpeg |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg`/`ffprobe` | переопределение бинарников |

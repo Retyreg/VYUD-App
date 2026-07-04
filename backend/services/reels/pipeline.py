@@ -81,9 +81,15 @@ async def render_stage(job: Dict[str, Any]) -> Dict[str, Any]:
         await storage.download_to(job["source_url"], src)
 
         music = None
-        if job.get("music_url"):
+        music_key = job.get("music_url")
+        if music_key:
+            # Defense-in-depth (the router validates too): the worker downloads
+            # with the service key, so never touch keys outside the job owner's
+            # namespace.
+            if ".." in music_key or not music_key.startswith(f"reels/{job['user_id']}/"):
+                raise RuntimeError(f"music_url outside owner namespace: {music_key!r}")
             music = os.path.join(tmp, "music")
-            await storage.download_to(job["music_url"], music)
+            await storage.download_to(music_key, music)
 
         probe_raw = await asyncio.to_thread(_run, build_probe_cmd(src), 120)
         probe = parse_probe_output(probe_raw)

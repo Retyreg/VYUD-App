@@ -47,13 +47,22 @@ async def create_signed_upload_url(key: str) -> Dict[str, Any]:
     return {"upload_url": f"{_base_url()}/storage/v1/{path}", "key": key}
 
 
-async def object_exists(key: str) -> bool:
+async def object_info(key: str) -> Dict[str, Any]:
+    """{"exists": bool, "size": int|None} — size from the real object, not
+    anything the client declared."""
     async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.get(
-            f"{_base_url()}/storage/v1/object/info/authenticated/{BUCKET}/{key}",
+        resp = await client.head(
+            f"{_base_url()}/storage/v1/object/authenticated/{BUCKET}/{key}",
             headers=_service_headers(),
         )
-    return resp.is_success
+    if not resp.is_success:
+        return {"exists": False, "size": None}
+    length = resp.headers.get("Content-Length")
+    return {"exists": True, "size": int(length) if length and length.isdigit() else None}
+
+
+async def object_exists(key: str) -> bool:
+    return (await object_info(key))["exists"]
 
 
 async def download_to(key: str, dest_path: str) -> None:
