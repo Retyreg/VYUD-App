@@ -80,7 +80,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import accounts, admin, ai, analytics, api_keys, auth, media, posts, prompts  # noqa: E402 — env must be loaded first via load_dotenv() above
+from routers import accounts, admin, ai, analytics, api_keys, auth, media, posts, prompts, reels  # noqa: E402 — env must be loaded first via load_dotenv() above
 from payments.routes_credits import router as credits_router  # noqa: E402
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -90,6 +90,7 @@ app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(prompts.router, prefix="/api/prompts", tags=["prompts"])
 app.include_router(api_keys.router, prefix="/api/api-keys", tags=["api-keys"])
 app.include_router(media.router, prefix="/api/media", tags=["media"])
+app.include_router(reels.router, prefix="/api/reels", tags=["reels"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(credits_router)  # /api/credits/* + /api/telegram/webhook

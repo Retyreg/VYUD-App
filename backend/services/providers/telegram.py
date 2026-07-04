@@ -11,6 +11,15 @@ from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
+# Reels Studio attaches rendered MP4s through the same image_url field posts
+# have always used; Telegram needs sendVideo instead of sendPhoto for these.
+_VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".webm")
+
+
+def _is_video_url(url: str) -> bool:
+    path = url.split("?", 1)[0].split("#", 1)[0].lower()
+    return path.endswith(_VIDEO_EXTENSIONS)
+
 
 class TelegramProvider(SocialProvider):
     def __init__(self, bot_token: str, channel_id: str) -> None:
@@ -35,8 +44,22 @@ class TelegramProvider(SocialProvider):
         # text always post. Telegram still auto-links URLs in escaped text.
         safe_content = html.escape(content or "")
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            if image_url:
+        # Telegram fetches videos by URL server-side; a rendered Reel takes
+        # longer than a photo, so give that call more room.
+        is_video = bool(image_url) and _is_video_url(image_url)
+        async with httpx.AsyncClient(timeout=120.0 if is_video else 30.0) as client:
+            if is_video:
+                resp = await client.post(
+                    f"{base_url}/sendVideo",
+                    json={
+                        "chat_id": self.channel_id,
+                        "video": image_url,
+                        "caption": safe_content,
+                        "parse_mode": "HTML",
+                        "supports_streaming": True,
+                    },
+                )
+            elif image_url:
                 resp = await client.post(
                     f"{base_url}/sendPhoto",
                     json={
