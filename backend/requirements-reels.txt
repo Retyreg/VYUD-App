@@ -1,0 +1,4 @@
+# Reels Studio worker dependencies (backend/reels_worker.py only).
+# The API process does NOT need these — keep them out of requirements.txt so
+# uvicorn deploys stay slim. ffmpeg (with libass) must be installed on the OS.
+faster-whisper>=1.0.0
