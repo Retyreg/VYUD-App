@@ -281,8 +281,12 @@ async def to_post(
     # (and later auto-published through) someone else's account.
     from routers.posts import _assert_account_owned, _require_future
 
-    if body.account_id:
-        await _assert_account_owned(body.account_id, user_id)
+    # An account-less post falls back to the env bot/channel at publish time —
+    # empty in prod, so publishing fails with a cryptic Telegram 400. Require
+    # an explicit channel choice.
+    if not body.account_id:
+        raise HTTPException(status_code=400, detail="account_id is required — choose a channel")
+    await _assert_account_owned(body.account_id, user_id)
     if body.scheduled_at:
         _require_future(body.scheduled_at)
 
@@ -293,8 +297,7 @@ async def to_post(
         "status": "scheduled" if body.scheduled_at else "draft",
         "image_url": job["output_url"],
     }
-    if body.account_id:
-        post_payload["account_id"] = body.account_id
+    post_payload["account_id"] = body.account_id
     if body.scheduled_at:
         post_payload["scheduled_at"] = body.scheduled_at
 

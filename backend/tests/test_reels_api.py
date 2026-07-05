@@ -234,6 +234,15 @@ def test_to_post_requires_done(monkeypatch):
     assert resp.status_code == 409
 
 
+def test_to_post_requires_account(monkeypatch):
+    """An account-less post would fall back to the (empty) env bot/channel at
+    publish time and die with a cryptic Telegram 400 — reject it upfront."""
+    _rest_with_job(monkeypatch, _job(status="done", output_url="https://cdn/reels/output.mp4"))
+    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={})
+    assert resp.status_code == 400
+    assert "account" in resp.json()["detail"].lower()
+
+
 def test_to_post_rejects_foreign_account(monkeypatch):
     """A reel must never be attachable to another user's account (same guard
     as posts.py::create_post)."""
@@ -299,7 +308,11 @@ def test_to_post_creates_draft_with_video_media(monkeypatch):
 
     _patch_rest(monkeypatch, handler)
 
-    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={})
+    async def _allow(account_id, user_id):
+        return None
+
+    monkeypatch.setattr("routers.posts._assert_account_owned", _allow)
+    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={"account_id": "acc-1"})
     assert resp.status_code == 200
     assert resp.json() == {"post_id": "post-9", "status": "draft"}
     # The reel plugs into the existing media mechanism: video URL in image_url.

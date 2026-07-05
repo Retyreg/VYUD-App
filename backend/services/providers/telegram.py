@@ -79,10 +79,19 @@ class TelegramProvider(SocialProvider):
                     },
                 )
 
-        resp.raise_for_status()
-        result = resp.json()
+        # Telegram returns its error text in the JSON body even on 4xx —
+        # surface it instead of a bare raise_for_status(), so posts.last_error
+        # says e.g. "chat_id is empty" rather than just "400 Bad Request".
+        try:
+            result = resp.json()
+        except ValueError:
+            resp.raise_for_status()
+            raise ValueError(f"Telegram API returned non-JSON (HTTP {resp.status_code})")
         if not result.get("ok"):
-            raise ValueError(f"Telegram API error: {result.get('description', 'Unknown')}")
+            raise ValueError(
+                f"Telegram API error (HTTP {resp.status_code}): "
+                f"{result.get('description', 'Unknown')}"
+            )
 
         message_id = result.get("result", {}).get("message_id")
         platform_post_id = str(message_id) if message_id else None

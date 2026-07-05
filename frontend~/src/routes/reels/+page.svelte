@@ -24,7 +24,11 @@
 		created_at: string;
 	};
 
+	type Account = { id: string; name: string; platform: string };
+
 	let jobs: ReelJob[] = [];
+	let accounts: Account[] = [];
+	let accountId = '';
 	let selected: ReelJob | null = null;
 	let error = '';
 	let success = '';
@@ -48,6 +52,10 @@
 	const ACTIVE = ['created', 'uploaded', 'transcribing', 'render_queued', 'rendering'];
 
 	onMount(async () => {
+		try {
+			const res = await apiFetch('/api/accounts/');
+			if (res.ok) accounts = await res.json();
+		} catch {}
 		await refresh();
 		pollTimer = setInterval(async () => {
 			if (jobs.some((j) => ACTIVE.includes(j.status))) await refresh();
@@ -70,6 +78,10 @@
 			}
 		} catch {}
 	}
+
+	// V1: only Telegram can post video attachments, so the picker is TG-only.
+	$: tgAccounts = accounts.filter((a) => a.platform === 'telegram');
+	$: if (!accountId && tgAccounts.length === 1) accountId = tgAccounts[0].id;
 
 	function isConfigurable(j: ReelJob | null) {
 		return !!j && ['range', 'done', 'failed'].includes(j.status);
@@ -198,11 +210,12 @@
 	async function toPost() {
 		if (!selected) return;
 		error = ''; success = '';
+		if (!accountId) { error = $t('reels.errNoAccount'); return; }
 		sendingToPost = true;
 		try {
 			const res = await apiFetch(`/api/reels/${selected.id}/to-post`, {
 				method: 'POST',
-				body: JSON.stringify({})
+				body: JSON.stringify({ account_id: accountId, platform: 'telegram' })
 			});
 			const data = await res.json();
 			if (!res.ok) { error = data.detail || 'Error'; return; }
@@ -368,10 +381,18 @@
 								<a href={selected.output_url} download class="px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-sm font-semibold transition-colors">
 									⬇️ {$t('reels.download')}
 								</a>
-								<button on:click={toPost} disabled={sendingToPost}
-									class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold transition-colors">
-									📮 {$t('reels.toPost')}
-								</button>
+								{#if tgAccounts.length > 0}
+									<select bind:value={accountId} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
+										<option value="">{$t('reels.chooseChannel')}</option>
+										{#each tgAccounts as acc}<option value={acc.id}>{acc.name}</option>{/each}
+									</select>
+									<button on:click={toPost} disabled={sendingToPost || !accountId}
+										class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold transition-colors">
+										📮 {$t('reels.toPost')}
+									</button>
+								{:else}
+									<span class="px-4 py-2.5 text-sm text-gray-500">{$t('reels.noTgAccounts')}</span>
+								{/if}
 							{/if}
 						</div>
 					</div>

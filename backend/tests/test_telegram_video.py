@@ -51,3 +51,23 @@ def test_publish_picks_telegram_method(monkeypatch, url, expected_method):
     assert calls[0][0].endswith(expected_method)
     if expected_method == "sendVideo":
         assert calls[0][1]["video"] == url
+
+
+def test_publish_surfaces_telegram_error_description(monkeypatch):
+    """A 4xx from Telegram must carry the description (e.g. 'chat_id is
+    empty') into the exception, so posts.last_error is actionable."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400, json={"ok": False, "description": "Bad Request: chat_id is empty"}
+        )
+
+    def factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return _REAL_ASYNC_CLIENT(*args, **kwargs)
+
+    monkeypatch.setattr("services.providers.telegram.httpx.AsyncClient", factory)
+
+    provider = TelegramProvider(bot_token="t", channel_id="")
+    with pytest.raises(ValueError, match="chat_id is empty"):
+        asyncio.run(provider.publish("hello", image_url="https://x.co/reel.mp4"))
