@@ -1,6 +1,6 @@
 """Factory for social platform providers."""
 
-from services.providers.base import PostResult, SocialProvider, StatsResult
+from services.providers.base import PartialPublishError, PostResult, SocialProvider, StatsResult
 from services.providers.instagram import InstagramProvider
 from services.providers.linkedin import LinkedInProvider
 from services.providers.telegram import TelegramProvider
@@ -28,6 +28,7 @@ __all__ = [
     "SocialProvider",
     "PostResult",
     "StatsResult",
+    "PartialPublishError",
     "TelegramProvider",
     "LinkedInProvider",
     "VKProvider",

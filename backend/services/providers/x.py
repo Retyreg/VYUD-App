@@ -18,7 +18,7 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider, StatsResult
+from services.providers.base import PartialPublishError, PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,14 @@ _LINK_RE = re.compile(r"https?://")
 
 _MAX_IMAGE_BYTES = 5 * 1024 * 1024  # X's image size cap
 _ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+_EXT_BY_TYPE = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}
+
+# Cap how long a single 429 honors X's Retry-After for. X's windows commonly
+# run 15 minutes; sleeping that long inside the scheduler's sequential,
+# single-instance publish loop would stall every other due post (any
+# platform) behind it. Past this cap, let the request fail and fall into the
+# normal retry/backoff state machine instead of blocking the shared tick.
+_MAX_RATE_LIMIT_WAIT_SECONDS = 30.0
 
 
 def _split_thread(content: str) -> "list[str]":
@@ -70,7 +78,7 @@ async def _request_with_backoff(
                     logger.error("X API error %s %s: %s", resp.status_code, url, resp.text[:300])
                 resp.raise_for_status()
                 return resp
-            wait = float(resp.headers.get("retry-after", delay))
+            wait = min(float(resp.headers.get("retry-after", delay)), _MAX_RATE_LIMIT_WAIT_SECONDS)
             logger.warning(
                 "X API 429 rate limited on %s, retrying in %.1fs (attempt %d/%d)",
                 url, wait, attempt + 1, max_attempts,
@@ -82,26 +90,32 @@ async def _request_with_backoff(
     return resp
 
 
-async def _download_image(image_url: str) -> bytes:
+async def _download_image(image_url: str) -> "tuple[bytes, str]":
+    """Returns (bytes, content_type). content_type is always one of
+    _ALLOWED_IMAGE_TYPES — callers must not guess it from a filename."""
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.get(image_url, follow_redirects=True)
     resp.raise_for_status()
     content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
-    if content_type and content_type not in _ALLOWED_IMAGE_TYPES:
-        raise ValueError(f"Unsupported image type for X upload: {content_type}")
+    if content_type not in _ALLOWED_IMAGE_TYPES:
+        raise ValueError(f"Unsupported image type for X upload: {content_type!r}")
     if len(resp.content) > _MAX_IMAGE_BYTES:
         raise ValueError(
             f"Image too large for X ({len(resp.content)} bytes > {_MAX_IMAGE_BYTES} limit)"
         )
-    return resp.content
+    return resp.content, content_type
 
 
-async def _upload_x_image_v2(access_token: str, image_bytes: bytes) -> str:
+def _image_filename(content_type: str) -> str:
+    return f"image.{_EXT_BY_TYPE.get(content_type, 'jpg')}"
+
+
+async def _upload_x_image_v2(access_token: str, image_bytes: bytes, content_type: str) -> str:
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
             _MEDIA_V2_URL,
             headers={"Authorization": f"Bearer {access_token}"},
-            files={"media": ("image.jpg", image_bytes)},
+            files={"media": (_image_filename(content_type), image_bytes, content_type)},
             data={"media_category": "tweet_image"},
         )
     if not resp.is_success:
@@ -114,12 +128,12 @@ async def _upload_x_image_v2(access_token: str, image_bytes: bytes) -> str:
     return str(media_id)
 
 
-async def _upload_x_image_v1(access_token: str, image_bytes: bytes) -> str:
+async def _upload_x_image_v1(access_token: str, image_bytes: bytes, content_type: str) -> str:
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
             _MEDIA_V1_URL,
             headers={"Authorization": f"Bearer {access_token}"},
-            files={"media": ("image.jpg", image_bytes)},
+            files={"media": (_image_filename(content_type), image_bytes, content_type)},
         )
     if not resp.is_success:
         logger.error("X media upload v1.1 error %s: %s", resp.status_code, resp.text[:300])
@@ -138,12 +152,12 @@ async def _upload_x_image(access_token: str, image_url: str) -> str:
     multipart shape on our API tier needs a real runtime check; the v1.1
     fallback is the well-established path if v2 4xxs.
     """
-    image_bytes = await _download_image(image_url)
+    image_bytes, content_type = await _download_image(image_url)
     try:
-        return await _upload_x_image_v2(access_token, image_bytes)
+        return await _upload_x_image_v2(access_token, image_bytes, content_type)
     except Exception as e:
         logger.warning("X media upload v2 failed (%s) — falling back to v1.1", e)
-        return await _upload_x_image_v1(access_token, image_bytes)
+        return await _upload_x_image_v1(access_token, image_bytes, content_type)
 
 
 class XProvider(SocialProvider):
@@ -205,11 +219,19 @@ class XProvider(SocialProvider):
                 )
                 if posted_ids:
                     # Don't lose the context of what already went out — surface
-                    # the thread's anchor id plus how far it got, alongside the error.
-                    return PostResult(
-                        platform_post_id=posted_ids[0],
-                        raw={"error": str(e), "posted_ids": posted_ids, "failed_at_index": i},
-                    )
+                    # the thread's anchor id plus how far it got. This MUST NOT
+                    # look like success: publish() is re-read-and-restarted
+                    # from scratch on any retry, so a "successful" PostResult
+                    # here would both hide the failure and, on retry, duplicate
+                    # every tweet that already posted.
+                    raise PartialPublishError(
+                        PostResult(
+                            platform_post_id=posted_ids[0],
+                            raw={"posted_ids": posted_ids, "failed_at_index": i},
+                        ),
+                        f"X thread failed at tweet {i + 1}/{len(parts)} after posting "
+                        f"{len(posted_ids)}: {e}",
+                    ) from e
                 raise
             posted_ids.append(tweet_id)
             prev_id = tweet_id
