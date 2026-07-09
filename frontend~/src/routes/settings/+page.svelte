@@ -47,6 +47,7 @@
 	let liName = ''; let liToken = ''; let liProfileId = '';
 	let vkName = ''; let vkToken = ''; let vkGroupId = ''; let vkUserToken = '';
 	let igName = ''; let igToken = ''; let igUserId = '';
+	let xName = ''; let xToken = ''; let xUsername = '';
 	let submitting = false;
 	let deletingId: string | null = null;
 	let confirmDeleteId: string | null = null;
@@ -131,9 +132,9 @@
 
 	$: if (activeTab === 'aikeys' && apiKeys.length === 0 && !loadingKeys) loadApiKeys();
 
-	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID' };
-	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500' };
-	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram'];
+	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID', x: 'Username' };
+	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900' };
+	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram', 'x'];
 	const GOAL_OPTIONS = [
 		{ value: '', label: '— Не задана —' },
 		{ value: 'build_audience',   label: 'Рост аудитории' },
@@ -219,7 +220,11 @@
 			else if (vk === 'nogroups') error = 'VK подключён, но у тебя нет сообществ с правами администратора.';
 			else if (vk) error = 'Не удалось подключить VK (' + vk + '). Попробуйте ещё раз.';
 
-			if (li || vk) history.replaceState({}, '', '/settings');
+			const x = params.get('x');
+			if (x === 'connected') success = 'X (Twitter) подключён через OAuth!';
+			else if (x) error = 'Не удалось подключить X (' + x + '). Попробуйте ещё раз.';
+
+			if (li || vk || x) history.replaceState({}, '', '/settings');
 		}
 	});
 
@@ -311,6 +316,34 @@
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
 			success = 'Instagram подключён!'; igName = ''; igToken = ''; igUserId = ''; await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { submitting = false; }
+	}
+
+	async function connectXOAuth() {
+		// OAuth flow: ask the backend for the consent URL (PKCE verifier + our
+		// user id are signed into the state) and navigate there. X redirects
+		// back to /settings?x=connected once the account is stored.
+		error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/x/oauth/start');
+			const d = await res.json();
+			if (!res.ok || !d.authorize_url) {
+				error = (typeof d.detail === 'string' && d.detail) || 'X OAuth недоступен';
+				return;
+			}
+			window.location.href = d.authorize_url;
+		} catch (e: any) { error = e.message; }
+	}
+
+	async function addX() {
+		if (!xName || !xToken) { error = 'Fill X fields'; return; }
+		submitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/x', { method: 'POST', body: JSON.stringify({ name: xName, access_token: xToken, username: xUsername || null }) });
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Error'; return; }
+			success = 'X подключён!'; xName = ''; xToken = ''; xUsername = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -582,6 +615,25 @@
 							<li><b>IG User ID</b>: запрос <code>GET graph.instagram.com/me?fields=user_id</code> с этим токеном.</li>
 						</ol>
 						<p class="mt-2 text-gray-500">Подключение в один клик появится после одобрения Meta App Review.</p>
+					</details>
+				</div>
+			</div>
+			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+				<h3 class="font-semibold text-gray-200 mb-4">✕ X (Twitter)</h3>
+				<div class="flex flex-col gap-3">
+					<button on:click={connectXOAuth} disabled={submitting} class="bg-gray-900 border border-gray-600 hover:bg-gray-800 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors flex items-center justify-center gap-2">
+						<span>🔗</span> Подключить через X (OAuth)
+					</button>
+					<p class="text-xs text-gray-500">Рекомендуется — токен живёт ~2ч и обновляется автоматически.</p>
+					<details class="text-xs text-gray-500">
+						<summary class="cursor-pointer hover:text-gray-300">Подключить вручную (access token)</summary>
+						<div class="flex flex-col gap-3 mt-3">
+							<input bind:value={xName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full"/>
+							<input bind:value={xToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full font-mono text-xs"/>
+							<input bind:value={xUsername} placeholder="Username (без @, необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full"/>
+							<p class="text-gray-500">Без OAuth refresh_token не сохраняется — токен (~2ч) придётся вставлять заново, пока аккаунт не переподключат через OAuth.</p>
+							<button on:click={addX} disabled={submitting} class="bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} X</button>
+						</div>
 					</details>
 				</div>
 			</div>

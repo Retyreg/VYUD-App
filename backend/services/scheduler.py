@@ -119,6 +119,62 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
         return account
 
 
+# Refresh an X token once it is within this many minutes of expiry. X access
+# tokens live only ~2h (vs LinkedIn's ~60 days), so this window has to be
+# short relative to the token lifetime, not the 1-day one LinkedIn uses.
+_X_REFRESH_WINDOW_MINUTES = 10
+
+
+async def _ensure_fresh_x_token(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Refresh an X access token that is expired or about to expire.
+
+    X rotates the refresh token on every use — the new one MUST be persisted
+    each time, or the account is bricked after the old refresh_token is
+    consumed. No-op for other platforms or when no refresh token is stored
+    (e.g. a manually-pasted token with no OAuth refresh available).
+    """
+    if account.get("platform") != "x":
+        return account
+    refresh_token = decrypt_or_plaintext(account.get("refresh_token"))
+    if not refresh_token:
+        return account
+
+    expires_at = account.get("token_expires_at")
+    needs_refresh = True
+    if expires_at:
+        try:
+            exp = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            needs_refresh = exp <= datetime.now(timezone.utc) + timedelta(
+                minutes=_X_REFRESH_WINDOW_MINUTES
+            )
+        except ValueError:
+            needs_refresh = True
+    if not needs_refresh:
+        return account
+
+    try:
+        from services import x_oauth
+
+        tokens = await x_oauth.refresh_access_token(refresh_token)
+        now = datetime.now(timezone.utc)
+        updates: Dict[str, Any] = {"token": encrypt(tokens["access_token"])}
+        if tokens.get("expires_in"):
+            updates["token_expires_at"] = (
+                now + timedelta(seconds=int(tokens["expires_in"]))
+            ).isoformat()
+            updates["expiry_alerted_at"] = None
+        # X always rotates the refresh token on use — persist it or the next
+        # refresh attempt fails with an already-consumed token.
+        if tokens.get("refresh_token"):
+            updates["refresh_token"] = encrypt(tokens["refresh_token"])
+        await _update_account(account["id"], updates)
+        logger.info("Refreshed X token for account %s", account.get("id"))
+        return {**account, **updates}
+    except Exception as e:
+        logger.warning("X token refresh failed for %s: %s", account.get("id"), e)
+        return account
+
+
 # Refresh an Instagram token once it is within this many days of expiry.
 _INSTAGRAM_REFRESH_WINDOW_DAYS = 10
 
@@ -176,6 +232,8 @@ async def _ensure_fresh_token(account: Dict[str, Any]) -> Dict[str, Any]:
         return await _ensure_fresh_linkedin_token(account)
     if platform == "instagram":
         return await _ensure_fresh_instagram_token(account)
+    if platform == "x":
+        return await _ensure_fresh_x_token(account)
     return account
 
 
@@ -250,7 +308,7 @@ async def _publish_post(post: Dict[str, Any]) -> None:
     if account_id:
         try:
             account = await _fetch_account(account_id)
-            # Renew an expiring token (LinkedIn/Instagram) before posting.
+            # Renew an expiring token (LinkedIn/Instagram/X) before posting.
             account = await _ensure_fresh_token(account)
         except Exception as e:
             logger.error("Failed to fetch account %s: %s", account_id, e)

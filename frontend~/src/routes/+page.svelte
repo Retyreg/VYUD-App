@@ -52,12 +52,14 @@
 		linkedin: 'bg-blue-700',
 		vk: 'bg-blue-400',
 		instagram: 'bg-pink-500',
+		x: 'bg-gray-900',
 	};
 	const PLATFORM_LABELS: Record<string, string> = {
 		telegram: 'TG',
 		linkedin: 'in',
 		vk: 'VK',
 		instagram: 'IG',
+		x: 'X',
 	};
 
 	async function loadPosts() {

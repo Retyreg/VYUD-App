@@ -5,12 +5,14 @@ from services.providers.instagram import InstagramProvider
 from services.providers.linkedin import LinkedInProvider
 from services.providers.telegram import TelegramProvider
 from services.providers.vk import VKProvider
+from services.providers.x import XProvider
 
 _REGISTRY: dict[str, type[SocialProvider]] = {
     "telegram": TelegramProvider,
     "linkedin": LinkedInProvider,
     "vk": VKProvider,
     "instagram": InstagramProvider,
+    "x": XProvider,
 }
 
 
@@ -30,5 +32,6 @@ __all__ = [
     "LinkedInProvider",
     "VKProvider",
     "InstagramProvider",
+    "XProvider",
     "get_provider",
 ]
