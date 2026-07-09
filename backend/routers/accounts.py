@@ -1,4 +1,4 @@
-"""Accounts router — manage Telegram / LinkedIn / VK / Instagram publishing accounts.
+"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X publishing accounts.
 
 IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 """
@@ -17,7 +17,7 @@ from pydantic import BaseModel
 # Resolve the caller's UUID from their JWT. Accounts hold publishing
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
-from services import linkedin_oauth, vk_oauth
+from services import linkedin_oauth, vk_oauth, x_oauth
 from services.encryption import encrypt
 from services.providers import get_provider
 
@@ -114,6 +114,13 @@ class InstagramAccount(BaseModel):
     name: str
     access_token: str
     ig_user_id: str
+
+
+class XAccount(BaseModel):
+    name: str
+    access_token: str
+    refresh_token: Optional[str] = None
+    username: Optional[str] = None
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -303,6 +310,75 @@ async def vk_oauth_callback(
         return RedirectResponse(f"{front}/settings?vk=error")
 
 
+@router.get("/x/oauth/start")
+async def x_oauth_start(authorization: Optional[str] = Header(None)):
+    """Return the X consent URL. The PKCE verifier and the caller's id are
+    packed into the signed state (Fernet-encrypted verifier) since there is no
+    server-side session across the browser redirect to /callback."""
+    if not x_oauth.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="X OAuth not configured (set X_CLIENT_ID / X_CLIENT_SECRET)",
+        )
+    user_id = await _get_user_id(authorization)
+    code_verifier, code_challenge = x_oauth.generate_pkce_pair()
+    state = x_oauth.sign_state(user_id, code_verifier)
+    return {"authorize_url": x_oauth.build_authorize_url(state, code_challenge)}
+
+
+@router.get("/x/callback")
+async def x_oauth_callback(
+    code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None
+):
+    """X redirects here after consent. Exchanges the code (+ PKCE verifier
+    recovered from state) for access/refresh tokens, stores the account, and
+    bounces back to Settings. Browser redirect (no JWT) — the user is trusted
+    via the signed state, same as the LinkedIn/VK callbacks."""
+    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+
+    if error or not code or not state:
+        return RedirectResponse(f"{front}/settings?x=error")
+    user_id, code_verifier = x_oauth.verify_state(state)
+    if not user_id or not code_verifier:
+        return RedirectResponse(f"{front}/settings?x=badstate")
+
+    try:
+        tokens = await x_oauth.exchange_code(code, code_verifier)
+        access = tokens["access_token"]
+        info = await x_oauth.fetch_userinfo(access)
+        username = info.get("username", "")
+
+        now = datetime.now(timezone.utc)
+        expires_in = tokens.get("expires_in")
+        expires_at = (
+            (now + timedelta(seconds=int(expires_in))).isoformat() if expires_in else None
+        )
+
+        payload = {
+            "platform": "x",
+            "name": f"@{username}" if username else (info.get("name") or "X"),
+            "token": encrypt(access),
+            "channel_id": username,
+            "user_id": user_id,
+            "refresh_token": encrypt(tokens["refresh_token"]) if tokens.get("refresh_token") else None,
+            "token_expires_at": expires_at,
+        }
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        return RedirectResponse(f"{front}/settings?x=connected")
+    except httpx.HTTPStatusError as e:
+        logger.error("X OAuth callback failed: %s — %s", e, e.response.text)
+        return RedirectResponse(f"{front}/settings?x=error")
+    except Exception as e:
+        logger.error("X OAuth callback failed: %s", e)
+        return RedirectResponse(f"{front}/settings?x=error")
+
+
 @router.post("/linkedin", response_model=Dict[str, Any], status_code=201)
 async def add_linkedin_account(account: LinkedInAccount, authorization: Optional[str] = Header(None)):
     payload = {
@@ -414,6 +490,41 @@ async def add_instagram_account(account: InstagramAccount, authorization: Option
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
     except Exception as e:
         logger.error("Error adding Instagram account: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/x", response_model=Dict[str, Any], status_code=201)
+async def add_x_account(account: XAccount, authorization: Optional[str] = Header(None)):
+    """Manual fallback for pasting an already-obtained X user-context token
+    (e.g. from a one-off OAuth Playground run) when the OAuth app isn't
+    approved yet. Without a refresh_token there is no auto-refresh — the
+    token (~2h lifetime) will need re-pasting until reconnected via OAuth."""
+    payload = {
+        "platform": "x",
+        "name": account.name,
+        "token": encrypt(account.access_token),
+        "channel_id": account.username or "",
+        "user_id": await _get_user_id(authorization),
+    }
+    if account.refresh_token:
+        payload["refresh_token"] = encrypt(account.refresh_token)
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        account_row = data[0] if isinstance(data, list) else data
+        await _check_one_account(account_row)
+        return account_row
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error adding X account: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error adding X account: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 

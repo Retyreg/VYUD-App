@@ -21,7 +21,8 @@
 	const PLATFORM_COLORS: Record<string, string> = {
 		telegram: 'bg-blue-500',
 		linkedin: 'bg-blue-700',
-		vk: 'bg-blue-400'
+		vk: 'bg-blue-400',
+		x: 'bg-gray-900'
 	};
 
 	// Local editable copies — never mutate the prop directly.
