@@ -27,6 +27,21 @@ class StatsResult:
         )
 
 
+class PartialPublishError(Exception):
+    """A multi-step publish (e.g. a thread) partially succeeded before failing.
+
+    Callers MUST NOT respond to this by blindly retrying publish() from
+    scratch — the content is re-read fresh from the DB and posted from step
+    one again, duplicating whatever already went out. Carries a PostResult so
+    the caller can still record what did publish (e.g. the thread's anchor
+    tweet id) instead of losing it.
+    """
+
+    def __init__(self, partial_result: PostResult, message: str) -> None:
+        self.partial_result = partial_result
+        super().__init__(message)
+
+
 class SocialProvider(ABC):
     """Uniform interface for posting to any social platform.
 

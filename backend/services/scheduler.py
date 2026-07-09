@@ -19,7 +19,7 @@ import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from services.encryption import decrypt_or_plaintext, encrypt
-from services.providers import get_provider
+from services.providers import PartialPublishError, get_provider
 
 logger = logging.getLogger(__name__)
 
@@ -62,14 +62,24 @@ async def _fetch_account(account_id: str) -> Dict[str, Any]:
     return rows[0] if rows else {}
 
 
-async def _update_account(account_id: str, data: Dict[str, Any]) -> None:
-    async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
-        await client.patch(
-            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
-            headers=_service_headers(),
-            params={"id": f"eq.{account_id}"},
-            json=data,
-        )
+async def _update_account(account_id: str, data: Dict[str, Any]) -> bool:
+    """Returns whether the write actually succeeded — callers that persist a
+    one-shot value (e.g. a rotated refresh_token) need to know, not just fire
+    and forget."""
+    try:
+        async with httpx.AsyncClient(timeout=_DB_TIMEOUT) as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                params={"id": f"eq.{account_id}"},
+                json=data,
+            )
+        if not resp.is_success:
+            logger.error("Update account %s -> %s: %s", account_id, resp.status_code, resp.text[:300])
+        return resp.is_success
+    except Exception as e:
+        logger.error("Failed to update account %s: %s", account_id, e)
+        return False
 
 
 async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any]:
@@ -116,6 +126,78 @@ async def _ensure_fresh_linkedin_token(account: Dict[str, Any]) -> Dict[str, Any
         return {**account, **updates}
     except Exception as e:
         logger.warning("LinkedIn token refresh failed for %s: %s", account.get("id"), e)
+        return account
+
+
+# Refresh an X token once it is within this many minutes of expiry. X access
+# tokens live only ~2h (vs LinkedIn's ~60 days), so this window has to be
+# short relative to the token lifetime, not the 1-day one LinkedIn uses.
+_X_REFRESH_WINDOW_MINUTES = 10
+
+
+async def _ensure_fresh_x_token(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Refresh an X access token that is expired or about to expire.
+
+    X rotates the refresh token on every use — the new one MUST be persisted
+    each time, or the account is bricked after the old refresh_token is
+    consumed. No-op for other platforms or when no refresh token is stored
+    (e.g. a manually-pasted token with no OAuth refresh available).
+    """
+    if account.get("platform") != "x":
+        return account
+    refresh_token = decrypt_or_plaintext(account.get("refresh_token"))
+    if not refresh_token:
+        return account
+
+    expires_at = account.get("token_expires_at")
+    needs_refresh = True
+    if expires_at:
+        try:
+            exp = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            needs_refresh = exp <= datetime.now(timezone.utc) + timedelta(
+                minutes=_X_REFRESH_WINDOW_MINUTES
+            )
+        except ValueError:
+            needs_refresh = True
+    if not needs_refresh:
+        return account
+
+    try:
+        from services import x_oauth
+
+        tokens = await x_oauth.refresh_access_token(refresh_token)
+        now = datetime.now(timezone.utc)
+        updates: Dict[str, Any] = {"token": encrypt(tokens["access_token"])}
+        if tokens.get("expires_in"):
+            updates["token_expires_at"] = (
+                now + timedelta(seconds=int(tokens["expires_in"]))
+            ).isoformat()
+            updates["expiry_alerted_at"] = None
+        # X always rotates the refresh token on use — persist it or the next
+        # refresh attempt fails with an already-consumed token.
+        if tokens.get("refresh_token"):
+            updates["refresh_token"] = encrypt(tokens["refresh_token"])
+
+        # X has just invalidated the OLD refresh_token server-side, so losing
+        # this write bricks auto-refresh for the account until it's manually
+        # reconnected. One immediate retry before giving up — cheap insurance
+        # against a single transient Supabase blip.
+        persisted = await _update_account(account["id"], updates)
+        if not persisted:
+            persisted = await _update_account(account["id"], updates)
+        if not persisted:
+            logger.error(
+                "X token refresh for account %s succeeded but FAILED TO PERSIST "
+                "after retry — the rotated refresh_token is now lost, so this "
+                "account's auto-refresh is broken until the user reconnects it",
+                account.get("id"),
+            )
+            return account
+
+        logger.info("Refreshed X token for account %s", account.get("id"))
+        return {**account, **updates}
+    except Exception as e:
+        logger.warning("X token refresh failed for %s: %s", account.get("id"), e)
         return account
 
 
@@ -176,6 +258,8 @@ async def _ensure_fresh_token(account: Dict[str, Any]) -> Dict[str, Any]:
         return await _ensure_fresh_linkedin_token(account)
     if platform == "instagram":
         return await _ensure_fresh_instagram_token(account)
+    if platform == "x":
+        return await _ensure_fresh_x_token(account)
     return account
 
 
@@ -250,7 +334,7 @@ async def _publish_post(post: Dict[str, Any]) -> None:
     if account_id:
         try:
             account = await _fetch_account(account_id)
-            # Renew an expiring token (LinkedIn/Instagram) before posting.
+            # Renew an expiring token (LinkedIn/Instagram/X) before posting.
             account = await _ensure_fresh_token(account)
         except Exception as e:
             logger.error("Failed to fetch account %s: %s", account_id, e)
@@ -268,6 +352,22 @@ async def _publish_post(post: Dict[str, Any]) -> None:
             "next_retry_at": None,
         })
         logger.info("Post %s published (platform_post_id=%s)", post_id, result.platform_post_id)
+
+    except PartialPublishError as e:
+        # A multi-step publish (e.g. a thread) posted some of its content
+        # before failing. NEVER route this through the normal retry path —
+        # retrying re-reads the same content and posts from step one again,
+        # duplicating whatever already went out. Mark it terminal-failed
+        # immediately instead, keeping the partial result's id so what did
+        # publish stays linked/visible rather than orphaned.
+        logger.error("Post %s partially published, marking terminal-failed: %s", post_id, e)
+        await _update_post(post_id, {
+            "status": "failed",
+            "platform_post_id": e.partial_result.platform_post_id,
+            "retry_count": MAX_RETRIES,
+            "next_retry_at": None,
+            "last_error": str(e)[:500],
+        })
 
     except Exception as e:
         logger.error("Failed to publish post %s: %s", post_id, e)
