@@ -15,6 +15,7 @@
 		language: string | null;
 		transcript: any;
 		hook_text: string | null;
+		caption_theme: { preset?: string; [key: string]: any } | null;
 		layout: 'crop' | 'blur_pad';
 		status: string;
 		output_url: string | null;
@@ -97,7 +98,7 @@
 	function initConfig(j: ReelJob) {
 		hookText = j.hook_text || firstWords(j) || '';
 		layout = j.layout || 'blur_pad';
-		presetId = (j as any).caption_theme?.preset || 'brand';
+		presetId = j.caption_theme?.preset || 'brand';
 		trimStart = j.trim_start_sec ?? 0;
 		trimEnd = j.trim_end_sec ?? j.duration_sec ?? 0;
 	}
