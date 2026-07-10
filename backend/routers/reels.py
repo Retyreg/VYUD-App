@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from routers.api_keys import _get_user_id
 from services.reels import storage
+from services.reels.theme import DEFAULT_THEME, PRESET_LABELS, PRESETS
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +170,20 @@ async def confirm_upload(job_id: str, authorization: Optional[str] = Header(None
 def _with_source_url(job: Dict[str, Any]) -> Dict[str, Any]:
     """The row stores a Storage key; the player needs the public URL."""
     return {**job, "source_public_url": storage.public_url(job["source_url"])}
+
+
+@router.get("/presets")
+async def list_presets():
+    """Caption theme presets for the UI picker. Registered before /{job_id}
+    so 'presets' is not captured as a job id. Public metadata — no auth."""
+    return [
+        {
+            "id": preset_id,
+            "labels": PRESET_LABELS.get(preset_id, {"ru": preset_id, "en": preset_id}),
+            "theme": {**DEFAULT_THEME, **preset},
+        }
+        for preset_id, preset in PRESETS.items()
+    ]
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
