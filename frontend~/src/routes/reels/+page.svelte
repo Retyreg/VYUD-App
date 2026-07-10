@@ -2,7 +2,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { apiFetch, getToken } from '$lib/api';
-	import { t } from '$lib/i18n';
+	import { t, lang } from '$lib/i18n';
 
 	type ReelJob = {
 		id: string;
@@ -15,6 +15,7 @@
 		language: string | null;
 		transcript: any;
 		hook_text: string | null;
+		caption_theme: { preset?: string; [key: string]: any } | null;
 		layout: 'crop' | 'blur_pad';
 		status: string;
 		output_url: string | null;
@@ -25,10 +26,13 @@
 	};
 
 	type Account = { id: string; name: string; platform: string };
+	type Preset = { id: string; labels: Record<string, string>; theme: Record<string, any> };
 
 	let jobs: ReelJob[] = [];
 	let accounts: Account[] = [];
 	let accountId = '';
+	let presets: Preset[] = [];
+	let presetId = 'brand';
 	let selected: ReelJob | null = null;
 	let error = '';
 	let success = '';
@@ -55,6 +59,10 @@
 		try {
 			const res = await apiFetch('/api/accounts/');
 			if (res.ok) accounts = await res.json();
+		} catch {}
+		try {
+			const res = await apiFetch('/api/reels/presets');
+			if (res.ok) presets = await res.json();
 		} catch {}
 		await refresh();
 		pollTimer = setInterval(async () => {
@@ -90,6 +98,7 @@
 	function initConfig(j: ReelJob) {
 		hookText = j.hook_text || firstWords(j) || '';
 		layout = j.layout || 'blur_pad';
+		presetId = j.caption_theme?.preset || 'brand';
 		trimStart = j.trim_start_sec ?? 0;
 		trimEnd = j.trim_end_sec ?? j.duration_sec ?? 0;
 	}
@@ -188,7 +197,7 @@
 		if (trimEnd <= trimStart) { error = $t('reels.errTrim'); return; }
 		rendering = true;
 		try {
-			const body: Record<string, any> = { hook_text: hookText, layout };
+			const body: Record<string, any> = { hook_text: hookText, layout, caption_theme: { preset: presetId } };
 			// Only send a trim when the user actually narrowed the range.
 			const dur = selected.duration_sec ?? 0;
 			if (trimStart > 0) body.trim_start_sec = trimStart;
@@ -371,6 +380,21 @@
 								>{$t('reels.layoutCrop')}</button>
 							</div>
 						</div>
+
+						{#if presets.length > 0}
+							<div>
+								<span class="block text-sm text-gray-400 mb-2">{$t('reels.theme')}</span>
+								<div class="flex flex-wrap gap-2">
+									{#each presets as pr}
+										<button on:click={() => (presetId = pr.id)}
+											class="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors {presetId === pr.id ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}">
+											<span class="w-3.5 h-3.5 rounded-full border border-black/30" style="background: {pr.theme.active_color}"></span>
+											{pr.labels[$lang] || pr.id}
+										</button>
+									{/each}
+								</div>
+							</div>
+						{/if}
 
 						<div class="flex flex-wrap gap-3 mt-2">
 							<button on:click={render} disabled={rendering}

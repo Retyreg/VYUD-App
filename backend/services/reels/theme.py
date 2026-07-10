@@ -37,6 +37,55 @@ DEFAULT_THEME: Dict[str, Any] = {
 }
 
 
+# Curated presets: partial themes layered over DEFAULT_THEME. Stored in
+# reel_jobs.caption_theme as {"preset": "<id>", ...user overrides}; explicit
+# keys win over the preset. Preset values are trusted (ours), user overrides
+# still pass _sanitize().
+PRESETS: Dict[str, Dict[str, Any]] = {
+    "brand": {},  # the VYUD default — blue karaoke, blue hook plate
+    "sunny": {
+        # High-energy yellow highlight, black plate — MrBeast-style captions.
+        "active_color": "#FFD400",
+        "outline": 6,
+        "hook_bg_color": "#111111",
+        "hook_text_color": "#FFD400",
+    },
+    "neon": {
+        "active_color": "#39FF14",
+        "text_color": "#EAEAEA",
+        "outline_color": "#0A1F0A",
+        "hook_bg_color": "#39FF14",
+        "hook_text_color": "#0A1F0A",
+    },
+    "minimal": {
+        # Quiet captions: white-on-thin-outline, highlight via size not color.
+        "active_color": "#FFFFFF",
+        "text_color": "#BBBBBB",
+        "font_size": 66,
+        "outline": 3,
+        "shadow": 0,
+        "words_per_line": 4,
+        "hook_bg_color": "#FFFFFF",
+        "hook_text_color": "#111111",
+    },
+    "fire": {
+        "active_color": "#FF4D00",
+        "outline": 6,
+        "hook_bg_color": "#FF4D00",
+    },
+}
+
+# UI metadata (label per locale); kept here so backend stays the single
+# source of truth for what presets exist.
+PRESET_LABELS: Dict[str, Dict[str, str]] = {
+    "brand": {"ru": "Бренд", "en": "Brand"},
+    "sunny": {"ru": "Жёлтый акцент", "en": "Sunny"},
+    "neon": {"ru": "Неон", "en": "Neon"},
+    "minimal": {"ru": "Минимал", "en": "Minimal"},
+    "fire": {"ru": "Огонь", "en": "Fire"},
+}
+
+
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 # Font names may contain letters, digits, spaces and hyphens — never ASS
 # syntax characters (',' separates Style fields, '{'/'}' open override blocks).
@@ -82,17 +131,24 @@ def _sanitize(key: str, value: Any) -> Any:
 
 
 def resolve_theme(theme: Any) -> Dict[str, Any]:
-    """Merge a stored (possibly partial/None) theme over the brand defaults.
+    """Layer defaults <- preset <- explicit user keys.
 
-    Every user-supplied value is validated/sanitized; anything malformed is
-    replaced by the brand default."""
+    The stored theme may carry {"preset": "<id>"}; an unknown preset id is
+    ignored (brand defaults). Preset values are ours and trusted; explicit
+    user keys are validated/sanitized — anything malformed falls back."""
     merged = dict(DEFAULT_THEME)
-    if isinstance(theme, dict):
-        for key, value in theme.items():
-            if key in merged and value is not None:
-                safe = _sanitize(key, value)
-                if safe is not None:
-                    merged[key] = safe
+    if not isinstance(theme, dict):
+        return merged
+
+    preset_id = theme.get("preset")
+    if isinstance(preset_id, str) and preset_id in PRESETS:
+        merged.update(PRESETS[preset_id])
+
+    for key, value in theme.items():
+        if key in merged and key != "preset" and value is not None:
+            safe = _sanitize(key, value)
+            if safe is not None:
+                merged[key] = safe
     return merged
 
 
