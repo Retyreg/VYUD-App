@@ -5,6 +5,11 @@ short-lived URL like Replicate did — see POST /api/v1/images in
 https://openrouter.ai/docs. These tests pin that contract with a fake
 httpx client so a future OpenRouter response-shape change fails loudly here
 instead of surfacing as a silent black image in production.
+
+The two supported models take DISJOINT optional params (checked live via
+GET /api/v1/images/models/{id}/endpoints): Gemini accepts aspect_ratio but
+not output_format; FLUX is the reverse. Several tests below pin that a
+model's unsupported param is never sent, since OpenRouter 400s on it.
 """
 
 import base64
@@ -58,26 +63,78 @@ def test_generate_image_decodes_base64_response(monkeypatch):
     assert content_type == "image/png"
     assert fake.last_request["url"] == ai.OPENROUTER_IMAGES_URL
     assert fake.last_request["json"]["prompt"] == "a red panda"
-    assert fake.last_request["json"]["aspect_ratio"] == "16:9"
     assert fake.last_request["json"]["model"] == ai.OPENROUTER_IMAGE_MODEL
     assert fake.last_request["headers"]["Authorization"] == "Bearer sk-or-test"
 
 
-def test_generate_image_falls_back_to_requested_format_when_media_type_omitted(monkeypatch):
-    # OpenRouter omits `media_type` for default raster output (see
-    # OpenRouterTeam/skills openrouter-images SKILL.md) — only non-default/
-    # vector output includes it. The fallback must reflect what we actually
-    # requested (OPENROUTER_IMAGE_FORMAT), not a hardcoded guess.
+def test_gemini_request_sends_aspect_ratio_not_output_format(monkeypatch):
+    # google/gemini-2.5-flash-image's endpoint only lists aspect_ratio/n/
+    # input_references in supported_parameters — sending output_format 400s.
     monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
-    img_bytes = b"fake-jpeg-bytes"
-    b64 = base64.b64encode(img_bytes).decode()
+    monkeypatch.setattr(ai, "OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image")
+    b64 = base64.b64encode(b"x").decode()
+    fake = _FakeClient(_FakeResponse(200, {"data": [{"b64_json": b64, "media_type": "image/png"}]}))
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    _run(ai.generate_image("prompt", aspect_ratio="16:9"))
+
+    body = fake.last_request["json"]
+    assert body["aspect_ratio"] == "16:9"
+    assert "output_format" not in body
+
+
+def test_flux_request_sends_output_format_not_aspect_ratio(monkeypatch):
+    # black-forest-labs/flux.2-pro's endpoint lists output_format/n/seed/
+    # input_references but NOT aspect_ratio.
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setattr(ai, "OPENROUTER_IMAGE_MODEL", "black-forest-labs/flux.2-pro")
+    b64 = base64.b64encode(b"x").decode()
+    fake = _FakeClient(_FakeResponse(200, {"data": [{"b64_json": b64, "media_type": "image/png"}]}))
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    _run(ai.generate_image("prompt", aspect_ratio="16:9"))
+
+    body = fake.last_request["json"]
+    assert body["output_format"] == ai.OPENROUTER_IMAGE_FORMAT
+    assert "aspect_ratio" not in body
+
+
+def test_generate_image_sniffs_content_type_when_media_type_omitted(monkeypatch):
+    # media_type is only included for non-default/vector output (see
+    # OpenRouterTeam/skills openrouter-images SKILL.md) — default raster
+    # output omits it, and since output_format isn't even sent for every
+    # model, we can't assume what we asked for is what came back. Sniff the
+    # real PNG magic bytes instead of guessing from the request.
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"rest-of-png-data"
+    b64 = base64.b64encode(png_bytes).decode()
     fake = _FakeClient(_FakeResponse(200, {"data": [{"b64_json": b64}]}))
     monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
 
     result_bytes, content_type = _run(ai.generate_image("prompt"))
 
-    assert result_bytes == img_bytes
+    assert result_bytes == png_bytes
+    assert content_type == "image/png"
+
+
+def test_generate_image_unrecognized_bytes_fall_back_to_default_format(monkeypatch):
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    b64 = base64.b64encode(b"not-a-known-image-signature").decode()
+    fake = _FakeClient(_FakeResponse(200, {"data": [{"b64_json": b64}]}))
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    _, content_type = _run(ai.generate_image("prompt"))
+
     assert content_type == f"image/{ai.OPENROUTER_IMAGE_FORMAT}"
+
+
+def test_generate_image_malformed_base64_raises(monkeypatch):
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    fake = _FakeClient(_FakeResponse(200, {"data": [{"b64_json": "not!!valid**base64=="}]}))
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    with pytest.raises(ValueError, match="malformed base64"):
+        _run(ai.generate_image("prompt"))
 
 
 def test_generate_image_no_key_raises(monkeypatch):

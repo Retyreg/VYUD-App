@@ -374,6 +374,16 @@ OPENROUTER_IMAGE_MODEL = os.getenv("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-
 OPENROUTER_IMAGES_URL = "https://openrouter.ai/api/v1/images"
 OPENROUTER_IMAGE_FORMAT = "jpeg"
 
+# GET /api/v1/images/models/{id}/endpoints (verified live) shows the two
+# supported models take DISJOINT optional params — Gemini accepts
+# aspect_ratio but 400s on output_format; FLUX is the reverse. There's no
+# single request body that's valid for both, so build it per model instead
+# of sending everything and hoping.
+_MODEL_SUPPORTED_PARAMS: Dict[str, set] = {
+    "google/gemini-2.5-flash-image": {"aspect_ratio"},
+    "black-forest-labs/flux.2-pro": {"output_format"},
+}
+
 
 async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes, str]:
     """Generate an image via OpenRouter and return (image_bytes, content_type)."""
@@ -384,18 +394,18 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
     }
+    payload: Dict[str, Any] = {"model": OPENROUTER_IMAGE_MODEL, "prompt": prompt, "n": 1}
+    # Unrecognized OPENROUTER_IMAGE_MODEL overrides: send both and let
+    # OpenRouter's error message say which one it didn't like, rather than
+    # silently dropping a param the operator may be relying on.
+    supported = _MODEL_SUPPORTED_PARAMS.get(OPENROUTER_IMAGE_MODEL, {"aspect_ratio", "output_format"})
+    if "aspect_ratio" in supported:
+        payload["aspect_ratio"] = aspect_ratio
+    if "output_format" in supported:
+        payload["output_format"] = OPENROUTER_IMAGE_FORMAT
+
     async with httpx.AsyncClient(timeout=90.0) as client:
-        resp = await client.post(
-            OPENROUTER_IMAGES_URL,
-            headers=headers,
-            json={
-                "model": OPENROUTER_IMAGE_MODEL,
-                "prompt": prompt,
-                "aspect_ratio": aspect_ratio,
-                "output_format": OPENROUTER_IMAGE_FORMAT,
-                "n": 1,
-            },
-        )
+        resp = await client.post(OPENROUTER_IMAGES_URL, headers=headers, json=payload)
         if resp.status_code != 200:
             detail = resp.text
             try:
@@ -414,9 +424,28 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
         b64 = item.get("b64_json")
         if not b64:
             raise ValueError("OpenRouter error: no b64_json in response")
+        try:
+            image_bytes = base64.b64decode(b64, validate=True)
+        except Exception as exc:
+            raise ValueError(f"OpenRouter error: malformed base64 image data ({exc})")
 
         # `media_type` is only included for non-default/vector output (e.g.
-        # SVG); raster output in the format we asked for typically omits it,
-        # so fall back to the format we requested rather than a hardcoded one.
-        content_type = item.get("media_type") or f"image/{OPENROUTER_IMAGE_FORMAT}"
-        return base64.b64decode(b64), content_type
+        # SVG); default raster output omits it — and since output_format
+        # itself isn't sent for every model (see _MODEL_SUPPORTED_PARAMS), we
+        # can't assume what we asked for is what came back, so sniff the
+        # actual bytes instead of guessing from the request.
+        content_type = item.get("media_type") or _sniff_image_content_type(image_bytes)
+        return image_bytes, content_type
+
+
+def _sniff_image_content_type(data: bytes) -> str:
+    """Guess a MIME type from magic bytes when OpenRouter omits media_type."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.lstrip()[:5] in (b"<svg ", b"<?xml"):
+        return "image/svg+xml"
+    return f"image/{OPENROUTER_IMAGE_FORMAT}"
