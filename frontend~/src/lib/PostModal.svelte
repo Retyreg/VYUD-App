@@ -148,12 +148,12 @@
 			const form = new FormData();
 			form.append('file', file);
 			const res = await apiFetch('/api/media/upload', { method: 'POST', body: form });
-			const data = await res.json().catch(() => ({}));
 			if (!res.ok) {
-				error = (typeof data.detail === 'string' && data.detail) || 'Upload error';
+				error = await readError(res);
 				imagePreview = imageUrl;
 				return;
 			}
+			const data = await res.json();
 			imageUrl = data.url;
 			imagePreview = data.url;
 		} catch (e: any) {
@@ -166,7 +166,7 @@
 
 	async function generateImage() {
 		if (!content.trim() && !imagePrompt.trim()) {
-			error = $t('modal.content');
+			error = $t('modal.enterPromptOrContent');
 			return;
 		}
 		generatingImage = true;
@@ -179,11 +179,11 @@
 					platform: post.platform
 				})
 			});
-			const data = await res.json().catch(() => ({}));
 			if (!res.ok) {
-				error = (typeof data.detail === 'string' && data.detail) || 'Generation error';
+				error = await readError(res);
 				return;
 			}
+			const data = await res.json();
 			imageUrl = data.url;
 			imagePreview = data.url;
 		} catch (e: any) {
@@ -254,10 +254,11 @@
 					<img src={imagePreview} alt="Preview" class="max-h-40 max-w-full object-contain rounded-lg border border-gray-700"/>
 					<button on:click={removeImage}
 						disabled={busy || uploadingImage || generatingImage}
+						aria-label={$t('modal.removeImage')}
 						class="absolute -top-2 -right-2 w-6 h-6 bg-red-600 hover:bg-red-500 text-white rounded-full flex items-center justify-center text-xs font-bold shadow-lg transition-colors disabled:opacity-50">×</button>
 					{#if uploadingImage || generatingImage}
 						<div class="absolute inset-0 bg-gray-900/70 rounded-lg flex items-center justify-center">
-							<span class="text-xs text-gray-300 animate-pulse">{$t('modal.generating')}</span>
+							<span class="text-xs text-gray-300 animate-pulse">{uploadingImage ? $t('modal.uploading') : $t('modal.generating')}</span>
 						</div>
 					{/if}
 				</div>

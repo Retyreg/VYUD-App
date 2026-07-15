@@ -167,9 +167,11 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.imageRequiredInstagram': 'Instagram требует изображение — текстовые посты публиковать нельзя.',
 		'modal.generateImage': 'Сгенерировать AI',
 		'modal.generating': 'Генерируем…',
+		'modal.uploading': 'Загрузка…',
 		'modal.uploadImage': 'Загрузить файл',
 		'modal.removeImage': 'Убрать',
 		'modal.imagePromptPlaceholder': 'Опиши картинку (или оставь пустым — возьмём из текста поста)',
+		'modal.enterPromptOrContent': 'Введите текст поста или опишите картинку',
 	},
 	en: {
 		// Nav
@@ -324,9 +326,11 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.imageRequiredInstagram': 'Instagram requires an image — text-only posts can\'t be published.',
 		'modal.generateImage': 'Generate with AI',
 		'modal.generating': 'Generating…',
+		'modal.uploading': 'Uploading…',
 		'modal.uploadImage': 'Upload file',
 		'modal.removeImage': 'Remove',
 		'modal.imagePromptPlaceholder': 'Describe the image (or leave blank to use the post text)',
+		'modal.enterPromptOrContent': 'Enter post text or describe the image',
 	}
 };
 
