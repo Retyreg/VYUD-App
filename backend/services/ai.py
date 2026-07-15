@@ -1,6 +1,7 @@
 """Multi-provider AI client with auto-fallback and OpenRouter support."""
 
 import asyncio
+import base64
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -361,68 +362,90 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
     return data["choices"][0]["message"]["content"].strip()
 
 
-# ─── Image generation (Replicate / FLUX) ───────────────────────────────────────
+# ─── Image generation (OpenRouter Unified Image API) ───────────────────────────
 
-# Google Imagen was tried first but the account's API key had no image-generation
-# quota (works fine for text; Imagen calls need billing enabled on the Google
-# Cloud project). Replicate needs only a single pay-as-you-go token, no GCP
-# project/billing wiring, so it replaced Imagen here.
-REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN")
-REPLICATE_IMAGE_MODEL = os.getenv("REPLICATE_IMAGE_MODEL", "black-forest-labs/flux-schnell")
+# Replicate needed its own pay-as-you-go token and a separate billing
+# relationship; OpenRouter already covers text generation here with one key,
+# and its Unified Image API (https://openrouter.ai/docs) fronts both FLUX and
+# Gemini image models behind the same contract, so image generation moved onto
+# the same key. Default is Gemini 2.5 Flash Image; set OPENROUTER_IMAGE_MODEL
+# to a FLUX slug (e.g. "black-forest-labs/flux.2-pro") to switch providers.
+OPENROUTER_IMAGE_MODEL = os.getenv("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image")
+OPENROUTER_IMAGES_URL = "https://openrouter.ai/api/v1/images"
+OPENROUTER_IMAGE_FORMAT = "jpeg"
+
+# GET /api/v1/images/models/{id}/endpoints (verified live) shows the two
+# supported models take DISJOINT optional params — Gemini accepts
+# aspect_ratio but 400s on output_format; FLUX is the reverse. There's no
+# single request body that's valid for both, so build it per model instead
+# of sending everything and hoping.
+_MODEL_SUPPORTED_PARAMS: Dict[str, set] = {
+    "google/gemini-2.5-flash-image": {"aspect_ratio"},
+    "black-forest-labs/flux.2-pro": {"output_format"},
+}
 
 
 async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes, str]:
-    """Generate an image via Replicate (FLUX) and return (image_bytes, content_type)."""
-    if not REPLICATE_API_TOKEN:
-        raise ValueError("REPLICATE_API_TOKEN not configured")
+    """Generate an image via OpenRouter and return (image_bytes, content_type)."""
+    if not OPENROUTER_API_KEY:
+        raise ValueError("OPENROUTER_API_KEY not configured")
 
     headers = {
-        "Authorization": f"Bearer {REPLICATE_API_TOKEN}",
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
-        "Prefer": "wait",  # block up to 60s and return the finished prediction inline
     }
+    payload: Dict[str, Any] = {"model": OPENROUTER_IMAGE_MODEL, "prompt": prompt, "n": 1}
+    # Unrecognized OPENROUTER_IMAGE_MODEL overrides: send both and let
+    # OpenRouter's error message say which one it didn't like, rather than
+    # silently dropping a param the operator may be relying on.
+    supported = _MODEL_SUPPORTED_PARAMS.get(OPENROUTER_IMAGE_MODEL, {"aspect_ratio", "output_format"})
+    if "aspect_ratio" in supported:
+        payload["aspect_ratio"] = aspect_ratio
+    if "output_format" in supported:
+        payload["output_format"] = OPENROUTER_IMAGE_FORMAT
+
     async with httpx.AsyncClient(timeout=90.0) as client:
-        resp = await client.post(
-            f"https://api.replicate.com/v1/models/{REPLICATE_IMAGE_MODEL}/predictions",
-            headers=headers,
-            json={
-                "input": {
-                    "prompt": prompt,
-                    "aspect_ratio": aspect_ratio,
-                    "num_outputs": 1,
-                    "output_format": "jpg",
-                }
-            },
-        )
-        if resp.status_code not in (200, 201):
+        resp = await client.post(OPENROUTER_IMAGES_URL, headers=headers, json=payload)
+        if resp.status_code != 200:
             detail = resp.text
             try:
-                detail = resp.json().get("detail") or detail
+                detail = resp.json().get("error", {}).get("message") or detail
             except Exception:
                 pass
-            logger.error("Replicate generation failed: HTTP %s — %s", resp.status_code, detail)
-            raise ValueError(f"Replicate error ({resp.status_code}): {detail}")
+            logger.error("OpenRouter image generation failed: HTTP %s — %s", resp.status_code, detail)
+            raise ValueError(f"OpenRouter error ({resp.status_code}): {detail}")
 
-        pred = resp.json()
-        # "Prefer: wait" usually finishes flux-schnell inline (it's fast by
-        # design), but fall back to polling in case it doesn't.
-        get_url = pred.get("urls", {}).get("get")
-        while pred.get("status") in ("starting", "processing") and get_url:
-            await asyncio.sleep(1)
-            poll = await client.get(get_url, headers=headers)
-            pred = poll.json()
+        body = resp.json()
+        data = body.get("data")
+        if not data or not isinstance(data, list):
+            raise ValueError("OpenRouter error: empty output")
 
-        if pred.get("status") != "succeeded":
-            err = pred.get("error") or pred.get("status")
-            logger.error("Replicate prediction did not succeed: %s", err)
-            raise ValueError(f"Replicate error: {err}")
+        item = data[0]
+        b64 = item.get("b64_json")
+        if not b64:
+            raise ValueError("OpenRouter error: no b64_json in response")
+        try:
+            image_bytes = base64.b64decode(b64, validate=True)
+        except Exception as exc:
+            raise ValueError(f"OpenRouter error: malformed base64 image data ({exc})")
 
-        output = pred.get("output")
-        image_url = output[0] if isinstance(output, list) else output
-        if not image_url:
-            raise ValueError("Replicate error: empty output")
+        # `media_type` is only included for non-default/vector output (e.g.
+        # SVG); default raster output omits it — and since output_format
+        # itself isn't sent for every model (see _MODEL_SUPPORTED_PARAMS), we
+        # can't assume what we asked for is what came back, so sniff the
+        # actual bytes instead of guessing from the request.
+        content_type = item.get("media_type") or _sniff_image_content_type(image_bytes)
+        return image_bytes, content_type
 
-        img_resp = await client.get(image_url)
-        img_resp.raise_for_status()
-        content_type = img_resp.headers.get("content-type", "image/jpeg")
-        return img_resp.content, content_type
+
+def _sniff_image_content_type(data: bytes) -> str:
+    """Guess a MIME type from magic bytes when OpenRouter omits media_type."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.lstrip()[:5] in (b"<svg ", b"<?xml"):
+        return "image/svg+xml"
+    return f"image/{OPENROUTER_IMAGE_FORMAT}"
