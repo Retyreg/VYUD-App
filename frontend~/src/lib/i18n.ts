@@ -67,6 +67,7 @@ const translations: Record<Lang, Record<string, string>> = {
 		'cal.total': 'Всего',
 		'cal.scheduledCount': 'Запланировано',
 		'cal.errorLoad': 'Ошибка загрузки постов',
+		'cal.missingImage': 'Нет картинки — не опубликуется в Instagram',
 		// Create
 		'create.title': 'Создать пост',
 		'create.subtitle': 'Напишите текст, выберите платформу и опубликуйте или запланируйте',
@@ -162,6 +163,13 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.deleteYes': 'Да, удалить',
 		'modal.deleteCancel': 'Отмена',
 		'modal.publishFailed': 'Не удалось опубликовать. Попробуйте позже.',
+		'modal.image': 'Изображение',
+		'modal.imageRequiredInstagram': 'Instagram требует изображение — текстовые посты публиковать нельзя.',
+		'modal.generateImage': 'Сгенерировать AI',
+		'modal.generating': 'Генерируем…',
+		'modal.uploadImage': 'Загрузить файл',
+		'modal.removeImage': 'Убрать',
+		'modal.imagePromptPlaceholder': 'Опиши картинку (или оставь пустым — возьмём из текста поста)',
 	},
 	en: {
 		// Nav
@@ -216,6 +224,7 @@ const translations: Record<Lang, Record<string, string>> = {
 		'cal.total': 'Total',
 		'cal.scheduledCount': 'Scheduled',
 		'cal.errorLoad': 'Error loading posts',
+		'cal.missingImage': 'No image — won\'t publish to Instagram',
 		// Create
 		'create.title': 'Create Post',
 		'create.subtitle': 'Write your text, choose a platform and publish or schedule',
@@ -311,6 +320,13 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.deleteYes': 'Yes, delete',
 		'modal.deleteCancel': 'Cancel',
 		'modal.publishFailed': 'Publishing failed. Please try again later.',
+		'modal.image': 'Image',
+		'modal.imageRequiredInstagram': 'Instagram requires an image — text-only posts can\'t be published.',
+		'modal.generateImage': 'Generate with AI',
+		'modal.generating': 'Generating…',
+		'modal.uploadImage': 'Upload file',
+		'modal.removeImage': 'Remove',
+		'modal.imagePromptPlaceholder': 'Describe the image (or leave blank to use the post text)',
 	}
 };
 

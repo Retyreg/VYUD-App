@@ -12,6 +12,7 @@
 		scheduled_at: string | null;
 		created_at: string;
 		account_id?: string | null;
+		image_url?: string | null;
 	};
 	type Account = { id: string; name: string; platform: string };
 
@@ -220,8 +221,9 @@
 									<button
 										type="button"
 										class="inline-flex items-center justify-center w-6 h-6 rounded text-xs font-bold text-white cursor-pointer hover:ring-2 hover:ring-white/40 transition
-											{PLATFORM_COLORS[post.platform] || 'bg-gray-600'}"
-										title={post.content?.slice(0, 60)}
+											{PLATFORM_COLORS[post.platform] || 'bg-gray-600'}
+											{post.platform === 'instagram' && post.status === 'scheduled' && !post.image_url ? 'ring-2 ring-red-500' : ''}"
+										title={post.platform === 'instagram' && post.status === 'scheduled' && !post.image_url ? `${$t('cal.missingImage')} — ${post.content?.slice(0, 60)}` : post.content?.slice(0, 60)}
 										on:click|stopPropagation={() => openModal(post)}
 									>
 										{PLATFORM_LABELS[post.platform] || '?'}
@@ -276,6 +278,9 @@
 								</span>
 							</div>
 							<p class="text-sm text-gray-200 line-clamp-2">{post.content}</p>
+							{#if post.platform === 'instagram' && post.status === 'scheduled' && !post.image_url}
+								<p class="text-xs text-red-400">⚠ {$t('cal.missingImage')}</p>
+							{/if}
 						</button>
 					{/each}
 				</div>

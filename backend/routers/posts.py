@@ -48,12 +48,15 @@ def _require_instagram_image(platform: Optional[str], status: Optional[str], ima
     status. Catching it here, at the API boundary, means it's rejected the
     moment someone tries to schedule it instead of after the slot has passed.
     Draft posts are exempt — a draft is a work in progress and may not have
-    an image yet.
+    an image yet. Re-validates the full merged state on every PATCH (not just
+    the fields being changed), so an unrelated edit (e.g. a content typo fix)
+    on a pre-existing invalid row also surfaces this — hence the message
+    talks about staying scheduled rather than the specific edit that was made.
     """
     if platform == "instagram" and status == "scheduled" and not image_url:
         raise HTTPException(
             status_code=400,
-            detail="Instagram posts require an image — generate or attach one before scheduling",
+            detail="Instagram posts need an image to stay scheduled — generate or attach one",
         )
 
 
@@ -153,10 +156,10 @@ async def create_post(
     # service_role key (which bypasses RLS legitimately) rather than the anon
     # key — an anon insert is what the RLS policy rejects with code 42501.
     payload = post.model_dump(exclude_none=True)
-    _require_instagram_image(payload.get("platform"), payload.get("status"), payload.get("image_url"))
     # Auth is mandatory: an unauthenticated/anonymous post would be orphaned
     # (null user_id) and invisible to everyone, so reject it outright.
     user_id = await _get_user_id(authorization)
+    _require_instagram_image(payload.get("platform"), payload.get("status"), payload.get("image_url"))
     payload["user_id"] = user_id
     if payload.get("account_id"):
         await _assert_account_owned(payload["account_id"], user_id)
