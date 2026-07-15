@@ -38,6 +38,28 @@ def _require_future(scheduled_at: str) -> None:
         raise HTTPException(status_code=400, detail="scheduled_at must be in the future")
 
 
+def _require_instagram_image(platform: Optional[str], status: Optional[str], image_url: Optional[str]) -> None:
+    """Reject scheduling a text-only Instagram post (400).
+
+    Instagram's Graph API has no text-only post type — services/providers/
+    instagram.py's publish() already raises on a missing image_url, but only
+    once the scheduler claims the post, which previously meant ~65 minutes of
+    pointless retries (3 attempts) before it landed on a terminal "failed"
+    status. Catching it here, at the API boundary, means it's rejected the
+    moment someone tries to schedule it instead of after the slot has passed.
+    Draft posts are exempt — a draft is a work in progress and may not have
+    an image yet. Re-validates the full merged state on every PATCH (not just
+    the fields being changed), so an unrelated edit (e.g. a content typo fix)
+    on a pre-existing invalid row also surfaces this — hence the message
+    talks about staying scheduled rather than the specific edit that was made.
+    """
+    if platform == "instagram" and status == "scheduled" and not image_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Instagram posts need an image to stay scheduled — generate or attach one",
+        )
+
+
 class PostCreate(BaseModel):
     content: str
     platform: str
@@ -137,6 +159,7 @@ async def create_post(
     # Auth is mandatory: an unauthenticated/anonymous post would be orphaned
     # (null user_id) and invisible to everyone, so reject it outright.
     user_id = await _get_user_id(authorization)
+    _require_instagram_image(payload.get("platform"), payload.get("status"), payload.get("image_url"))
     payload["user_id"] = user_id
     if payload.get("account_id"):
         await _assert_account_owned(payload["account_id"], user_id)
@@ -237,6 +260,11 @@ async def update_post(
             )
         if update_data.get("scheduled_at") is not None:
             _require_future(update_data["scheduled_at"])
+        _require_instagram_image(
+            update_data.get("platform", current.get("platform")),
+            update_data.get("status", current.get("status")),
+            update_data.get("image_url", current.get("image_url")),
+        )
 
         async with httpx.AsyncClient() as client:
             resp = await client.patch(
