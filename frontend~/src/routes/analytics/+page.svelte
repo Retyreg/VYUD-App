@@ -24,7 +24,7 @@
 		total_comments: number;
 		total_shares: number;
 		total_subscribers: number;
-		by_platform: Record<string, { posts: number; likes: number; comments: number; shares: number; subscribers: number }>;
+		by_platform: Record<string, { posts: number; likes: number; comments: number; shares: number; subscribers: number; views: number }>;
 	};
 
 	let analytics: AnalyticsItem[] = [];
@@ -122,9 +122,10 @@
 
 	<!-- Summary cards -->
 	{#if summary}
-		<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
+		<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
 			{#each [
 				[$t('an.posts'), fmt(summary.total_posts), '📄'],
+				[$t('an.views'), fmt(summary.total_views), '👁️'],
 				[$t('an.subscribers'), fmt(summary.total_subscribers), '👥'],
 				[$t('an.likes'), fmt(summary.total_likes), '❤️'],
 				[$t('an.comments'), fmt(summary.total_comments), '💬'],
@@ -153,6 +154,10 @@
 							{#if stats.subscribers}
 								<span class="text-gray-400">{$t('an.subscribers')}</span>
 								<span class="text-right font-medium">{fmt(stats.subscribers)}</span>
+							{/if}
+							{#if stats.views}
+								<span class="text-gray-400">{$t('an.views')}</span>
+								<span class="text-right font-medium">{fmt(stats.views)}</span>
 							{/if}
 							<span class="text-gray-400">{$t('an.likes')}</span>
 							<span class="text-right font-medium">{fmt(stats.likes)}</span>
@@ -188,6 +193,7 @@
 						<th class="text-left px-5 py-3 font-medium">{$t('an.post')}</th>
 						<th class="text-left px-5 py-3 font-medium">{$t('an.platform')}</th>
 						<th class="text-right px-5 py-3 font-medium">{$t('an.subscribers')}</th>
+						<th class="text-right px-5 py-3 font-medium">{$t('an.views')}</th>
 						<th class="text-right px-5 py-3 font-medium">{$t('an.likes')}</th>
 						<th class="text-right px-5 py-3 font-medium">{$t('an.shares')}</th>
 						<th class="text-right px-5 py-3 font-medium">{$t('an.comments')}</th>
@@ -206,6 +212,7 @@
 								</span>
 							</td>
 							<td class="px-5 py-3 text-right text-gray-200">{fmt(row.subscribers)}</td>
+							<td class="px-5 py-3 text-right text-gray-200">{fmt(row.views)}</td>
 							<td class="px-5 py-3 text-right text-gray-200">{fmt(row.likes)}</td>
 							<td class="px-5 py-3 text-right text-gray-200">{fmt(row.shares)}</td>
 							<td class="px-5 py-3 text-right text-gray-200">{fmt(row.comments)}</td>

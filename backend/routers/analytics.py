@@ -107,11 +107,13 @@ async def get_summary(authorization: Optional[str] = Header(None)):
         if p not in totals["by_platform"]:
             totals["by_platform"][p] = {
                 "posts": 0, "likes": 0, "comments": 0, "shares": 0, "subscribers": 0,
+                "views": 0,
             }
         totals["by_platform"][p]["posts"] += 1
         totals["by_platform"][p]["likes"] += row.get("likes", 0) or 0
         totals["by_platform"][p]["comments"] += row.get("comments", 0) or 0
         totals["by_platform"][p]["shares"] += row.get("shares", 0) or 0
+        totals["by_platform"][p]["views"] += row.get("views", 0) or 0
         totals["by_platform"][p]["subscribers"] = max(
             totals["by_platform"][p]["subscribers"],
             row.get("subscribers", 0) or 0,
