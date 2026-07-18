@@ -337,6 +337,9 @@ async def _publish_post(post: Dict[str, Any]) -> None:
             # Renew an expiring token (LinkedIn/Instagram/X) before posting.
             account = await _ensure_fresh_token(account)
         except Exception as e:
+            # A Supabase read hiccup here isn't a platform-level denial — don't
+            # let a transient DB timeout masquerade as a bad/revoked VK-etc
+            # credential on the account's health status.
             logger.error("Failed to fetch account %s: %s", account_id, e)
             await _handle_failure(post_id, retry_count, str(e))
             return
@@ -352,6 +355,12 @@ async def _publish_post(post: Dict[str, Any]) -> None:
             "next_retry_at": None,
         })
         logger.info("Post %s published (platform_post_id=%s)", post_id, result.platform_post_id)
+        # A real publish is the strongest possible health signal — stronger than
+        # the read-only checks in accounts.check-all, which can't see a wall/API
+        # write being silently blocked while reads keep succeeding (VK error 214
+        # is exactly this: the group looks fine, only writes are denied).
+        if account_id:
+            await _mark_account_health(account_id, ok=True, error=None)
 
     except PartialPublishError as e:
         # A multi-step publish (e.g. a thread) posted some of its content
@@ -368,13 +377,33 @@ async def _publish_post(post: Dict[str, Any]) -> None:
             "next_retry_at": None,
             "last_error": str(e)[:500],
         })
+        if account_id:
+            await _mark_account_health(account_id, ok=False, error=str(e))
 
     except Exception as e:
         logger.error("Failed to publish post %s: %s", post_id, e)
-        await _handle_failure(post_id, retry_count, str(e))
+        await _handle_failure(post_id, retry_count, str(e), account_id)
 
 
-async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
+async def _mark_account_health(account_id: str, ok: bool, error: Optional[str]) -> None:
+    """Persist the outcome of a real publish attempt onto the account row, in
+    the same last_check_ok/last_check_error fields accounts.check-all writes.
+    Best-effort: swallows its own errors so a health-write failure can never
+    take down the post's own status transition, regardless of what
+    _update_account does internally."""
+    try:
+        await _update_account(account_id, {
+            "last_checked_at": datetime.now(timezone.utc).isoformat(),
+            "last_check_ok": ok,
+            "last_check_error": None if ok else (error or "")[:300],
+        })
+    except Exception as e:
+        logger.warning("Failed to mark account %s health: %s", account_id, e)
+
+
+async def _handle_failure(
+    post_id: str, retry_count: int, reason: str, account_id: Optional[str] = None
+) -> None:
     next_count = retry_count + 1
 
     # Keep the reason compact — it is surfaced verbatim in the UI.
@@ -388,6 +417,13 @@ async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
             "next_retry_at": None,
             "last_error": short_reason,
         })
+        # Surface the failure on the account immediately, on the first
+        # attempt — not just once retries are exhausted. A VK/LinkedIn/etc
+        # write can be denied for days while every read-only check keeps
+        # reporting healthy. Written after the post's own status transition,
+        # best-effort — see _mark_account_health.
+        if account_id:
+            await _mark_account_health(account_id, ok=False, error=short_reason)
         return
 
     delay_minutes = RETRY_DELAYS[retry_count] if retry_count < len(RETRY_DELAYS) else RETRY_DELAYS[-1]
@@ -403,6 +439,8 @@ async def _handle_failure(post_id: str, retry_count: int, reason: str) -> None:
         "next_retry_at": next_retry_at,
         "last_error": short_reason,
     })
+    if account_id:
+        await _mark_account_health(account_id, ok=False, error=short_reason)
 
 
 async def publish_post_now(post_id: str) -> Dict[str, Any]:
