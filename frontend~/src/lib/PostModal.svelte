@@ -23,6 +23,7 @@
 		telegram: 'bg-blue-500',
 		linkedin: 'bg-blue-700',
 		vk: 'bg-blue-400',
+		ok: 'bg-orange-500',
 		x: 'bg-gray-900'
 	};
 

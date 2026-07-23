@@ -54,6 +54,7 @@
 		vk: 'bg-blue-400',
 		instagram: 'bg-pink-500',
 		x: 'bg-gray-900',
+		ok: 'bg-orange-500',
 	};
 	const PLATFORM_LABELS: Record<string, string> = {
 		telegram: 'TG',
@@ -61,6 +62,7 @@
 		vk: 'VK',
 		instagram: 'IG',
 		x: 'X',
+		ok: 'OK',
 	};
 
 	async function loadPosts() {

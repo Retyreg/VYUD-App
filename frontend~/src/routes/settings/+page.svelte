@@ -48,6 +48,8 @@
 	let vkName = ''; let vkToken = ''; let vkGroupId = ''; let vkUserToken = '';
 	let igName = ''; let igToken = ''; let igUserId = '';
 	let xName = ''; let xToken = ''; let xUsername = '';
+	let okGid = '';
+	let okName = ''; let okAccessToken = ''; let okRefreshToken = ''; let okManualGid = '';
 	let submitting = false;
 	let deletingId: string | null = null;
 	let confirmDeleteId: string | null = null;
@@ -132,9 +134,9 @@
 
 	$: if (activeTab === 'aikeys' && apiKeys.length === 0 && !loadingKeys) loadApiKeys();
 
-	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID', x: 'Username' };
-	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900' };
-	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram', 'x'];
+	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID', x: 'Username', ok: 'Group ID (gid)' };
+	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500' };
+	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram', 'x', 'ok'];
 	const GOAL_OPTIONS = [
 		{ value: '', label: '— Не задана —' },
 		{ value: 'build_audience',   label: 'Рост аудитории' },
@@ -224,7 +226,12 @@
 			if (x === 'connected') success = 'X (Twitter) подключён через OAuth!';
 			else if (x) error = 'Не удалось подключить X (' + x + '). Попробуйте ещё раз.';
 
-			if (li || vk || x) history.replaceState({}, '', '/settings');
+			const ok = params.get('ok');
+			if (ok === 'connected') success = 'OK подключён!';
+			else if (ok === 'badstate') error = 'Не удалось подключить OK: некорректное состояние (badstate). Попробуйте ещё раз.';
+			else if (ok) error = 'Не удалось подключить OK (' + ok + '). Попробуйте ещё раз.';
+
+			if (li || vk || x || ok) history.replaceState({}, '', '/settings');
 		}
 	});
 
@@ -344,6 +351,36 @@
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
 			success = 'X подключён!'; xName = ''; xToken = ''; xUsername = ''; await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { submitting = false; }
+	}
+
+	async function connectOK() {
+		// OAuth flow: OK has no "groups I administer" enumeration like VK, so
+		// the target group id has to be known up front — we pass it as a query
+		// param, the backend signs it into the state, and /ok/callback reads it
+		// back out once OK redirects here to /settings?ok=connected.
+		if (!okGid) { error = 'Укажи Group ID (gid)'; return; }
+		error = ''; success = '';
+		try {
+			const res = await apiFetch(`/api/accounts/ok/oauth/start?gid=${encodeURIComponent(okGid)}`);
+			const d = await res.json();
+			if (!res.ok || !d.authorize_url) {
+				error = (typeof d.detail === 'string' && d.detail) || 'OK OAuth недоступен';
+				return;
+			}
+			window.location.href = d.authorize_url;
+		} catch (e: any) { error = e.message; }
+	}
+
+	async function addOK() {
+		if (!okName || !okAccessToken || !okManualGid) { error = 'Заполни поля OK'; return; }
+		submitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/ok', { method: 'POST', body: JSON.stringify({ name: okName, gid: okManualGid, access_token: okAccessToken, refresh_token: okRefreshToken || null }) });
+			const d = await res.json();
+			if (!res.ok) { error = (typeof d.detail === 'string' && d.detail) || 'Ошибка подключения'; return; }
+			success = 'OK подключён!'; okName = ''; okAccessToken = ''; okRefreshToken = ''; okManualGid = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -594,6 +631,27 @@
 								<li>Вставь его в это поле. Он хранится зашифрованным и используется только для загрузки изображений.</li>
 							</ol>
 							<p class="text-gray-500">Важно: токен с правом <b>offline</b> работает с сервера (не привязан к одному IP) — токены «VK Admin» / Kate Mobile обычно подходят. Можно оставить пустым — тогда сообщество публикует только текст.</p>
+						</div>
+					</details>
+				</div>
+			</div>
+			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+				<h3 class="font-semibold text-orange-400 mb-4">🟠 Одноклассники</h3>
+				<div class="flex flex-col gap-3">
+					<input bind:value={okGid} placeholder="Group ID (gid)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full"/>
+					<button on:click={connectOK} disabled={submitting} class="bg-orange-500 hover:bg-orange-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors flex items-center justify-center gap-2">
+						<span>🔗</span> Подключить через OAuth
+					</button>
+					<p class="text-xs text-gray-500">Рекомендуется — требует настроенного OK-приложения на сервере (см. <code>backend/OK_SETUP.md</code>). Токен обновляется автоматически.</p>
+					<details class="text-xs text-gray-500">
+						<summary class="cursor-pointer hover:text-gray-300">или подключить вручную (access token)</summary>
+						<div class="flex flex-col gap-3 mt-3">
+							<input bind:value={okName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full"/>
+							<input bind:value={okManualGid} placeholder="Group ID (gid)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full"/>
+							<input bind:value={okAccessToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full font-mono text-xs"/>
+							<input bind:value={okRefreshToken} placeholder="Refresh Token (необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full font-mono text-xs"/>
+							<p class="text-gray-500">Без refresh_token токен (~30 мин) придётся вставлять заново, пока аккаунт не переподключат через OAuth.</p>
+							<button on:click={addOK} disabled={submitting} class="bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} OK</button>
 						</div>
 					</details>
 				</div>

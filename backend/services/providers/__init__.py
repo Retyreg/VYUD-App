@@ -3,6 +3,7 @@
 from services.providers.base import PartialPublishError, PostResult, SocialProvider, StatsResult
 from services.providers.instagram import InstagramProvider
 from services.providers.linkedin import LinkedInProvider
+from services.providers.ok import OKProvider
 from services.providers.telegram import TelegramProvider
 from services.providers.vk import VKProvider
 from services.providers.x import XProvider
@@ -13,6 +14,7 @@ _REGISTRY: dict[str, type[SocialProvider]] = {
     "vk": VKProvider,
     "instagram": InstagramProvider,
     "x": XProvider,
+    "ok": OKProvider,
 }
 
 
@@ -34,5 +36,6 @@ __all__ = [
     "VKProvider",
     "InstagramProvider",
     "XProvider",
+    "OKProvider",
     "get_provider",
 ]

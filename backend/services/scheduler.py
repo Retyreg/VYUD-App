@@ -201,6 +201,80 @@ async def _ensure_fresh_x_token(account: Dict[str, Any]) -> Dict[str, Any]:
         return account
 
 
+# Refresh an OK (Odnoklassniki) token once it is within this many minutes of
+# expiry. OK access tokens live only ~30 minutes — shorter even than X's ~2h —
+# so this window has to be proportionally tighter than _X_REFRESH_WINDOW_MINUTES.
+_OK_REFRESH_WINDOW_MINUTES = 5
+
+
+async def _ensure_fresh_ok_token(account: Dict[str, Any]) -> Dict[str, Any]:
+    """Refresh an OK access token that is expired or about to expire.
+
+    OK access tokens live ~30 minutes, so refresh happens on nearly every
+    publish. OK's token.do refresh response is not documented to guarantee
+    whether it rotates the refresh_token (unlike X, which documents rotation
+    explicitly) — be defensive and persist one if it comes back. No-op for
+    other platforms or when no refresh token is stored (e.g. a manually-pasted
+    token with no OAuth refresh available).
+    """
+    if account.get("platform") != "ok":
+        return account
+    refresh_token = decrypt_or_plaintext(account.get("refresh_token"))
+    if not refresh_token:
+        return account
+
+    expires_at = account.get("token_expires_at")
+    needs_refresh = True
+    if expires_at:
+        try:
+            exp = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            needs_refresh = exp <= datetime.now(timezone.utc) + timedelta(
+                minutes=_OK_REFRESH_WINDOW_MINUTES
+            )
+        except ValueError:
+            needs_refresh = True
+    if not needs_refresh:
+        return account
+
+    try:
+        from services import ok_oauth
+
+        tokens = await ok_oauth.refresh_access_token(refresh_token)
+        now = datetime.now(timezone.utc)
+        updates: Dict[str, Any] = {"token": encrypt(tokens["access_token"])}
+        if tokens.get("expires_in"):
+            updates["token_expires_at"] = (
+                now + timedelta(seconds=int(tokens["expires_in"]))
+            ).isoformat()
+            updates["expiry_alerted_at"] = None
+        # If OK's response includes a refresh_token, treat it as authoritative
+        # (rotation is undocumented, so assume it may rotate) — persist it or
+        # the next refresh attempt fails with an already-consumed token.
+        if tokens.get("refresh_token"):
+            updates["refresh_token"] = encrypt(tokens["refresh_token"])
+
+        # Same retry-persist-once insurance as X: losing a rotated
+        # refresh_token here bricks auto-refresh for the account until it's
+        # manually reconnected.
+        persisted = await _update_account(account["id"], updates)
+        if not persisted:
+            persisted = await _update_account(account["id"], updates)
+        if not persisted:
+            logger.error(
+                "OK token refresh for account %s succeeded but FAILED TO PERSIST "
+                "after retry — the rotated refresh_token is now lost, so this "
+                "account's auto-refresh is broken until the user reconnects it",
+                account.get("id"),
+            )
+            return account
+
+        logger.info("Refreshed OK token for account %s", account.get("id"))
+        return {**account, **updates}
+    except Exception as e:
+        logger.warning("OK token refresh failed for %s: %s", account.get("id"), e)
+        return account
+
+
 # Refresh an Instagram token once it is within this many days of expiry.
 _INSTAGRAM_REFRESH_WINDOW_DAYS = 10
 
@@ -260,6 +334,8 @@ async def _ensure_fresh_token(account: Dict[str, Any]) -> Dict[str, Any]:
         return await _ensure_fresh_instagram_token(account)
     if platform == "x":
         return await _ensure_fresh_x_token(account)
+    if platform == "ok":
+        return await _ensure_fresh_ok_token(account)
     return account
 
 

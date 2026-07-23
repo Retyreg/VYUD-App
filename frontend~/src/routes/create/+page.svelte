@@ -25,7 +25,8 @@
 		{ value: 'linkedin', label: 'LinkedIn' },
 		{ value: 'vk', label: 'VK' },
 		{ value: 'instagram', label: 'Instagram' },
-		{ value: 'x', label: 'X (Twitter)' }
+		{ value: 'x', label: 'X (Twitter)' },
+		{ value: 'ok', label: 'Одноклассники' }
 	];
 
 	onMount(async () => {

@@ -116,7 +116,7 @@
 	let generatingImage = false;
 	let fileInput: HTMLInputElement;
 
-	const PLATFORMS = ['telegram', 'linkedin', 'vk', 'instagram', 'x'];
+	const PLATFORMS = ['telegram', 'linkedin', 'vk', 'instagram', 'x', 'ok'];
 
 	const GOALS: Record<string, { value: string; label: string }[]> = {
 		telegram: [
@@ -141,6 +141,13 @@
 		],
 		instagram: [
 			{ value: 'build_audience',  label: 'Рост аудитории' },
+			{ value: 'share_insight',   label: 'Поделиться экспертизой' },
+			{ value: 'entertain',       label: 'Развлечь' },
+			{ value: 'content_plan',    label: 'Контент-план' },
+		],
+		ok: [
+			{ value: 'build_audience',  label: 'Рост аудитории' },
+			{ value: 'generate_leads',  label: 'Лидогенерация' },
 			{ value: 'share_insight',   label: 'Поделиться экспертизой' },
 			{ value: 'entertain',       label: 'Развлечь' },
 			{ value: 'content_plan',    label: 'Контент-план' },

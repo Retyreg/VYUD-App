@@ -1,4 +1,4 @@
-"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X publishing accounts.
+"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X / OK publishing accounts.
 
 IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 """
@@ -17,7 +17,7 @@ from pydantic import BaseModel
 # Resolve the caller's UUID from their JWT. Accounts hold publishing
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
-from services import linkedin_oauth, vk_oauth, x_oauth
+from services import linkedin_oauth, ok_oauth, vk_oauth, x_oauth
 from services.encryption import encrypt
 from services.providers import get_provider
 
@@ -121,6 +121,13 @@ class XAccount(BaseModel):
     access_token: str
     refresh_token: Optional[str] = None
     username: Optional[str] = None
+
+
+class OKAccount(BaseModel):
+    name: str
+    gid: str
+    access_token: str
+    refresh_token: Optional[str] = None
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -379,6 +386,80 @@ async def x_oauth_callback(
         return RedirectResponse(f"{front}/settings?x=error")
 
 
+@router.get("/ok/oauth/start")
+async def ok_oauth_start(gid: str, authorization: Optional[str] = Header(None)):
+    """Return the OK (Odnoklassniki) consent URL.
+
+    Unlike VK, OK's OAuth flow has no bundled "groups I administer" call to
+    enumerate afterward — the owner already knows their single target group,
+    so the frontend passes its gid here and we thread it through the signed
+    state (same technique X uses to carry its PKCE code_verifier across the
+    browser round-trip) so /ok/callback can read it back out and doesn't have
+    to guess or leave channel_id empty for later manual entry.
+    """
+    if not ok_oauth.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="OK OAuth not configured (set OK_APP_ID / OK_APP_KEY / OK_APP_SECRET)",
+        )
+    if not gid:
+        raise HTTPException(status_code=400, detail="gid is required")
+    user_id = await _get_user_id(authorization)
+    state = ok_oauth.sign_state(user_id, gid)
+    return {"authorize_url": ok_oauth.build_authorize_url(state)}
+
+
+@router.get("/ok/callback")
+async def ok_oauth_callback(
+    code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None
+):
+    """OK redirects here after consent. Exchanges the code for access +
+    refresh tokens, stores the account (gid recovered from the signed state),
+    and bounces back to Settings. Browser redirect (no JWT) — the user is
+    trusted via the signed state, same as the LinkedIn/VK/X callbacks."""
+    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+
+    if error or not code or not state:
+        return RedirectResponse(f"{front}/settings?ok=error")
+    user_id, gid = ok_oauth.verify_state(state)
+    if not user_id or not gid:
+        return RedirectResponse(f"{front}/settings?ok=badstate")
+
+    try:
+        tokens = await ok_oauth.exchange_code(code)
+        access = tokens["access_token"]
+
+        now = datetime.now(timezone.utc)
+        expires_in = tokens.get("expires_in")
+        expires_at = (
+            (now + timedelta(seconds=int(expires_in))).isoformat() if expires_in else None
+        )
+
+        payload = {
+            "platform": "ok",
+            "name": f"OK группа {gid}",
+            "token": encrypt(access),
+            "channel_id": gid,
+            "user_id": user_id,
+            "refresh_token": encrypt(tokens["refresh_token"]) if tokens.get("refresh_token") else None,
+            "token_expires_at": expires_at,
+        }
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        return RedirectResponse(f"{front}/settings?ok=connected")
+    except httpx.HTTPStatusError as e:
+        logger.error("OK OAuth callback failed: %s — %s", e, e.response.text)
+        return RedirectResponse(f"{front}/settings?ok=error")
+    except Exception as e:
+        logger.error("OK OAuth callback failed: %s", e)
+        return RedirectResponse(f"{front}/settings?ok=error")
+
+
 @router.post("/linkedin", response_model=Dict[str, Any], status_code=201)
 async def add_linkedin_account(account: LinkedInAccount, authorization: Optional[str] = Header(None)):
     payload = {
@@ -528,6 +609,44 @@ async def add_x_account(account: XAccount, authorization: Optional[str] = Header
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/ok", response_model=Dict[str, Any], status_code=201)
+async def add_ok_account(account: OKAccount, authorization: Optional[str] = Header(None)):
+    """Manual fallback for pasting an already-obtained OK access token (and
+    optionally its refresh token) when OAuth isn't set up yet. Without a
+    refresh_token there is no auto-refresh — OK tokens live ~30 minutes, so
+    the token will need re-pasting frequently until reconnected via OAuth."""
+    payload = {
+        "platform": "ok",
+        "name": account.name,
+        "token": encrypt(account.access_token),
+        "channel_id": account.gid,
+        "user_id": await _get_user_id(authorization),
+    }
+    if account.refresh_token:
+        payload["refresh_token"] = encrypt(account.refresh_token)
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        account_row = data[0] if isinstance(data, list) else data
+        # Validate the credentials right away and record the health status, so a
+        # bad token/group shows a red badge immediately instead of silently
+        # failing on the first scheduled post. Never raises.
+        await _check_one_account(account_row)
+        return account_row
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error adding OK account: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error adding OK account: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.delete("/{account_id}", status_code=204)
 async def delete_account(account_id: str, authorization: Optional[str] = Header(None)):
     user_id = await _get_user_id(authorization)
@@ -597,6 +716,13 @@ async def _check_one_account(account: Dict[str, Any]) -> Dict[str, Any]:
     """
     acc_id = account.get("id")
     try:
+        # Refresh first — OK's ~30min token lifetime otherwise makes a stale-token
+        # false-negative the COMMON case here (vs. a rare edge case for platforms
+        # with hour/day-scale tokens), since validate() would run against
+        # whatever's in the DB row with no refresh attempt of its own.
+        from services.scheduler import _ensure_fresh_token
+
+        account = await _ensure_fresh_token(account)
         provider = get_provider(account.get("platform", ""), account)
         ok, error = await provider.validate()
     except ValueError as e:
