@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from services.ai import AVAILABLE_MODELS, generate_text, generate_text_with_meta, AllProvidersFailedError, _PROVIDER_MAP
 from routers.api_keys import get_user_keys_for_request
 from services.prompt_renderer import render_prompt
+from services import llm_verify
 from payments.auth import get_current_user_id
 from payments.credits_config import CREDIT_COSTS, monetization_enabled
 from payments.deps import _packages_payload
@@ -67,6 +68,61 @@ async def _gen_or_refund(request: Request, charge, **kwargs):
     except Exception:
         await _refund(request, charge)
         raise
+
+
+# One generation is one charged action, so a repair runs inside it and never
+# charges again. Two is the ceiling: past that the model is not converging and
+# the result goes back flagged rather than looping on the user's latency.
+MAX_REPAIR_ATTEMPTS = 2
+
+
+async def _generate_verified(request: Request, charge, check, *, prompt: str, **kwargs):
+    """Generate → verify → repair → verify. Returns (text, meta, issues).
+
+    `check` takes the model's text and returns a list of llm_verify.Issue.
+    Hard issues trigger a repair attempt; soft ones are carried out to the
+    caller as warnings. `meta["needs_review"]` is True when hard issues
+    survived every attempt — the caller returns the text anyway, because a
+    flawed draft the user can edit beats a 500.
+    """
+    text, meta = await _gen_or_refund(request, charge, prompt=prompt, **kwargs)
+    issues = check(text)
+    attempts = 0
+
+    while llm_verify.hard(issues) and attempts < MAX_REPAIR_ATTEMPTS:
+        attempts += 1
+        logger.info(
+            "Verification failed (attempt %d/%d): %s",
+            attempts, MAX_REPAIR_ATTEMPTS,
+            [i.code for i in llm_verify.hard(issues)],
+        )
+        try:
+            repaired, repair_meta = await generate_text_with_meta(
+                prompt=llm_verify.repair_prompt(text, issues), **kwargs
+            )
+        except Exception as exc:
+            # The first result is already paid for and still usable — a failed
+            # repair must not turn a flawed draft into a lost generation. No
+            # refund here for the same reason: the user does get output.
+            logger.warning("Repair attempt %d failed (%s); keeping original", attempts, exc)
+            break
+
+        repaired_issues = check(repaired)
+        # Accept the repair only if it actually reduced the hard failures — a
+        # model that "fixes" a preamble by truncating the post shouldn't win.
+        if len(llm_verify.hard(repaired_issues)) < len(llm_verify.hard(issues)):
+            text, issues = repaired, repaired_issues
+            meta = {**meta, **repair_meta}
+        else:
+            break
+
+    meta = {
+        **meta,
+        "repair_attempts": attempts,
+        "needs_review": bool(llm_verify.hard(issues)),
+        "warnings": llm_verify.issues_payload(issues),
+    }
+    return text, meta, issues
 
 async def _resolve_author_style(author_style_id: str, authorization: Optional[str] = None) -> str:
     """Fetch author_style prompt text from DB by id, scoped to the caller.
@@ -302,7 +358,11 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="ai_generate", cost=CREDIT_COSTS["ai_generate"])
     try:
-        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta, _ = await _generate_verified(
+            request, _ch,
+            lambda t: llm_verify.check_post(t, req.platform, length_guide),
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
         return {
             "content": text,
             "model": req.model,
@@ -379,35 +439,41 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
     user_keys = await get_user_keys_for_request(authorization)
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="content_plan", cost=CREDIT_COSTS["content_plan_day"] * (req.days or 7))
+    # The system prompt lays out a fixed Mon–Sun week, so the plan is always 7
+    # days regardless of req.days (which only scales the charge — see the
+    # "требует решения" block in llm-audit-report.md).
+    expected_days = 7
+    state: Dict[str, Any] = {"parsed": None}
+
+    def _check_plan(candidate: str) -> List[llm_verify.Issue]:
+        parsed, parse_issue = llm_verify.parse_plan(candidate)
+        state["parsed"] = parsed
+        if parse_issue:
+            return [parse_issue]
+        return llm_verify.check_content_plan(parsed, expected_days)
+
     try:
-        text, plan_meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, plan_meta, _ = await _generate_verified(
+            request, _ch, _check_plan,
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
 
-        clean = text.strip()
-        if clean.startswith("```"):
-            clean = clean.split(chr(10), 1)[-1]
-            clean = clean.rsplit("```", 1)[0].strip()
-        # Trim anything before first { and after last }
-        start = clean.find("{")
-        end = clean.rfind("}") + 1
-        if start >= 0 and end > start:
-            clean = clean[start:end]
-
-        try:
-            parsed = json.loads(clean)
+        parsed = state["parsed"]
+        if parsed is None:
+            # Unparseable after every repair attempt. Hand back the raw text so
+            # the user still sees something, flagged via needs_review in meta.
+            plan, week_summary, is_json = text, "", False
+        else:
             plan = parsed.get("plan", parsed) if isinstance(parsed, dict) else parsed
             week_summary = parsed.get("week_summary", "") if isinstance(parsed, dict) else ""
             is_json = True
-        except json.JSONDecodeError:
-            plan = text
-            week_summary = ""
-            is_json = False
 
         return {
             "plan": plan,
             "week_summary": week_summary,
             "is_json": is_json,
             "topic": req.topic,
-            "days": 7,
+            "days": expected_days,
             "model": req.model,
             **plan_meta,
         }
@@ -529,7 +595,11 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="refine", cost=CREDIT_COSTS["ai_generate"])
     try:
-        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta, _ = await _generate_verified(
+            request, _ch,
+            lambda t: llm_verify.check_post(t, req.platform),
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
         return {
             "content": text,
             "platform": req.platform,
@@ -601,7 +671,11 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="expand_plan", cost=CREDIT_COSTS["ai_generate"])
     try:
-        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta, _ = await _generate_verified(
+            request, _ch,
+            lambda t: llm_verify.check_post(t, req.platform),
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
         return {
             "content": text,
             "platform": req.platform,
