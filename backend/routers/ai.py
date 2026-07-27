@@ -151,7 +151,8 @@ async def _fetch_prompt_content(prompt_id: str, authorization: Optional[str] = N
             )
         data = resp.json()
         return data[0]["content"] if data else ""
-    except Exception:
+    except Exception as exc:
+        logger.warning("Prompt lookup by id failed (%s) — treating as absent", exc)
         return ""
 
 
@@ -419,7 +420,11 @@ async def _fetch_content_plan_prompt() -> str:
             )
         data = resp.json()
         return data[0]["content"] if data else ""
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "Content-plan prompt lookup failed (%s) — falling back to the minimal "
+            "inline prompt", exc,
+        )
         return ""
 
 
@@ -754,5 +759,10 @@ async def _fetch_system_post_prompt(platform: str, goal: str) -> str:
             )
             data = resp.json()
             return data[0]["content"] if data else ""
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "System post prompt lookup failed for %s/%s (%s) — falling back to the "
+            "hardcoded prompt; generation continues with different formatting rules",
+            platform, goal, exc,
+        )
         return ""
