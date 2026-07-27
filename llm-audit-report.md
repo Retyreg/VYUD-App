@@ -162,8 +162,8 @@ Reels, X, OK, api_keys/BYOK). Весь аудит сделан в свежем w
 | | Тестов | Результат |
 |---|--------|-----------|
 | База (`origin/main`) | 142 | ✅ passed |
-| После правок | 198 | ✅ passed |
-| Из них новых | 56 | `test_llm_verify.py` (26), `test_ai_json_mode.py` (12), `test_llm_verify_loop.py` (11), `test_prompt_resolution.py` (7) |
+| После правок | 210 | ✅ passed |
+| Из них новых | 68 | `test_llm_verify.py` (26), `test_ai_json_mode.py` (12), `test_refund_all_endpoints.py` (12), `test_llm_verify_loop.py` (11), `test_prompt_resolution.py` (7) |
 
 ```bash
 cd ~/vyud-llm-audit/backend && python3 -m pytest tests/ -q
@@ -280,7 +280,7 @@ cd ~/vyud-llm-audit/backend && python3 -m pytest tests/ -q
 
 ### 4. Что осталось незелёным
 
-Ничего. 198/198.
+Ничего. 210/210.
 
 ---
 
@@ -290,8 +290,8 @@ cd ~/vyud-llm-audit/backend && python3 -m pytest tests/ -q
 |---------|-----|-------|
 | Генерирующих циклов с верификацией выхода | **0 из 4** | **4 из 4** |
 | Проверяемых критериев в коде | 0 | 13 (5 hard + 8 soft) |
-| Тестов в проекте | 142 | 198 (+56) |
-| Тестов, покрывающих LLM-слой | 21 | 77 |
+| Тестов в проекте | 142 | 210 (+68) |
+| Тестов, покрывающих LLM-слой | 26 | 94 |
 | Системных промтов под version control | **0 из 19** | **19 из 19** |
 | Строк «страховочной» риторики в system-промтах | 3 | 0 |
 | Слоёв защиты JSON-контракта | 3 (промт + system + парсер-заплатка) | 1 контракт + нативный `response_format` + валидация схемы |
