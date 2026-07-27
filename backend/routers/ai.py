@@ -124,13 +124,14 @@ async def _generate_verified(request: Request, charge, check, *, prompt: str, **
     }
     return text, meta, issues
 
-async def _resolve_author_style(author_style_id: str, authorization: Optional[str] = None) -> str:
-    """Fetch author_style prompt text from DB by id, scoped to the caller.
+async def _fetch_prompt_content(prompt_id: str, authorization: Optional[str] = None) -> str:
+    """Fetch a prompt's text from the DB by id, scoped to the caller.
 
-    Only a shared system style or the user's own style is resolvable, so one
-    user can't pull another user's saved author style by guessing its id.
+    Only a shared system prompt or the user's own is resolvable, so one user
+    can't pull another user's saved prompt by guessing its id. Used for both
+    author styles and explicitly selected post templates.
     """
-    if not author_style_id or not SUPABASE_URL:
+    if not prompt_id or not SUPABASE_URL:
         return ""
     try:
         user_id = await get_current_user_id(authorization)
@@ -143,7 +144,7 @@ async def _resolve_author_style(author_style_id: str, authorization: Optional[st
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
                 params={
-                    "id": f"eq.{author_style_id}",
+                    "id": f"eq.{prompt_id}",
                     "or": f"(is_system.eq.true,user_id.eq.{user_id})",
                     "select": "content", "limit": "1",
                 },
@@ -155,6 +156,15 @@ async def _resolve_author_style(author_style_id: str, authorization: Optional[st
 
 
 # ─── Платформо-специфичные конфигурации ───────────────────────────────────────
+#
+# ВНИМАНИЕ: `structure` — аварийный фоллбэк. Он применяется, только если для
+# платформы×цели нет системного промта в БД. Источник истины по правилам
+# оформления — промты в таблице `prompts` (снимок: prompts/_archive/).
+# `length_guides` при этом используются всегда — как целевой объём в промте и
+# как мягкая проверка длины в llm_verify.check_post.
+#
+# Эмодзи-правила были рассинхронизированы с промтами в БД (здесь «3–5», в
+# промте Telegram — «0–2»); выровнено по промту, см. F3 в llm-audit-report.md.
 
 PLATFORM_CONFIGS = {
     "telegram": {
@@ -163,7 +173,7 @@ PLATFORM_CONFIGS = {
             "Структура: жирный заголовок (1 строка) → цепляющее первое предложение → "
             "основной текст с пустыми строками между абзацами → призыв к действию. "
             "Используй **жирный** для ключевых слов. "
-            "3–5 эмодзи равномерно по тексту, не в конце кучей. "
+            "0–2 эмодзи на весь пост, функциональные. "
             "Хэштеги — только если тема требует, не больше 3."
         ),
         "length_guides": {
@@ -318,7 +328,7 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
     lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
 
-    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
+    author_style_text = await _fetch_prompt_content(req.author_style_id or "", authorization)
 
     template_vars = {
         "topic":        req.topic,
@@ -334,8 +344,19 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
         "examples":     req.examples or "",
     }
 
-    if req.prompt_template:
-        prompt = render_prompt(req.prompt_template, template_vars)
+    # Resolution order, most specific first. Until now this endpoint looked
+    # only at prompt_template — so whenever the client didn't inline a template
+    # it silently fell through to the hardcoded string below, which contradicts
+    # the curated DB prompts (see F3/F4 in llm-audit-report.md). expand-plan-item
+    # already resolved server-side; both paths now agree.
+    template = req.prompt_template or ""
+    if not template and req.prompt_id:
+        template = await _fetch_prompt_content(req.prompt_id, authorization)
+    if not template:
+        template = await _fetch_system_post_prompt(req.platform, req.goal or "build_audience")
+
+    if template:
+        prompt = render_prompt(template, template_vars)
     else:
         prompt = (
             f"Напиши пост для {req.platform} на тему: {req.topic}\n\n"
@@ -343,15 +364,13 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
             f"Тон: {tone_desc}\n"
             f"Целевой объём: {length_guide}\n\n"
             f"Правила форматирования:\n{cfg['structure']}\n\n"
-            "Напиши только сам пост. Без вступлений типа 'Вот ваш пост:'. "
-            "Без пояснений. Только текст поста."
+            "Напиши только сам пост, без пояснений."
         )
 
     system = (
         f"Ты — опытный SMM-специалист и копирайтер для {req.platform} с 10+ годами опыта. "
         f"Ты знаешь, что работает в {req.platform} и как писать тексты, которые читают до конца. "
-        "Ты никогда не пишешь шаблонный AI-контент — каждый пост звучит живо и по-человечески. "
-        "Отвечай ТОЛЬКО текстом поста, без каких-либо пояснений."
+        "Ты никогда не пишешь шаблонный AI-контент — каждый пост звучит живо и по-человечески."
     )
 
     user_keys = await get_user_keys_for_request(authorization)
@@ -392,7 +411,11 @@ async def _fetch_content_plan_prompt() -> str:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
-                params={"type": "eq.content_plan", "is_system": "eq.true", "select": "content", "limit": "1", "order": "created_at.desc"},
+                # is_default first: selecting purely by recency meant any newly
+                # seeded system content_plan prompt would silently take over
+                # production (F6). Recency stays as the tie-break.
+                params={"type": "eq.content_plan", "is_system": "eq.true", "select": "content",
+                        "limit": "1", "order": "is_default.desc,created_at.desc"},
             )
         data = resp.json()
         return data[0]["content"] if data else ""
@@ -403,7 +426,7 @@ async def _fetch_content_plan_prompt() -> str:
 @router.post("/content-plan")
 async def generate_content_plan(req: ContentPlanRequest, request: Request, authorization: str | None = Header(default=None)):
     """Generate a 7-day content plan using the system prompt from DB."""
-    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
+    author_style_text = await _fetch_prompt_content(req.author_style_id or "", authorization)
     template = await _fetch_content_plan_prompt()
 
     variables = {
@@ -431,10 +454,10 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
             "Поля каждого объекта: day, weekday, format, topic, hook, outline, cta, hashtags."
         )
 
-    system = (
-        "Ты — контент-стратег. Возвращаешь ТОЛЬКО валидный JSON без markdown-обёрток. "
-        "Ответ начинается с { и заканчивается }."
-    )
+    # The JSON contract is stated once, in the prompt template. Repeating it
+    # here and again in the parser was triple redundancy against a weakness
+    # current models don't have; structure is now enforced by check_content_plan.
+    system = "Ты — контент-стратег. Возвращаешь план в виде валидного JSON."
 
     user_keys = await get_user_keys_for_request(authorization)
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
@@ -581,7 +604,7 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
         f"{req.current_text}\n\n"
         f"---\n\n"
         f"ЗАДАЧА: {instruction}\n\n"
-        f"ВЫДАЙ только переработанный текст поста, без пояснений, без markdown-обёртки."
+        f"ВЫДАЙ переработанный текст поста."
     )
 
     system = (
@@ -638,7 +661,7 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
 
     # Reuse the system prompt for posts: pick from DB by platform×goal
     template = await _fetch_system_post_prompt(req.platform, req.goal or "share_insight")
-    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
+    author_style_text = await _fetch_prompt_content(req.author_style_id or "", authorization)
 
     variables = {
         "topic": req.topic,
@@ -664,7 +687,7 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
 
     system = (
         f"Ты опытный SMM-копирайтер для {req.platform}. "
-        f"Пишешь живые посты, без AI-штампов. Ответ — только текст поста."
+        f"Пишешь живые посты, без AI-штампов."
     )
 
     user_keys = await get_user_keys_for_request(authorization)
@@ -709,6 +732,9 @@ async def _fetch_system_post_prompt(platform: str, goal: str) -> str:
                     "type": "eq.post", "is_system": "eq.true",
                     "platform": f"eq.{platform}", "goal": f"eq.{goal}",
                     "select": "content", "limit": "1",
+                    # limit=1 without order made the pick arbitrary when more
+                    # than one system prompt matched platform×goal (F7).
+                    "order": "is_default.desc,created_at.desc",
                 },
             )
             data = resp.json()
@@ -722,6 +748,7 @@ async def _fetch_system_post_prompt(platform: str, goal: str) -> str:
                     "type": "eq.post", "is_system": "eq.true",
                     "platform": "eq.all", "goal": f"eq.{goal}",
                     "select": "content", "limit": "1",
+                    "order": "is_default.desc,created_at.desc",
                 },
             )
             data = resp.json()
