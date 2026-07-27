@@ -479,6 +479,7 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
         text, plan_meta, _ = await _generate_verified(
             request, _ch, _check_plan,
             prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+            json_mode=True,
         )
 
         parsed = state["parsed"]

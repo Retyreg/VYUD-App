@@ -116,9 +116,12 @@ def _is_recoverable(status_code: int, body: str) -> bool:
     return False
 
 
-async def generate_text(prompt: str, model: str, system: str = "", user_keys: Optional[Dict[str, str]] = None) -> str:
+async def generate_text(
+    prompt: str, model: str, system: str = "",
+    user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False,
+) -> str:
     """Generate text using the specified model. Falls back if provider fails."""
-    return (await generate_text_with_meta(prompt, model, system, user_keys))[0]
+    return (await generate_text_with_meta(prompt, model, system, user_keys, json_mode))[0]
 
 
 def _has_key_for(provider: str, user_keys: Optional[Dict[str, str]]) -> bool:
@@ -129,11 +132,16 @@ def _has_key_for(provider: str, user_keys: Optional[Dict[str, str]]) -> bool:
 
 
 async def generate_text_with_meta(
-    prompt: str, model: str, system: str = "", user_keys: Optional[Dict[str, str]] = None
+    prompt: str, model: str, system: str = "",
+    user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False,
 ) -> Tuple[str, Dict[str, Any]]:
     """Generate text and return metadata (provider used, fallback info).
 
     user_keys: optional {provider: api_key} from BYOK; takes precedence over env.
+    json_mode: ask for JSON natively where the provider supports it. Not every
+      provider in the fallback chain does (see _dispatch), so callers must
+      still parse defensively — this narrows the failure rate, it doesn't
+      remove the need to validate.
     """
     primary_provider = _PROVIDER_MAP.get(model)
     if primary_provider is None:
@@ -151,7 +159,7 @@ async def generate_text_with_meta(
 
     for idx, (try_model, try_provider) in enumerate(chain):
         try:
-            text = await _dispatch(prompt, try_model, system, try_provider, user_keys)
+            text = await _dispatch(prompt, try_model, system, try_provider, user_keys, json_mode)
             meta: Dict[str, Any] = {
                 "provider_used": try_provider,
                 "model_used": try_model,
@@ -181,20 +189,34 @@ def _key_for(provider: str, env_key: Optional[str], user_keys: Optional[Dict[str
     return env_key
 
 
-async def _dispatch(prompt: str, model: str, system: str, provider: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+async def _dispatch(
+    prompt: str, model: str, system: str, provider: str,
+    user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False,
+) -> str:
+    """Route to a provider. json_mode is honoured where the API supports it.
+
+    Anthropic has no response_format equivalent (structured output goes through
+    tool use, which the fallback chain would have to model per-provider) and
+    HuggingFace's inference endpoints vary by model, so for those two the JSON
+    contract stays in the prompt and validation catches the rest.
+    """
     if provider == "openai":
-        return await _openai(prompt, model, system, user_keys)
+        return await _openai(prompt, model, system, user_keys, json_mode)
     elif provider == "anthropic":
         return await _anthropic(prompt, model, system, user_keys)
     elif provider == "google":
-        return await _google(prompt, model, system, user_keys)
+        return await _google(prompt, model, system, user_keys, json_mode)
     elif provider == "groq":
-        return await _groq(prompt, model, system, user_keys)
+        return await _groq(prompt, model, system, user_keys, json_mode)
     elif provider == "huggingface":
         return await _huggingface(prompt, model, system, user_keys)
     elif provider == "openrouter":
-        return await _openrouter(prompt, model, system, user_keys)
+        return await _openrouter(prompt, model, system, user_keys, json_mode)
     raise ValueError(f"Unsupported provider: {provider}")
+
+
+# OpenAI-compatible JSON mode, used by openai / groq / openrouter alike.
+_JSON_RESPONSE_FORMAT = {"type": "json_object"}
 
 
 async def _post_with_recovery(
@@ -233,7 +255,7 @@ async def _post_with_recovery(
     return resp.json()
 
 
-async def _openai(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+async def _openai(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
     key = _key_for("openai", OPENAI_API_KEY, user_keys)
     if not key:
         raise ValueError("OPENAI_API_KEY not configured")
@@ -242,10 +264,14 @@ async def _openai(prompt: str, model: str, system: str, user_keys: Optional[Dict
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 1024}
+    if json_mode:
+        payload["response_format"] = _JSON_RESPONSE_FORMAT
+
     data = await _post_with_recovery(
         "https://api.openai.com/v1/chat/completions",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        payload={"model": model, "messages": messages, "max_tokens": 1024},
+        payload=payload,
         provider="openai",
     )
     return data["choices"][0]["message"]["content"].strip()
@@ -276,7 +302,7 @@ async def _anthropic(prompt: str, model: str, system: str, user_keys: Optional[D
     return data["content"][0]["text"].strip()
 
 
-async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
     key = _key_for("google", GOOGLE_AI_API_KEY, user_keys)
     if not key:
         raise ValueError("GOOGLE_AI_API_KEY not configured")
@@ -285,19 +311,23 @@ async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict
         parts.append({"text": system + "\n\n"})
     parts.append({"text": prompt})
 
+    generation_config: Dict[str, Any] = {"maxOutputTokens": 1024, "temperature": 0.7}
+    if json_mode:
+        generation_config["responseMimeType"] = "application/json"
+
     data = await _post_with_recovery(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
         headers={"Content-Type": "application/json"},
         payload={
             "contents": [{"parts": parts}],
-            "generationConfig": {"maxOutputTokens": 1024, "temperature": 0.7},
+            "generationConfig": generation_config,
         },
         provider="google",
     )
     return data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 
-async def _groq(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+async def _groq(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
     key = _key_for("groq", GROQ_API_KEY, user_keys)
     if not key:
         raise ValueError("GROQ_API_KEY not configured")
@@ -306,10 +336,14 @@ async def _groq(prompt: str, model: str, system: str, user_keys: Optional[Dict[s
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 1024}
+    if json_mode:
+        payload["response_format"] = _JSON_RESPONSE_FORMAT
+
     data = await _post_with_recovery(
         "https://api.groq.com/openai/v1/chat/completions",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        payload={"model": model, "messages": messages, "max_tokens": 1024},
+        payload=payload,
         provider="groq",
     )
     return data["choices"][0]["message"]["content"].strip()
@@ -336,7 +370,7 @@ async def _huggingface(prompt: str, model: str, system: str, user_keys: Optional
     return data["choices"][0]["message"]["content"].strip()
 
 
-async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None) -> str:
+async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
     """OpenRouter — OpenAI-compatible API, ~200 models behind one key."""
     key = _key_for("openrouter", OPENROUTER_API_KEY, user_keys)
     if not key:
@@ -348,6 +382,10 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
+    payload: Dict[str, Any] = {"model": or_model, "messages": messages, "max_tokens": 1024}
+    if json_mode:
+        payload["response_format"] = _JSON_RESPONSE_FORMAT
+
     data = await _post_with_recovery(
         "https://openrouter.ai/api/v1/chat/completions",
         headers={
@@ -356,7 +394,7 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
             "X-Title": "VYUD Publisher",
             "Content-Type": "application/json",
         },
-        payload={"model": or_model, "messages": messages, "max_tokens": 1024},
+        payload=payload,
         provider="openrouter",
     )
     return data["choices"][0]["message"]["content"].strip()
