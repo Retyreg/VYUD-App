@@ -17,11 +17,13 @@
 ### Целевые платформы постинга
 - ✅ Telegram (каналы через Bot API) — работает
 - ✅ LinkedIn (OAuth) — работает
-- 🔜 VK (API, group numeric IDs) — в роадмапе
-- 🔜 Instagram (Graph API) — в роадмапе
+- ✅ VK (API, group numeric IDs) — работает
+- ✅ Instagram (Graph API, business-аккаунты) — работает
+- ✅ X / Twitter (OAuth 2.0) — работает
+- ✅ OK.ru (Odnoklassniki) — код в проде, ждёт заполнения `OK_APP_*` в prod `.env`
 
 ### Конкурентное преимущество vs Postiz/Buffer
-1. **Мультимодельный AI** — 11 LLM (Anthropic, OpenAI, Google, Groq, HuggingFace, Replicate)
+1. **Мультимодельный AI** — 23 модели, 6 провайдеров (Anthropic, OpenAI, Google, Groq, HuggingFace, OpenRouter)
 2. **Русский рынок первым** — Telegram-каналы + VK приоритетнее Twitter/Threads
 3. **Интеграция с VYUD AI** — курсы из документов → автопромо в соцсетях
 
@@ -39,7 +41,7 @@
 └─────────────────┘     └──────────────────┘     └──────────────────┘
         │                        │                        
         │                        ├──▶ APScheduler (автопостинг)
-        │                        ├──▶ AI Service (11 LLM)
+        │                        ├──▶ AI Service (23 модели, 6 провайдеров)
         │                        ├──▶ Telegram Bot API
         │                        └──▶ LinkedIn API
         │
@@ -67,12 +69,26 @@
 **AI-провайдеры:**
 | Провайдер | Модели | Назначение |
 |-----------|--------|------------|
-| Anthropic | claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5 | Сложная генерация + дешёвый массовый контент |
-| OpenAI | gpt-4o, gpt-4o-mini | Качественный текст, DALL-E 3 |
-| Google AI | gemini-pro, gemini-flash | Быстрый текст |
-| Groq | llama-3.1-70b/8b, mixtral-8x7b | Быстрая генерация |
-| HuggingFace | qwen-72b, llama-3-70b-hf | Open-source |
-| Replicate | Flux, SDXL | Генерация изображений |
+| Anthropic | claude-opus-4-8, claude-sonnet-4-6, claude-haiku-4-5 | Сложная генерация + дешёвый массовый контент |
+| OpenAI | gpt-4o, gpt-4o-mini | Качественный текст |
+| Google AI | gemini-2.0-flash, gemini-2.5-flash | Быстрый текст |
+| Groq | llama-3.3-70b, llama-3.1-8b, gemma2-9b | Быстрая генерация (free tier) |
+| HuggingFace | qwen-2.5-72b, llama-3.1-70b | Open-source |
+| OpenRouter | ~10 моделей из каталога + Unified Image API | Один ключ на всё; генерация изображений |
+
+> Источник истины по списку моделей — `AVAILABLE_MODELS` в `backend/services/ai.py`.
+> Эта таблица его пересказывает и устаревает первой. Replicate удалён в PR #53.
+
+**Системные промты живут в БД, не в репозитории.** Таблица `prompts`,
+`is_system = true` (19 строк). Снимок для отката и сравнения —
+`prompts/_archive/`, пересоздаётся через `scripts/export_system_prompts.py`.
+Правя промт в БД, обнови снимок в том же PR.
+
+**Верификация выходов LLM** — `backend/services/llm_verify.py`. Цикл
+«сгенерировал → проверил → исправил» в `routers/ai.py::_generate_verified`,
+максимум 2 попытки починки, дальше результат помечается `needs_review`.
+Добавляя новый генерирующий эндпоинт, подключай его через `_generate_verified`,
+а не вызывай `generate_text_with_meta` напрямую.
 
 **Инфраструктура:**
 - Nginx + Let's Encrypt SSL
@@ -302,7 +318,7 @@ ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend ngin
 | Создание постов с превью | ✅ |
 | Telegram автопостинг | ✅ |
 | LinkedIn автопостинг | ✅ |
-| AI генерация постов (11 LLM) | ✅ |
+| AI генерация постов (23 модели, 6 провайдеров) | ✅ |
 | AI контент-план | ✅ |
 | UTM-метки | ✅ |
 | SSL (HTTPS) | ✅ |
@@ -313,17 +329,22 @@ ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend ngin
 
 ## 🗺️ Роадмап
 
+> ⚠️ Таблица ниже отстала от прода: VK, Instagram, X, OK, статусная машина с
+> ретраями, редактор промптов, медиа и генерация изображений уже отгружены
+> (PR #49–#58). LLM-строки поправлены аудитом 2026-07-27; остальные не
+> пересматривались — сверяйся с `git log`, а не с этим списком.
+
 | Фича | Приоритет | Описание |
 |------|-----------|----------|
 | Рефакторинг провайдеров в `SocialProvider` паттерн | 🔥 Высокий | Единый интерфейс для всех соцсетей (готовит почву для VK/Instagram) |
 | VK интеграция | 🔥 Высокий | Автопостинг через API, numeric group IDs |
 | Статусная машина постов + ретраи | 🔥 Высокий | `draft → scheduled → publishing → published/failed → retrying` с exponential backoff |
-| Редактор промптов | Высокий | Таблица `prompts` + UI управления шаблонами |
+| ~~Редактор промптов~~ | ✅ отгружено | Таблица `prompts` + UI; системные промты — `prompts/_archive/` |
 | Instagram интеграция | Средний | Graph API, только business-аккаунты |
 | Медиа (картинки/видео) | Средний | Supabase Storage + превью + компрессия |
 | Аналитика для LinkedIn/VK | Средний | Бесплатные API платформ |
 | Rich text редактор | Средний | Tiptap для Svelte или Editor.js |
-| Генерация изображений | Средний | DALL-E 3 / Flux / SDXL через Replicate |
+| ~~Генерация изображений~~ | ✅ отгружено | OpenRouter Unified Image API (Gemini/FLUX), PR #53 — не Replicate |
 | Public REST API + API-keys | Средний | Для интеграций с N8N/Make.com |
 | Browser extension | Низкий | Chrome MV3 для быстрого постинга |
 | Монетизация Publisher | Низкий | Отдельный SaaS, Stripe, tiers |
