@@ -234,6 +234,24 @@ async def _dispatch(
 _JSON_RESPONSE_FORMAT = {"type": "json_object"}
 
 
+def _first_text(blocks: List[Dict[str, Any]], provider: str) -> str:
+    """Return the first text block's content, skipping non-text blocks.
+
+    Indexing [0] blindly was safe only as long as the answer was always the
+    first block. It isn't: models that reason emit a thinking block ahead of
+    the text, and adaptive thinking decides per request — a trivial prompt
+    returns ["text"] while a substantive one returns ["thinking", "text"], so
+    the bug hides from any smoke test that asks something easy.
+    """
+    for block in blocks or []:
+        if block.get("type") == "text" and block.get("text"):
+            return block["text"].strip()
+    kinds = [b.get("type") for b in blocks or []]
+    raise ProviderError(
+        f"No text block in response (got {kinds})", provider, None
+    )
+
+
 async def _post_with_recovery(
     url: str, headers: Dict[str, str], payload: Dict[str, Any], provider: str,
     timeout: float = 60.0, max_retries: int = 2,
@@ -314,7 +332,7 @@ async def _anthropic(prompt: str, model: str, system: str, user_keys: Optional[D
         payload=payload,
         provider="anthropic",
     )
-    return data["content"][0]["text"].strip()
+    return _first_text(data.get("content"), "anthropic")
 
 
 async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
@@ -339,7 +357,13 @@ async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict
         },
         provider="google",
     )
-    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+    # Gemini nests the same hazard one level down: a thinking-capable model can
+    # put a non-text part first, so pick the first part that actually has text.
+    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+    for part in parts:
+        if part.get("text"):
+            return part["text"].strip()
+    raise ProviderError(f"No text part in response (got {len(parts)} parts)", "google", None)
 
 
 async def _groq(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:

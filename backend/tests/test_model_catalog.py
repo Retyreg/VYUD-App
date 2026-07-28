@@ -55,7 +55,7 @@ def captured(monkeypatch):
         if provider == "google":
             return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
         if provider == "anthropic":
-            return {"content": [{"text": "ok"}]}
+            return {"content": [{"type": "text", "text": "ok"}]}
         return {"choices": [{"message": {"content": "ok"}}]}
 
     monkeypatch.setattr(ai, "_post_with_recovery", _post)
