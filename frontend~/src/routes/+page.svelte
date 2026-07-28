@@ -13,6 +13,7 @@
 		created_at: string;
 		account_id?: string | null;
 		image_url?: string | null;
+		attachments?: { url: string; filename: string; size?: number }[] | null;
 	};
 	type Account = { id: string; name: string; platform: string };
 

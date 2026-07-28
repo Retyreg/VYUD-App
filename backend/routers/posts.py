@@ -13,6 +13,7 @@ from pydantic import BaseModel
 #   _service_headers() — service_role headers that legitimately bypass RLS
 #   _get_user_id()     — resolve the owner's UUID from the caller's JWT
 from routers.api_keys import _get_user_id, _service_headers
+from services.media_urls import is_own_media_url
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,10 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 # is still queued. Once the scheduler claims it (publishing) or it has been sent
 # (published) or is mid-retry, user-facing mutations are rejected with 409.
 EDITABLE_STATUSES = {"draft", "scheduled"}
+
+# Each attachment is a separate Telegram message; a handful is a follow-up
+# file, a hundred is a flood the channel would rate-limit us for.
+MAX_ATTACHMENTS = 5
 
 
 def _require_future(scheduled_at: str) -> None:
@@ -60,6 +65,31 @@ def _require_instagram_image(platform: Optional[str], status: Optional[str], ima
         )
 
 
+def _require_valid_attachments(platform: Optional[str], attachments: Optional[List[Any]]) -> None:
+    """Reject attachments the publisher cannot actually send (400).
+
+    Only Telegram has a sendDocument-style API here; every other provider
+    silently ignores the field, so accepting a file for e.g. LinkedIn would
+    promise something the post never delivers. Also enforces the item shape,
+    since the URL is later fetched and re-uploaded by the provider.
+    """
+    if not attachments:
+        return
+    if platform != "telegram":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Attachments are only supported for Telegram posts, not '{platform}'",
+        )
+    if len(attachments) > MAX_ATTACHMENTS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_ATTACHMENTS} attachments per post")
+    for item in attachments:
+        if not isinstance(item, dict) or not is_own_media_url(item.get("url")):
+            raise HTTPException(
+                status_code=400,
+                detail="Each attachment must be an object whose 'url' came from /api/media/upload-document",
+            )
+
+
 class PostCreate(BaseModel):
     content: str
     platform: str
@@ -67,6 +97,7 @@ class PostCreate(BaseModel):
     scheduled_at: Optional[str] = None
     status: str = "draft"
     image_url: Optional[str] = None
+    attachments: Optional[List[Dict[str, Any]]] = None
     utm_params: Optional[Dict[str, Any]] = None
 
 
@@ -77,6 +108,7 @@ class PostUpdate(BaseModel):
     platform: Optional[str] = None
     account_id: Optional[str] = None
     image_url: Optional[str] = None
+    attachments: Optional[List[Dict[str, Any]]] = None
     utm_params: Optional[Dict[str, Any]] = None
 
 
@@ -160,6 +192,7 @@ async def create_post(
     # (null user_id) and invisible to everyone, so reject it outright.
     user_id = await _get_user_id(authorization)
     _require_instagram_image(payload.get("platform"), payload.get("status"), payload.get("image_url"))
+    _require_valid_attachments(payload.get("platform"), payload.get("attachments"))
     payload["user_id"] = user_id
     if payload.get("account_id"):
         await _assert_account_owned(payload["account_id"], user_id)
@@ -264,6 +297,13 @@ async def update_post(
             update_data.get("platform", current.get("platform")),
             update_data.get("status", current.get("status")),
             update_data.get("image_url", current.get("image_url")),
+        )
+        # Validate the merged state, not just the changed field: switching an
+        # existing post's platform away from telegram has to surface its now
+        # unsendable attachments, same as an edit that adds them.
+        _require_valid_attachments(
+            update_data.get("platform", current.get("platform")),
+            update_data.get("attachments", current.get("attachments")),
         )
 
         async with httpx.AsyncClient() as client:

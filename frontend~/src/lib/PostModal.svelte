@@ -3,6 +3,7 @@
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
 
+	type Attachment = { url: string; filename: string; size?: number };
 	type ModalPost = {
 		id: string;
 		content: string;
@@ -11,8 +12,13 @@
 		scheduled_at: string | null;
 		account_id?: string | null;
 		image_url?: string | null;
+		attachments?: Attachment[] | null;
 	};
 	type Account = { id: string; name: string; platform: string };
+
+	// Mirrors routers/posts.py MAX_ATTACHMENTS — each file is its own Telegram
+	// message, so the cap keeps a post from flooding the channel.
+	const MAX_ATTACHMENTS = 5;
 
 	export let post: ModalPost;
 	export let accounts: Account[] = [];
@@ -32,14 +38,17 @@
 	let schedule = toLocalInput(post.scheduled_at);
 	let imageUrl = post.image_url ?? '';
 	let imagePreview = post.image_url ?? '';
+	let attachments: Attachment[] = [...(post.attachments ?? [])];
 
 	let busy = false;
 	let uploadingImage = false;
+	let uploadingDoc = false;
 	let generatingImage = false;
 	let imagePrompt = '';
 	let error = '';
 	let confirmDelete = false;
 	let fileInput: HTMLInputElement;
+	let docInput: HTMLInputElement;
 
 	$: editable = post.status === 'draft' || post.status === 'scheduled';
 	$: accountName = accounts.find((a) => a.id === post.account_id)?.name ?? '—';
@@ -47,6 +56,11 @@
 	$: contentChanged = content !== (post.content ?? '');
 	$: scheduleChanged = schedule !== originalSchedule;
 	$: imageChanged = imageUrl !== (post.image_url ?? '');
+	$: attachmentsChanged =
+		JSON.stringify(attachments) !== JSON.stringify(post.attachments ?? []);
+	// Only Telegram has a sendDocument-style API — the backend rejects
+	// attachments on any other platform, so don't offer the control there.
+	$: supportsAttachments = post.platform === 'telegram';
 	// A draft only becomes "scheduled" once a schedule date is set here; an
 	// already-scheduled post stays scheduled through any edit. Mirrors the
 	// backend's _require_instagram_image() so the modal can't offer a save
@@ -107,6 +121,9 @@
 		// PATCH can't null a field (backend excludes None), so an explicit
 		// removal is sent as '' rather than omitted.
 		if (imageChanged) body.image_url = imageUrl;
+		// [] is the removal signal — the backend drops null fields, so an empty
+		// list is the only way to clear the attachments.
+		if (attachmentsChanged) body.attachments = attachments;
 		if (Object.keys(body).length === 0) {
 			dispatch('close');
 			return;
@@ -199,6 +216,52 @@
 		imagePreview = '';
 		if (fileInput) fileInput.value = '';
 	}
+
+	async function handleDocSelect(e: Event) {
+		const input = e.target as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		if (!files.length) return;
+		if (attachments.length + files.length > MAX_ATTACHMENTS) {
+			error = $t('modal.attachmentsLimit');
+			input.value = '';
+			return;
+		}
+
+		uploadingDoc = true;
+		error = '';
+		try {
+			for (const file of files) {
+				const form = new FormData();
+				form.append('file', file);
+				const res = await apiFetch('/api/media/upload-document', { method: 'POST', body: form });
+				if (!res.ok) {
+					error = await readError(res);
+					return;
+				}
+				const data = await res.json();
+				attachments = [
+					...attachments,
+					{ url: data.url, filename: data.filename, size: data.size }
+				];
+			}
+		} catch (e: any) {
+			error = e?.message || 'Network error';
+		} finally {
+			uploadingDoc = false;
+			input.value = '';
+		}
+	}
+
+	function removeAttachment(index: number) {
+		attachments = attachments.filter((_, i) => i !== index);
+	}
+
+	function humanSize(bytes: number | undefined): string {
+		if (!bytes) return '';
+		return bytes < 1024 * 1024
+			? `${Math.max(1, Math.round(bytes / 1024))} KB`
+			: `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	}
 </script>
 
 <!-- Backdrop -->
@@ -288,6 +351,52 @@
 				<p class="text-xs text-amber-400 mt-2">{$t('modal.imageRequiredInstagram')}</p>
 			{/if}
 
+			<!-- Attachments (Telegram only — sent as follow-up messages) -->
+			{#if supportsAttachments}
+				<div class="mt-3">
+					<div class="flex items-baseline justify-between mb-1">
+						<span class="text-xs text-gray-400">{$t('modal.attachments')}</span>
+						<span class="text-xs text-gray-600">{$t('modal.attachmentsHint')}</span>
+					</div>
+					{#if attachments.length}
+						<ul class="space-y-1 mb-2">
+							{#each attachments as file, i}
+								<li class="flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2">
+									<span class="text-sm text-gray-200 truncate flex-1" title={file.filename}>📎 {file.filename}</span>
+									<span class="text-xs text-gray-500 shrink-0">{humanSize(file.size)}</span>
+									<button
+										class="text-gray-500 hover:text-red-400 transition-colors text-sm disabled:opacity-50"
+										on:click={() => removeAttachment(i)}
+										disabled={busy || uploadingDoc}
+										aria-label={$t('modal.removeAttachment')}
+									>✕</button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if attachments.length < MAX_ATTACHMENTS}
+						<label class="inline-flex items-center gap-2 cursor-pointer bg-gray-800 hover:bg-gray-700 border border-gray-700 border-dashed rounded-lg px-3 py-2 text-xs text-gray-300 transition-colors">
+							{uploadingDoc ? $t('modal.uploading') : $t('modal.attachFile')}
+							<input
+								bind:this={docInput}
+								type="file"
+								multiple
+								accept=".md,.txt,.csv,.json,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip"
+								class="hidden"
+								on:change={handleDocSelect}
+								disabled={busy || uploadingDoc}
+							/>
+						</label>
+					{/if}
+					{#if attachmentsChanged}
+						<!-- "Publish now" republishes the *stored* post, so an unsaved
+						     file would silently not be sent — the exact failure this
+						     feature exists to remove. -->
+						<p class="text-xs text-amber-400 mt-2">{$t('modal.attachmentsSaveFirst')}</p>
+					{/if}
+				</div>
+			{/if}
+
 			<!-- Schedule -->
 			<label class="block text-xs text-gray-400 mt-3 mb-1" for="pm-schedule">{$t('modal.schedule')}</label>
 			<input
@@ -326,12 +435,12 @@
 					<button
 						class="bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium rounded-lg py-2 transition-colors disabled:opacity-50"
 						on:click={save}
-						disabled={busy || uploadingImage || generatingImage || instagramNeedsImage || (!contentChanged && !scheduleChanged && !imageChanged)}
+						disabled={busy || uploadingImage || uploadingDoc || generatingImage || instagramNeedsImage || (!contentChanged && !scheduleChanged && !imageChanged && !attachmentsChanged)}
 					>{$t('modal.save')}</button>
 					<button
 						class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg py-2 transition-colors disabled:opacity-50"
 						on:click={publishNow}
-						disabled={busy || uploadingImage || generatingImage || (post.platform === 'instagram' && !imageUrl)}
+						disabled={busy || uploadingImage || uploadingDoc || generatingImage || attachmentsChanged || (post.platform === 'instagram' && !imageUrl)}
 					>{$t('modal.publishNow')}</button>
 					{#if post.status === 'scheduled'}
 						<button

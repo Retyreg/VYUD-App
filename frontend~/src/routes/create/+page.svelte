@@ -20,6 +20,13 @@
 	let uploadingImage = false;
 	let fileInput: HTMLInputElement;
 
+	// Attachments — Telegram sends each one as a follow-up message after the post.
+	type Attachment = { url: string; filename: string; size?: number };
+	const MAX_ATTACHMENTS = 5; // mirrors routers/posts.py MAX_ATTACHMENTS
+	let attachments: Attachment[] = [];
+	let uploadingDoc = false;
+	let docInput: HTMLInputElement;
+
 	const PLATFORMS = [
 		{ value: 'telegram', label: 'Telegram' },
 		{ value: 'linkedin', label: 'LinkedIn' },
@@ -69,10 +76,62 @@
 		if (fileInput) fileInput.value = '';
 	}
 
+	// Only Telegram has a sendDocument-style API — the backend rejects
+	// attachments anywhere else, so drop them when the platform changes.
+	$: if (platform !== 'telegram' && attachments.length) attachments = [];
+
+	async function handleDocSelect(e: Event) {
+		const input = e.target as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		if (!files.length) return;
+		if (attachments.length + files.length > MAX_ATTACHMENTS) {
+			error = `Можно прикрепить не больше ${MAX_ATTACHMENTS} файлов`;
+			input.value = '';
+			return;
+		}
+
+		uploadingDoc = true;
+		error = '';
+		try {
+			for (const file of files) {
+				const form = new FormData();
+				form.append('file', file);
+				const res = await apiFetch('/api/media/upload-document', { method: 'POST', body: form });
+				const data = await res.json();
+				if (!res.ok) {
+					error = (typeof data.detail === 'string' && data.detail) || 'Не удалось загрузить файл';
+					return;
+				}
+				attachments = [...attachments, { url: data.url, filename: data.filename, size: data.size }];
+			}
+		} catch (e: any) {
+			error = e.message || 'Upload error';
+		} finally {
+			uploadingDoc = false;
+			input.value = '';
+		}
+	}
+
+	function removeAttachment(index: number) {
+		attachments = attachments.filter((_, i) => i !== index);
+	}
+
+	function clearAttachments() {
+		attachments = [];
+		if (docInput) docInput.value = '';
+	}
+
+	function humanSize(bytes: number | undefined): string {
+		if (!bytes) return '';
+		return bytes < 1024 * 1024
+			? `${Math.max(1, Math.round(bytes / 1024))} KB`
+			: `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	}
+
 	async function submitPost() {
 		error = ''; success = '';
 		if (!content.trim()) { error = $t('create.enterContent'); return; }
-		if (uploadingImage) { error = 'Подожди, изображение ещё загружается'; return; }
+		if (uploadingImage || uploadingDoc) { error = 'Подожди, файл ещё загружается'; return; }
 		loading = true;
 		try {
 			const body: Record<string, any> = {
@@ -83,12 +142,13 @@
 			if (accountId) body.account_id = accountId;
 			if (scheduledAt) body.scheduled_at = new Date(scheduledAt).toISOString();
 			if (imageUrl) body.image_url = imageUrl;
+			if (attachments.length) body.attachments = attachments;
 
 			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			const data = await res.json();
 			if (!res.ok) { error = data.detail || 'Error'; return; }
 			success = scheduledAt ? $t('create.scheduled') : $t('create.saved');
-			content = ''; scheduledAt = ''; accountId = ''; removeImage();
+			content = ''; scheduledAt = ''; accountId = ''; removeImage(); clearAttachments();
 		} catch (e: any) {
 			error = e.message || 'Network error';
 		} finally {
@@ -100,13 +160,14 @@
 		error = ''; success = '';
 		if (!content.trim()) { error = $t('create.enterContent'); return; }
 		if (!accountId) { error = $t('create.selectAccount'); return; }
-		if (uploadingImage) { error = 'Подожди, изображение ещё загружается'; return; }
+		if (uploadingImage || uploadingDoc) { error = 'Подожди, файл ещё загружается'; return; }
 		loading = true;
 		try {
 			// 1. Create the post as a draft. Marking status:'published' here only
 			//    writes the DB row — it does NOT send to the platform.
 			const body: Record<string, any> = { content, platform, account_id: accountId, status: 'draft' };
 			if (imageUrl) body.image_url = imageUrl;
+			if (attachments.length) body.attachments = attachments;
 			const createRes = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			const created = await createRes.json();
 			if (!createRes.ok) { error = created.detail || 'Error'; return; }
@@ -120,7 +181,7 @@
 				return;
 			}
 			success = $t('create.published');
-			content = ''; accountId = ''; removeImage();
+			content = ''; accountId = ''; removeImage(); clearAttachments();
 		} catch (e: any) {
 			error = e.message || 'Network error';
 		} finally {
@@ -207,6 +268,35 @@
 			{/if}
 		</div>
 
+		<!-- Attachments (Telegram only — sent as follow-up messages) -->
+		{#if platform === 'telegram'}
+			<div>
+				<label class="block text-sm text-gray-400 mb-2">Файлы (необязательно)</label>
+				{#if attachments.length}
+					<ul class="space-y-1 mb-2">
+						{#each attachments as file, i}
+							<li class="flex items-center gap-2 bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5">
+								<span class="text-sm text-gray-200 truncate flex-1" title={file.filename}>📎 {file.filename}</span>
+								<span class="text-xs text-gray-500 shrink-0">{humanSize(file.size)}</span>
+								<button on:click={() => removeAttachment(i)} disabled={loading || uploadingDoc}
+									aria-label="Убрать файл"
+									class="text-gray-500 hover:text-red-400 transition-colors text-sm disabled:opacity-50">✕</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if attachments.length < MAX_ATTACHMENTS}
+					<label class="flex items-center gap-3 cursor-pointer w-fit bg-gray-800 hover:bg-gray-700 border border-gray-700 border-dashed rounded-xl px-4 py-3 transition-colors">
+						<span class="text-sm text-gray-400">{uploadingDoc ? 'Загрузка…' : '📎 Прикрепить файл'}</span>
+						<input bind:this={docInput} type="file" multiple
+							accept=".md,.txt,.csv,.json,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip"
+							class="hidden" on:change={handleDocSelect} disabled={loading || uploadingDoc}/>
+					</label>
+				{/if}
+				<p class="text-xs text-gray-600 mt-1">Уйдут в канал отдельными сообщениями после поста — до 20 МБ каждый</p>
+			</div>
+		{/if}
+
 		<!-- Schedule -->
 		<div>
 			<label class="block text-sm text-gray-400 mb-2">{$t('create.schedule')}</label>
@@ -222,11 +312,11 @@
 		{/if}
 
 		<div class="flex gap-3 flex-wrap">
-			<button on:click={submitPost} disabled={loading || uploadingImage}
+			<button on:click={submitPost} disabled={loading || uploadingImage || uploadingDoc}
 				class="flex-1 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-semibold rounded-xl py-3 transition-colors text-sm">
 				{scheduledAt ? $t('create.schedule_btn') : $t('create.draft')}
 			</button>
-			<button on:click={publishNow} disabled={loading || !accountId || uploadingImage}
+			<button on:click={publishNow} disabled={loading || !accountId || uploadingImage || uploadingDoc}
 				class="flex-1 bg-green-700 hover:bg-green-600 disabled:opacity-60 text-white font-semibold rounded-xl py-3 transition-colors text-sm">
 				{$t('create.publishNow')}
 			</button>

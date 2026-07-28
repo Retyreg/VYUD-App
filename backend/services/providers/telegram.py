@@ -7,6 +7,7 @@ from typing import Optional
 
 import httpx
 
+from services.media_urls import is_own_media_url
 from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
@@ -15,10 +16,64 @@ logger = logging.getLogger(__name__)
 # have always used; Telegram needs sendVideo instead of sendPhoto for these.
 _VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".webm")
 
+# Guard on the *download* of an attachment, independent of the upload-time cap
+# in routers/media.py: an attachment URL can also arrive straight through the
+# API/MCP without ever passing through our uploader.
+_MAX_ATTACHMENT_MB = 20
+_MAX_ATTACHMENT_BYTES = _MAX_ATTACHMENT_MB * 1024 * 1024
+
 
 def _is_video_url(url: str) -> bool:
     path = url.split("?", 1)[0].split("#", 1)[0].lower()
     return path.endswith(_VIDEO_EXTENSIONS)
+
+
+def _filename_from_url(url: str) -> str:
+    """Last path segment, as a fallback display name for an attachment that
+    arrived without one (e.g. a URL passed straight through the API)."""
+    path = url.split("?", 1)[0].split("#", 1)[0]
+    return _safe_filename(path.rsplit("/", 1)[-1]) or "file"
+
+
+def _safe_filename(name: Optional[str]) -> str:
+    """Strip what must never reach a multipart Content-Disposition header.
+
+    The name is caller-supplied (API/MCP can set it without going through our
+    uploader), and it is written verbatim into the sendDocument request — so
+    drop CR/LF/quotes/path separators and cap the length here rather than
+    trusting httpx's encoder to be the only line of defence.
+    """
+    cleaned = "".join(c for c in (name or "").strip() if c.isprintable() and c not in '"\\/\r\n')
+    return cleaned[:150]
+
+
+async def _download_bounded(client: httpx.AsyncClient, url: str, filename: str) -> bytes:
+    """Fetch an attachment, refusing anything over the size limit.
+
+    Streamed with a running counter rather than read whole then measured: a
+    non-streaming read materialises the entire body before any check can run,
+    so the limit would bound what we *send* but not what we allocate.
+    """
+    # Re-checked here, not only at the API boundary: this is the line where
+    # the request actually leaves the process, and a stored row could predate
+    # (or sidestep) the router's guard.
+    if not is_own_media_url(url):
+        raise ValueError(f"Attachment URL is not in our media storage: {url}")
+
+    chunks: list[bytes] = []
+    total = 0
+    async with client.stream("GET", url) as resp:
+        if not resp.is_success:
+            raise ValueError(f"Could not fetch attachment (HTTP {resp.status_code}): {url}")
+        declared = resp.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > _MAX_ATTACHMENT_BYTES:
+            raise ValueError(f"Attachment {filename} is over the {_MAX_ATTACHMENT_MB}MB limit")
+        async for chunk in resp.aiter_bytes():
+            total += len(chunk)
+            if total > _MAX_ATTACHMENT_BYTES:
+                raise ValueError(f"Attachment {filename} is over the {_MAX_ATTACHMENT_MB}MB limit")
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 class TelegramProvider(SocialProvider):
@@ -97,6 +152,66 @@ class TelegramProvider(SocialProvider):
         platform_post_id = str(message_id) if message_id else None
         logger.info("Telegram message sent to %s, message_id=%s", self.channel_id, message_id)
         return PostResult(platform_post_id=platform_post_id, raw=result)
+
+    async def send_attachments(self, attachments: list, reply_to: Optional[str] = None) -> None:
+        """Send each attachment as its own sendDocument message.
+
+        Called only after the post is already live and recorded as published,
+        so a failure here means "the post went out, the files did not" — it is
+        reported against the post rather than retried (see base.py).
+        """
+        base_url = f"https://api.telegram.org/bot{self.bot_token}"
+        for index, attachment in enumerate(attachments or []):
+            url = (attachment or {}).get("url") if isinstance(attachment, dict) else None
+            if not url:
+                continue
+            filename = _safe_filename(attachment.get("filename")) or _filename_from_url(url)
+            try:
+                await self._send_document(base_url, url, filename, reply_to)
+            except Exception as e:
+                raise ValueError(
+                    f"attachment {index + 1}/{len(attachments)} ({filename}) failed: {e}"
+                ) from e
+
+    async def _send_document(
+        self,
+        base_url: str,
+        url: str,
+        filename: str,
+        reply_to: Optional[str],
+    ) -> None:
+        """Upload one file to Telegram as a document.
+
+        The bytes are fetched and re-uploaded multipart rather than handing
+        Telegram the URL: sending by URL makes the channel display the storage
+        key (a uuid) as the file name, which defeats the point of attaching a
+        named prompt file. Multipart lets us set the display name explicitly.
+        """
+        # follow_redirects stays off: routers/posts.py pins attachment URLs to
+        # our own storage bucket, and a followed redirect would step straight
+        # back out of that guarantee.
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client:
+            data = await _download_bounded(client, url, filename)
+
+            payload = {"chat_id": self.channel_id}
+            if reply_to:
+                payload["reply_to_message_id"] = str(reply_to)
+            resp = await client.post(
+                f"{base_url}/sendDocument",
+                data=payload,
+                files={"document": (filename, data)},
+            )
+
+        try:
+            result = resp.json()
+        except ValueError:
+            raise ValueError(f"Telegram API returned non-JSON (HTTP {resp.status_code})")
+        if not result.get("ok"):
+            raise ValueError(
+                f"Telegram sendDocument error (HTTP {resp.status_code}): "
+                f"{result.get('description', 'Unknown')}"
+            )
+        logger.info("Telegram document '%s' sent to %s", filename, self.channel_id)
 
     async def validate(self) -> "tuple[bool, str]":
         """Check the bot token is valid (getMe) and the bot can see the channel

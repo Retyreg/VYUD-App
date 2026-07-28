@@ -319,6 +319,14 @@
 							<div class="text-xs text-red-300 bg-red-900/20 border border-red-900/40 rounded-lg px-3 py-2 break-words">
 								⚠️ {p.last_error}
 							</div>
+						{:else if p.status === 'published' && p.last_error}
+							<!-- A published post carries last_error only when the post itself went
+							     out and something after it did not — an attachment that failed to
+							     send. Amber, not red: nothing needs republishing, but the file has
+							     to go out by hand. Without this the failure would be invisible. -->
+							<div class="text-xs text-amber-300 bg-amber-900/20 border border-amber-900/40 rounded-lg px-3 py-2 break-words">
+								⚠️ {p.last_error}
+							</div>
 						{/if}
 					{/if}
 				</div>
