@@ -639,6 +639,16 @@ async def refresh_analytics() -> None:
                 continue
 
             stats = await provider.fetch_stats(platform_post_id)
+            if stats.unavailable_reason:
+                # The platform can't serve stats for this post at all. The
+                # provider already logged the cause (rate-limited to a couple of
+                # lines a day); repeating it per post per tick would just be the
+                # same fact times the number of published posts.
+                logger.debug(
+                    "Analytics: %s stats unavailable for post %s (%s)",
+                    platform, post_id, stats.unavailable_reason,
+                )
+                continue
             if stats.is_empty():
                 # Don't overwrite an existing row with zeros, but make the empty
                 # result visible — recurring empties point at a stats-API issue.
