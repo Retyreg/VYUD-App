@@ -13,6 +13,7 @@ from pydantic import BaseModel
 #   _service_headers() — service_role headers that legitimately bypass RLS
 #   _get_user_id()     — resolve the owner's UUID from the caller's JWT
 from routers.api_keys import _get_user_id, _service_headers
+from services.media_urls import is_own_media_url
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,6 @@ EDITABLE_STATUSES = {"draft", "scheduled"}
 # Each attachment is a separate Telegram message; a handful is a follow-up
 # file, a hundred is a flood the channel would rate-limit us for.
 MAX_ATTACHMENTS = 5
-# Attachment URLs must live in the bucket routers/media.py uploads to.
-MEDIA_BUCKET = "post-media"
 
 
 def _require_future(scheduled_at: str) -> None:
@@ -83,14 +82,8 @@ def _require_valid_attachments(platform: Optional[str], attachments: Optional[Li
         )
     if len(attachments) > MAX_ATTACHMENTS:
         raise HTTPException(status_code=400, detail=f"At most {MAX_ATTACHMENTS} attachments per post")
-    # Pin the URL to our own storage bucket. The provider fetches it
-    # server-side at publish time, so an arbitrary URL here would turn the
-    # publisher into an SSRF probe that also exfiltrates whatever it fetched
-    # into a Telegram channel. Everything legitimate comes from
-    # POST /api/media/upload-document, which returns exactly this prefix.
-    prefix = f"{SUPABASE_URL}/storage/v1/object/public/{MEDIA_BUCKET}/"
     for item in attachments:
-        if not isinstance(item, dict) or not str(item.get("url") or "").startswith(prefix):
+        if not isinstance(item, dict) or not is_own_media_url(item.get("url")):
             raise HTTPException(
                 status_code=400,
                 detail="Each attachment must be an object whose 'url' came from /api/media/upload-document",

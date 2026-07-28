@@ -11,13 +11,14 @@ from fastapi import APIRouter, Header, HTTPException, UploadFile, File
 # Require a valid session to upload — otherwise anyone could dump files into
 # our storage bucket (abuse / cost / quota exhaustion).
 from routers.api_keys import _get_user_id
+from services.media_urls import MEDIA_BUCKET
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
-BUCKET = "post-media"
+BUCKET = MEDIA_BUCKET
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 MAX_SIZE_MB = 10

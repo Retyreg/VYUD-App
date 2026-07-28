@@ -23,8 +23,12 @@ from services.providers.telegram import (
 
 _REAL_ASYNC_CLIENT = httpx.AsyncClient
 
+# conftest sets SUPABASE_URL=https://dummy.supabase.co. Attachment URLs are
+# pinned to that bucket at both ends — see services/media_urls.py.
+_STORAGE = "https://dummy.supabase.co/storage/v1/object/public/post-media"
+
 _ATTACHMENT = {
-    "url": "https://storage.test/post-media/2f1c-uuid.md",
+    "url": f"{_STORAGE}/2f1c-uuid.md",
     "filename": "llm-audit-prompt.md",
     "size": 4096,
 }
@@ -42,7 +46,7 @@ def _recorder(calls, *, document_status=200, body=b"# prompt\n"):
     """Serve the attachment download plus the Telegram API, recording calls."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.test":
+        if request.url.host == "dummy.supabase.co":
             return httpx.Response(200, content=body)
         calls.append(request)
         if request.url.path.endswith("sendDocument"):
@@ -134,7 +138,7 @@ def test_telegram_rejection_is_surfaced(monkeypatch):
 
 def test_unfetchable_attachment_is_reported(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.test":
+        if request.url.host == "dummy.supabase.co":
             return httpx.Response(404, content=b"not found")
         raise AssertionError("Telegram should not be called when the fetch fails")
 
@@ -151,7 +155,7 @@ def test_oversized_attachment_rejected_before_upload(monkeypatch):
     oversized = b"x" * (_MAX_ATTACHMENT_BYTES + 1024)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.test":
+        if request.url.host == "dummy.supabase.co":
             return httpx.Response(200, content=oversized, headers={"content-length": "10"})
         raise AssertionError("Telegram should not be called for an oversized file")
 
@@ -164,7 +168,7 @@ def test_oversized_attachment_rejected_before_upload(monkeypatch):
 
 def test_declared_oversize_rejected_without_reading_the_body(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.test":
+        if request.url.host == "dummy.supabase.co":
             return httpx.Response(
                 200, content=b"tiny", headers={"content-length": str(_MAX_ATTACHMENT_BYTES + 1)}
             )
@@ -184,3 +188,26 @@ def test_default_provider_send_attachments_is_a_noop():
 
     provider = VKProvider(access_token="t", owner_id="-1")
     assert asyncio.run(provider.send_attachments([_ATTACHMENT], reply_to="7")) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.test/x.md",
+        f"{_STORAGE}/../../../../rest/v1/publisher_accounts",
+        "http://169.254.169.254/latest/meta-data/",
+    ],
+)
+def test_attachment_outside_our_storage_is_never_fetched(monkeypatch, url):
+    """Defence in depth at the line the request leaves the process: a stored
+    row could predate the router guard, and httpx normalises `..` away — so
+    the URL actually requested must be re-checked here."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"nothing should be fetched, got {request.url}")
+
+    _mock_telegram(monkeypatch, handler)
+
+    provider = TelegramProvider(bot_token="t", channel_id="@c")
+    with pytest.raises(ValueError, match="not in our media storage"):
+        asyncio.run(provider.send_attachments([dict(_ATTACHMENT, url=url)], reply_to="7"))

@@ -7,6 +7,7 @@ from typing import Optional
 
 import httpx
 
+from services.media_urls import is_own_media_url
 from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,12 @@ async def _download_bounded(client: httpx.AsyncClient, url: str, filename: str) 
     non-streaming read materialises the entire body before any check can run,
     so the limit would bound what we *send* but not what we allocate.
     """
+    # Re-checked here, not only at the API boundary: this is the line where
+    # the request actually leaves the process, and a stored row could predate
+    # (or sidestep) the router's guard.
+    if not is_own_media_url(url):
+        raise ValueError(f"Attachment URL is not in our media storage: {url}")
+
     chunks: list[bytes] = []
     total = 0
     async with client.stream("GET", url) as resp:

@@ -97,6 +97,11 @@ def test_create_attachment_on_non_telegram_400(monkeypatch, client):
         [{"url": "ftp://x/y.md"}],                       # not http(s)
         [{"url": "http://169.254.169.254/latest/meta-data/"}],  # SSRF probe
         [{"url": "https://dummy.supabase.co/storage/v1/object/public/other/x.md"}],  # wrong bucket
+        # Starts with the right prefix, but httpx collapses the dot-segments
+        # when it builds the request — so the URL validated is not the URL
+        # fetched unless the check normalises first.
+        [{"url": "https://dummy.supabase.co/storage/v1/object/public/post-media/../../../../rest/v1/publisher_accounts"}],
+        [{"url": "https://evil.test@dummy.supabase.co/storage/v1/object/public/post-media/x.md"}],
     ],
 )
 def test_create_malformed_attachment_400(monkeypatch, client, bad):
