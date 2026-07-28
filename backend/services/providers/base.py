@@ -19,6 +19,13 @@ class StatsResult:
     shares: int = 0
     subscribers: int = 0
     raw: dict = field(default_factory=dict)
+    # Set when the platform cannot serve stats for this post AT ALL — a missing
+    # API product/permission, not a post that merely has no engagement yet.
+    # Distinguishes "we know we'll never get numbers here" from "zero so far",
+    # so callers can stay quiet about the former instead of logging it per post
+    # on every refresh tick. Providers set it; is_empty() deliberately ignores
+    # it (it describes availability, not the counters).
+    unavailable_reason: Optional[str] = None
 
     def is_empty(self) -> bool:
         """True when no metric carries meaningful data (all counters zero)."""

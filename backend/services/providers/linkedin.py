@@ -2,6 +2,7 @@
 
 import logging
 import os
+import time
 from typing import Optional
 
 import httpx
@@ -15,6 +16,68 @@ _LINKEDIN_VERSION = "202604"
 # socialMetadata must use a currently-active version. The old 202401 was
 # deprecated (HTTP 426 NONEXISTENT_VERSION), so track the posting version.
 _LINKEDIN_ANALYTICS_VERSION = "202604"
+
+_SOCIAL_METADATA_DENIED_REASON = (
+    "LinkedIn socialMetadata requires Community Management API approval "
+    "(Developer Portal → Products); the app does not have it"
+)
+# How long to stay quiet after a denial before probing once more. Long enough
+# that a denial costs ~2 requests/day instead of ~1000, short enough that
+# approval granted in the Portal starts working the same day, with no redeploy.
+_SOCIAL_METADATA_RETRY_AFTER_SEC = 12 * 3600
+
+
+class _AccessDeniedBreaker:
+    """Latches a partner-API access denial so we stop hammering the endpoint.
+
+    The denial is a property of the LinkedIn *app* (a Developer Portal product
+    we were never approved for), not of any one post or account — so a single
+    process-wide latch is the correct scope: the first 403 tells us every
+    subsequent call in this process would 403 too.
+
+    It expires rather than latching forever, so approval granted later heals on
+    its own. Because a probe only happens once per cooldown, logging on every
+    trip is self-rate-limiting: the denial stays visible in the journal at a
+    couple of lines a day instead of drowning it.
+    """
+
+    def __init__(self, cooldown_sec: float) -> None:
+        self._cooldown_sec = cooldown_sec
+        self._blocked_until = 0.0
+
+    def is_open(self) -> bool:
+        """True while we should skip the call entirely."""
+        return time.monotonic() < self._blocked_until
+
+    def trip(self, detail: str) -> None:
+        self._blocked_until = time.monotonic() + self._cooldown_sec
+        logger.warning(
+            "LinkedIn analytics disabled for %.0fh — %s. Detail: %s",
+            self._cooldown_sec / 3600, _SOCIAL_METADATA_DENIED_REASON, detail,
+        )
+
+    def reset(self) -> None:
+        """Clear the latch (tests; each gets a clean breaker)."""
+        self._blocked_until = 0.0
+
+
+_social_metadata_breaker = _AccessDeniedBreaker(_SOCIAL_METADATA_RETRY_AFTER_SEC)
+
+
+def _is_access_denied(resp: httpx.Response) -> bool:
+    """True for the 403 that means "this app lacks the API product".
+
+    Checked on the body's code rather than the status alone: a 403 can also be
+    a per-post authorization failure, which is not a reason to disable
+    analytics for every other post.
+    """
+    if resp.status_code != 403:
+        return False
+    try:
+        body = resp.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("code") == "ACCESS_DENIED"
 
 
 def _parse_linkedin_social_counts(data: dict) -> StatsResult:
@@ -190,6 +253,10 @@ class LinkedInProvider(SocialProvider):
         if not platform_post_id or not self.access_token:
             return StatsResult()
 
+        # Denied earlier — don't spend a request to be told so again.
+        if _social_metadata_breaker.is_open():
+            return StatsResult(unavailable_reason=_SOCIAL_METADATA_DENIED_REASON)
+
         if platform_post_id.startswith("urn:"):
             candidates = [platform_post_id]
         else:
@@ -217,6 +284,12 @@ class LinkedInProvider(SocialProvider):
 
                 if resp.status_code == 401:
                     raise ValueError("LinkedIn token expired or missing r_member_social scope")
+                if _is_access_denied(resp):
+                    # Not a per-post problem: the app lacks the API product, so
+                    # the other URN candidate and every other post would fail
+                    # identically. Latch and give up for this whole cycle.
+                    _social_metadata_breaker.trip(resp.text[:300])
+                    return StatsResult(unavailable_reason=_SOCIAL_METADATA_DENIED_REASON)
                 if resp.status_code != 200:
                     logger.warning(
                         "LinkedIn socialMetadata %s for %s: %s",
