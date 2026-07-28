@@ -471,11 +471,9 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
     # days regardless of req.days (which only scales the charge — see the
     # "требует решения" block in llm-audit-report.md).
     expected_days = 7
-    state: Dict[str, Any] = {"parsed": None}
 
     def _check_plan(candidate: str) -> List[llm_verify.Issue]:
         parsed, parse_issue = llm_verify.parse_plan(candidate)
-        state["parsed"] = parsed
         if parse_issue:
             return [parse_issue]
         return llm_verify.check_content_plan(parsed, expected_days)
@@ -487,7 +485,12 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
             json_mode=True,
         )
 
-        parsed = state["parsed"]
+        # Parse the text we're actually returning rather than caching whatever
+        # the check closure last saw: _generate_verified keeps the ORIGINAL
+        # output when a repair doesn't improve on it, so a cached parse would
+        # describe the rejected repair while the warnings describe the original.
+        # parse_plan is pure and costs nothing to repeat.
+        parsed, _parse_issue = llm_verify.parse_plan(text)
         if parsed is None:
             # Unparseable after every repair attempt. Hand back the raw text so
             # the user still sees something, flagged via needs_review in meta.

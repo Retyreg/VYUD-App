@@ -199,3 +199,28 @@ def test_repair_does_not_charge_twice(client, credits, monkeypatch):
     assert credits.balance == 10 - CREDIT_COSTS["ai_generate"]
     assert len(credits.consume_calls()) == 1
     assert credits.add_calls() == []
+
+
+def test_rejected_repair_returns_the_plan_it_reports_on(client, monkeypatch):
+    """The returned plan must match the warnings describing it.
+
+    _generate_verified keeps the ORIGINAL output when a repair fails to reduce
+    the hard issues. A cached parse from the check closure would then hand back
+    the rejected repair's plan alongside the original's warnings — two different
+    generations in one response.
+    """
+    import json
+    five = json.dumps({"plan": [_plan_item(d) for d in range(1, 6)],
+                       "week_summary": "первая попытка"}, ensure_ascii=False)
+    # Repair is no better (still 5 days) and distinguishable by week_summary.
+    also_five = json.dumps({"plan": [_plan_item(d) for d in range(1, 6)],
+                            "week_summary": "починка"}, ensure_ascii=False)
+
+    calls = _patch(monkeypatch, [five, also_five])
+    r = client.post(PLAN_URL, json={"topic": "t", "platform": "telegram", "model": MODEL})
+
+    body = r.json()
+    assert len(calls) == 2, "expected one repair attempt"
+    assert body["needs_review"] is True
+    # Kept the original, so the summary must be the original's too.
+    assert body["week_summary"] == "первая попытка"
