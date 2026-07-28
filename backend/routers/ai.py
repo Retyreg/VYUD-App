@@ -299,11 +299,21 @@ REFINEMENT_PRESETS = {
 }
 
 
+# The content-plan prompt lays out a fixed Mon–Sun week, so the endpoint always
+# produces exactly this many days. Billing is derived from it rather than from
+# what the caller asked for — see the note in generate_content_plan.
+PLAN_DAYS = 7
+
+
 class ContentPlanRequest(BaseModel):
     topic: str
     platform: str = "telegram"
     model: str = "llama-3.3-70b-versatile"
-    days: int = 7
+    # Accepted for backwards compatibility and IGNORED. The prompt is a fixed
+    # week; honouring another length needs a different prompt, not a different
+    # number here. Kept in the schema (rather than dropped) so a caller that
+    # sends it gets an explicit note back instead of silence.
+    days: int = PLAN_DAYS
     posts_per_day: int = 1
     tone: Optional[str] = "professional"
     language: Optional[str] = "ru"
@@ -465,12 +475,16 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
     system = "Ты — контент-стратег. Возвращаешь план в виде валидного JSON."
 
     user_keys = await get_user_keys_for_request(authorization)
+    # Charge for what this endpoint delivers, not for what was asked. The cost
+    # used to be content_plan_day × req.days while the prompt produced a fixed
+    # week either way, so a caller asking for 30 days paid 30 credits for 7 —
+    # and `days` had no upper bound, so the overcharge was unbounded too. The
+    # web UI stopped sending `days` at some point, but the MCP connector still
+    # exposes it, which is where this was actually reachable.
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
-                               reason="content_plan", cost=CREDIT_COSTS["content_plan_day"] * (req.days or 7))
-    # The system prompt lays out a fixed Mon–Sun week, so the plan is always 7
-    # days regardless of req.days (which only scales the charge — see the
-    # "требует решения" block in llm-audit-report.md).
-    expected_days = 7
+                               reason="content_plan",
+                               cost=CREDIT_COSTS["content_plan_day"] * PLAN_DAYS)
+    expected_days = PLAN_DAYS
 
     def _check_plan(candidate: str) -> List[llm_verify.Issue]:
         parsed, parse_issue = llm_verify.parse_plan(candidate)
@@ -500,12 +514,29 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
             week_summary = parsed.get("week_summary", "") if isinstance(parsed, dict) else ""
             is_json = True
 
+        # Say so when the caller asked for something this endpoint doesn't
+        # honour. Silently returning 7 days to someone who asked for 30 is how
+        # the billing bug stayed invisible; an MCP agent in particular has no
+        # other way to notice.
+        ignored: List[str] = []
+        if req.days != PLAN_DAYS:
+            ignored.append(f"days={req.days}")
+        if req.posts_per_day != 1:
+            ignored.append(f"posts_per_day={req.posts_per_day}")
+        if ignored:
+            logger.info("Content plan ignored params: %s", ", ".join(ignored))
+
         return {
             "plan": plan,
             "week_summary": week_summary,
             "is_json": is_json,
             "topic": req.topic,
             "days": expected_days,
+            **({"note": (
+                f"Проигнорировано: {', '.join(ignored)}. Этот эндпоинт всегда "
+                f"возвращает неделю из {PLAN_DAYS} дней и списывает кредиты "
+                f"за {PLAN_DAYS} дней."
+            )} if ignored else {}),
             "model": req.model,
             **plan_meta,
         }
