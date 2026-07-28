@@ -140,7 +140,14 @@ class OKProvider(SocialProvider):
             gid=account.get("channel_id") or "",
         )
 
-    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
+    # attachments is accepted and ignored: only Telegram sends files today,
+    # and the scheduler passes the field to every provider uniformly.
+    async def publish(
+        self,
+        content: str,
+        image_url: Optional[str] = None,
+        attachments: Optional[list] = None,
+    ) -> PostResult:
         media: list = [{"type": "text", "text": content}]
 
         if image_url:

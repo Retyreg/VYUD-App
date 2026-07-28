@@ -193,7 +193,14 @@ class XProvider(SocialProvider):
             raise ValueError(f"X tweet create returned no id: {resp.json()}")
         return tweet_id
 
-    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
+    # attachments is accepted and ignored: only Telegram sends files today,
+    # and the scheduler passes the field to every provider uniformly.
+    async def publish(
+        self,
+        content: str,
+        image_url: Optional[str] = None,
+        attachments: Optional[list] = None,
+    ) -> PostResult:
         parts = _split_thread(content)
         if len(parts) <= 1:
             media_ids = [await _upload_x_image(self.access_token, image_url)] if image_url else []

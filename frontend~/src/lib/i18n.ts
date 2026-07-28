@@ -172,6 +172,13 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.removeImage': 'Убрать',
 		'modal.imagePromptPlaceholder': 'Опиши картинку (или оставь пустым — возьмём из текста поста)',
 		'modal.enterPromptOrContent': 'Введите текст поста или опишите картинку',
+		'modal.attachments': 'Файлы',
+		'modal.attachFile': 'Прикрепить файл',
+		'modal.attachmentsHint': 'Уйдут в канал отдельными сообщениями после поста',
+		'modal.attachmentsTelegramOnly': 'Файлы поддерживает только Telegram',
+		'modal.attachmentsLimit': 'Можно прикрепить не больше 5 файлов',
+		'modal.removeAttachment': 'Убрать файл',
+		'modal.attachmentsSaveFirst': 'Сохраните пост, чтобы файлы ушли вместе с ним',
 	},
 	en: {
 		// Nav
@@ -331,6 +338,13 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.removeImage': 'Remove',
 		'modal.imagePromptPlaceholder': 'Describe the image (or leave blank to use the post text)',
 		'modal.enterPromptOrContent': 'Enter post text or describe the image',
+		'modal.attachments': 'Files',
+		'modal.attachFile': 'Attach file',
+		'modal.attachmentsHint': 'Sent to the channel as separate messages after the post',
+		'modal.attachmentsTelegramOnly': 'Only Telegram supports file attachments',
+		'modal.attachmentsLimit': 'At most 5 files per post',
+		'modal.removeAttachment': 'Remove file',
+		'modal.attachmentsSaveFirst': 'Save the post so the files go out with it',
 	}
 };
 

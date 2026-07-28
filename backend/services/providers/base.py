@@ -61,8 +61,14 @@ class SocialProvider(ABC):
         self,
         content: str,
         image_url: Optional[str] = None,
+        attachments: Optional[list] = None,
     ) -> PostResult:
-        """Publish content and return a PostResult with platform post ID."""
+        """Publish content and return a PostResult with platform post ID.
+
+        ``attachments`` is the post's file list — [{"url", "filename", "size"}].
+        Only Telegram sends files today; every other provider accepts the
+        argument and ignores it, so the scheduler can pass it unconditionally.
+        """
         ...
 
     async def fetch_stats(

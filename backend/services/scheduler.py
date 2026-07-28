@@ -395,6 +395,7 @@ async def _publish_post(post: Dict[str, Any]) -> None:
     post_id = post.get("id")
     account_id = post.get("account_id")
     image_url = post.get("image_url")
+    attachments = post.get("attachments")
     retry_count = post.get("retry_count", 0)
 
     logger.info("Publishing post id=%s platform=%s attempt=%d", post_id, platform, retry_count + 1)
@@ -422,7 +423,7 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 
     try:
         provider = get_provider(platform, account)
-        result = await provider.publish(content, image_url)
+        result = await provider.publish(content, image_url, attachments=attachments)
         await _update_post(post_id, {
             "status": "published",
             "published_at": datetime.now(timezone.utc).isoformat(),

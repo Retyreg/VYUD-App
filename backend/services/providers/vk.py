@@ -132,7 +132,14 @@ class VKProvider(SocialProvider):
             upload_token=upload or os.getenv("VK_UPLOAD_TOKEN", "") or None,
         )
 
-    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
+    # attachments is accepted and ignored: only Telegram sends files today,
+    # and the scheduler passes the field to every provider uniformly.
+    async def publish(
+        self,
+        content: str,
+        image_url: Optional[str] = None,
+        attachments: Optional[list] = None,
+    ) -> PostResult:
         params: dict = {
             "access_token": self.access_token,
             "message": content,

@@ -7,7 +7,12 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import PostResult, SocialProvider, StatsResult
+from services.providers.base import (
+    PartialPublishError,
+    PostResult,
+    SocialProvider,
+    StatsResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,10 +20,22 @@ logger = logging.getLogger(__name__)
 # have always used; Telegram needs sendVideo instead of sendPhoto for these.
 _VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".webm")
 
+# Guard on the *download* of an attachment, independent of the upload-time cap
+# in routers/media.py: an attachment URL can also arrive straight through the
+# API/MCP without ever passing through our uploader.
+_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
 
 def _is_video_url(url: str) -> bool:
     path = url.split("?", 1)[0].split("#", 1)[0].lower()
     return path.endswith(_VIDEO_EXTENSIONS)
+
+
+def _filename_from_url(url: str) -> str:
+    """Last path segment, as a fallback display name for an attachment that
+    arrived without one (e.g. a URL passed straight through the API)."""
+    path = url.split("?", 1)[0].split("#", 1)[0]
+    return path.rsplit("/", 1)[-1] or "file"
 
 
 class TelegramProvider(SocialProvider):
@@ -35,7 +52,12 @@ class TelegramProvider(SocialProvider):
             channel_id=account.get("channel_id") or os.getenv("TELEGRAM_CHAT_ID", ""),
         )
 
-    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
+    async def publish(
+        self,
+        content: str,
+        image_url: Optional[str] = None,
+        attachments: Optional[list] = None,
+    ) -> PostResult:
         base_url = f"https://api.telegram.org/bot{self.bot_token}"
 
         # parse_mode=HTML rejects raw <, >, & (common in AI text and UTM URLs)
@@ -96,7 +118,88 @@ class TelegramProvider(SocialProvider):
         message_id = result.get("result", {}).get("message_id")
         platform_post_id = str(message_id) if message_id else None
         logger.info("Telegram message sent to %s, message_id=%s", self.channel_id, message_id)
+
+        if attachments:
+            await self._send_attachments(base_url, attachments, message_id, result)
+
         return PostResult(platform_post_id=platform_post_id, raw=result)
+
+    async def _send_attachments(
+        self,
+        base_url: str,
+        attachments: list,
+        reply_to: Optional[int],
+        main_result: dict,
+    ) -> None:
+        """Send each attachment as its own sendDocument message.
+
+        The main post is already in the channel by this point, so a plain
+        exception here would be routed to the scheduler's retry path, which
+        re-publishes from scratch and duplicates the post. Any failure is
+        raised as PartialPublishError instead — terminal, but keeping the main
+        message's id so the published post stays linked (see base.py).
+        """
+        for index, attachment in enumerate(attachments):
+            url = (attachment or {}).get("url") if isinstance(attachment, dict) else None
+            if not url:
+                continue
+            filename = (attachment.get("filename") or "").strip() or _filename_from_url(url)
+            try:
+                await self._send_document(base_url, url, filename, reply_to)
+            except Exception as e:
+                raise PartialPublishError(
+                    PostResult(
+                        platform_post_id=str(reply_to) if reply_to else None,
+                        raw={"message": main_result, "failed_attachment_index": index},
+                    ),
+                    f"Telegram post published, but attachment {index + 1}/{len(attachments)} "
+                    f"({filename}) failed: {e}",
+                ) from e
+
+    async def _send_document(
+        self,
+        base_url: str,
+        url: str,
+        filename: str,
+        reply_to: Optional[int],
+    ) -> None:
+        """Upload one file to Telegram as a document.
+
+        The bytes are fetched and re-uploaded multipart rather than handing
+        Telegram the URL: sending by URL makes the channel display the storage
+        key (a uuid) as the file name, which defeats the point of attaching a
+        named prompt file. Multipart lets us set the display name explicitly.
+        """
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+            file_resp = await client.get(url)
+            if not file_resp.is_success:
+                raise ValueError(f"Could not fetch attachment (HTTP {file_resp.status_code}): {url}")
+            data = file_resp.content
+            if len(data) > _MAX_ATTACHMENT_BYTES:
+                raise ValueError(
+                    f"Attachment {filename} is {len(data) // (1024 * 1024)}MB, "
+                    f"over the {_MAX_ATTACHMENT_BYTES // (1024 * 1024)}MB limit"
+                )
+
+            payload = {"chat_id": self.channel_id}
+            if reply_to:
+                payload["reply_to_message_id"] = str(reply_to)
+            resp = await client.post(
+                f"{base_url}/sendDocument",
+                data=payload,
+                files={"document": (filename, data)},
+            )
+
+        try:
+            result = resp.json()
+        except ValueError:
+            raise ValueError(f"Telegram API returned non-JSON (HTTP {resp.status_code})")
+        if not result.get("ok"):
+            raise ValueError(
+                f"Telegram sendDocument error (HTTP {resp.status_code}): "
+                f"{result.get('description', 'Unknown')}"
+            )
+        logger.info("Telegram document '%s' sent to %s", filename, self.channel_id)
 
     async def validate(self) -> "tuple[bool, str]":
         """Check the bot token is valid (getMe) and the bot can see the channel

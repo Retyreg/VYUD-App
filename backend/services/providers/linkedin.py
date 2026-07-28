@@ -126,7 +126,14 @@ class LinkedInProvider(SocialProvider):
             profile_id=account.get("channel_id") or os.getenv("LINKEDIN_PROFILE_ID", ""),
         )
 
-    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
+    # attachments is accepted and ignored: only Telegram sends files today,
+    # and the scheduler passes the field to every provider uniformly.
+    async def publish(
+        self,
+        content: str,
+        image_url: Optional[str] = None,
+        attachments: Optional[list] = None,
+    ) -> PostResult:
         headers = {
             "Authorization": f"Bearer {self.access_token}",
             "Content-Type": "application/json",
