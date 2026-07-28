@@ -69,7 +69,7 @@
 **AI-провайдеры:**
 | Провайдер | Модели | Назначение |
 |-----------|--------|------------|
-| Anthropic | claude-opus-4-8, claude-sonnet-4-6, claude-haiku-4-5 | Сложная генерация + дешёвый массовый контент |
+| Anthropic | claude-opus-5, claude-sonnet-5, claude-haiku-4-5 | Сложная генерация + дешёвый массовый контент |
 | OpenAI | gpt-4o, gpt-4o-mini | Качественный текст |
 | Google AI | gemini-2.0-flash, gemini-2.5-flash | Быстрый текст |
 | Groq | llama-3.3-70b, llama-3.1-8b, gemma2-9b | Быстрая генерация (free tier) |

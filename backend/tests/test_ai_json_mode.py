@@ -67,7 +67,7 @@ async def test_google_sets_response_mime_type(captured):
 async def test_google_keeps_existing_generation_config(captured):
     await ai._google("p", "gemini-2.0-flash", "s", None, True)
     cfg = captured["payload"]["generationConfig"]
-    assert cfg["maxOutputTokens"] == 1024 and cfg["temperature"] == 0.7
+    assert cfg["maxOutputTokens"] == ai.MAX_OUTPUT_TOKENS and cfg["temperature"] == 0.7
 
 
 @pytest.mark.asyncio
@@ -79,7 +79,7 @@ async def test_google_default_has_no_mime_type(captured):
 @pytest.mark.asyncio
 async def test_anthropic_is_not_sent_an_unsupported_param(captured):
     """Anthropic has no response_format; json_mode must not leak into its body."""
-    await ai.generate_text("p", "claude-sonnet-4-6", "s", None, True)
+    await ai.generate_text("p", "claude-sonnet-5", "s", None, True)
     assert "response_format" not in captured["payload"]
     assert captured["provider"] == "anthropic"
 
@@ -103,6 +103,6 @@ async def test_json_mode_survives_the_fallback_chain(captured, monkeypatch):
         return await real_dispatch(prompt, model, system, provider, user_keys, json_mode)
 
     monkeypatch.setattr(ai, "_dispatch", _dispatch)
-    await ai.generate_text_with_meta("p", "claude-sonnet-4-6", "s", None, True)
+    await ai.generate_text_with_meta("p", "claude-sonnet-5", "s", None, True)
     assert len(calls) > 1
     assert all(json_mode is True for _, json_mode in calls)

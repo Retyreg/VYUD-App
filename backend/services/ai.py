@@ -29,8 +29,8 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
     {"id": "gpt-4o", "name": "GPT-4o", "provider": "openai", "description": "Best quality"},
     {"id": "gpt-4o-mini", "name": "GPT-4o Mini", "provider": "openai", "description": "Fast & cheap"},
     # Anthropic (direct)
-    {"id": "claude-opus-4-8", "name": "Claude Opus 4.8", "provider": "anthropic", "description": "Best quality"},
-    {"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "provider": "anthropic", "description": "High quality"},
+    {"id": "claude-opus-5", "name": "Claude Opus 5", "provider": "anthropic", "description": "Best quality"},
+    {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "provider": "anthropic", "description": "High quality"},
     {"id": "claude-haiku-4-5", "name": "Claude Haiku 4.5", "provider": "anthropic", "description": "Fast"},
     # Google AI
     {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "provider": "google", "description": "Google flagship"},
@@ -57,9 +57,24 @@ AVAILABLE_MODELS: List[Dict[str, Any]] = [
 
 _PROVIDER_MAP = {m["id"]: m["provider"] for m in AVAILABLE_MODELS}
 
+# Output ceiling for every text call.
+#
+# Was 1024, which was sized for a model generation where omitting the `thinking`
+# parameter meant no thinking. On Claude Opus 5 and Sonnet 5 thinking is ON by
+# default, and max_tokens caps thinking AND response text together — so 1024
+# would have left a long post truncated mid-sentence, or nearly empty.
+#
+# 4096 is a ceiling, not a charge: you pay for tokens actually generated, so
+# raising it costs nothing until it's used. It stays below the completion cap of
+# every model in AVAILABLE_MODELS (the smallest, Groq's 8B/Gemma, allow 8192),
+# and well under the ~16k point where non-streaming requests start risking HTTP
+# timeouts. For Russian text 4096 tokens is roughly 12k characters — several
+# times the longest post format any prompt asks for (VK longread, 3500).
+MAX_OUTPUT_TOKENS = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096"))
+
 # Fallback chain — used when primary fails. First with a configured key wins.
 _FALLBACK_MODELS = [
-    "claude-sonnet-4-6",                    # anthropic direct
+    "claude-sonnet-5",                      # anthropic direct
     "openrouter/anthropic/claude-sonnet-4", # openrouter
     "gpt-4o-mini",                          # openai direct
     "llama-3.3-70b-versatile",              # groq (free)
@@ -264,7 +279,7 @@ async def _openai(prompt: str, model: str, system: str, user_keys: Optional[Dict
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
-    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 1024}
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": MAX_OUTPUT_TOKENS}
     if json_mode:
         payload["response_format"] = _JSON_RESPONSE_FORMAT
 
@@ -283,7 +298,7 @@ async def _anthropic(prompt: str, model: str, system: str, user_keys: Optional[D
         raise ValueError("ANTHROPIC_API_KEY not configured")
     payload: Dict[str, Any] = {
         "model": model,
-        "max_tokens": 1024,
+        "max_tokens": MAX_OUTPUT_TOKENS,
         "messages": [{"role": "user", "content": prompt}],
     }
     if system:
@@ -311,7 +326,7 @@ async def _google(prompt: str, model: str, system: str, user_keys: Optional[Dict
         parts.append({"text": system + "\n\n"})
     parts.append({"text": prompt})
 
-    generation_config: Dict[str, Any] = {"maxOutputTokens": 1024, "temperature": 0.7}
+    generation_config: Dict[str, Any] = {"maxOutputTokens": MAX_OUTPUT_TOKENS, "temperature": 0.7}
     if json_mode:
         generation_config["responseMimeType"] = "application/json"
 
@@ -336,7 +351,7 @@ async def _groq(prompt: str, model: str, system: str, user_keys: Optional[Dict[s
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
-    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 1024}
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "max_tokens": MAX_OUTPUT_TOKENS}
     if json_mode:
         payload["response_format"] = _JSON_RESPONSE_FORMAT
 
@@ -363,7 +378,7 @@ async def _huggingface(prompt: str, model: str, system: str, user_keys: Optional
         },
         payload={
             "messages": [{"role": "user", "content": full_prompt}],
-            "max_tokens": 1024,
+            "max_tokens": MAX_OUTPUT_TOKENS,
         },
         provider="huggingface",
     )
@@ -382,7 +397,7 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
-    payload: Dict[str, Any] = {"model": or_model, "messages": messages, "max_tokens": 1024}
+    payload: Dict[str, Any] = {"model": or_model, "messages": messages, "max_tokens": MAX_OUTPUT_TOKENS}
     if json_mode:
         payload["response_format"] = _JSON_RESPONSE_FORMAT
 
