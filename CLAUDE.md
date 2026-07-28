@@ -23,7 +23,7 @@
 - ✅ OK.ru (Odnoklassniki) — код в проде, ждёт заполнения `OK_APP_*` в prod `.env`
 
 ### Конкурентное преимущество vs Postiz/Buffer
-1. **Мультимодельный AI** — 23 модели, 6 провайдеров (Anthropic, OpenAI, Google, Groq, HuggingFace, OpenRouter)
+1. **Мультимодельный AI** — 22 модели, 6 провайдеров (Anthropic, OpenAI, Google, Groq, HuggingFace, OpenRouter)
 2. **Русский рынок первым** — Telegram-каналы + VK приоритетнее Twitter/Threads
 3. **Интеграция с VYUD AI** — курсы из документов → автопромо в соцсетях
 
@@ -41,7 +41,7 @@
 └─────────────────┘     └──────────────────┘     └──────────────────┘
         │                        │                        
         │                        ├──▶ APScheduler (автопостинг)
-        │                        ├──▶ AI Service (23 модели, 6 провайдеров)
+        │                        ├──▶ AI Service (22 модели, 6 провайдеров)
         │                        ├──▶ Telegram Bot API
         │                        └──▶ LinkedIn API
         │
@@ -318,7 +318,7 @@ ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend ngin
 | Создание постов с превью | ✅ |
 | Telegram автопостинг | ✅ |
 | LinkedIn автопостинг | ✅ |
-| AI генерация постов (23 модели, 6 провайдеров) | ✅ |
+| AI генерация постов (22 модели, 6 провайдеров) | ✅ |
 | AI контент-план | ✅ |
 | UTM-метки | ✅ |
 | SSL (HTTPS) | ✅ |
