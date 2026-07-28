@@ -13,7 +13,13 @@ import pytest
 _REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 FUTURE = "2099-01-01T00:00:00+00:00"
-FILE = {"url": "https://storage.test/x.md", "filename": "llm-audit-prompt.md", "size": 10}
+# conftest sets SUPABASE_URL=https://dummy.supabase.co; attachments are pinned
+# to the bucket /api/media/upload-document writes into.
+FILE = {
+    "url": "https://dummy.supabase.co/storage/v1/object/public/post-media/2f1c.md",
+    "filename": "llm-audit-prompt.md",
+    "size": 10,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +89,16 @@ def test_create_attachment_on_non_telegram_400(monkeypatch, client):
     assert "telegram" in resp.json()["detail"].lower()
 
 
-@pytest.mark.parametrize("bad", [["https://x/y.md"], [{"filename": "a.md"}], [{"url": "ftp://x/y.md"}]])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ["https://x/y.md"],                              # not an object
+        [{"filename": "a.md"}],                          # no url
+        [{"url": "ftp://x/y.md"}],                       # not http(s)
+        [{"url": "http://169.254.169.254/latest/meta-data/"}],  # SSRF probe
+        [{"url": "https://dummy.supabase.co/storage/v1/object/public/other/x.md"}],  # wrong bucket
+    ],
+)
 def test_create_malformed_attachment_400(monkeypatch, client, bad):
     _patch_posts(monkeypatch, _reject_all)
     resp = client.post(

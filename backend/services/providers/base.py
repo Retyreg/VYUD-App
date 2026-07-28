@@ -61,15 +61,28 @@ class SocialProvider(ABC):
         self,
         content: str,
         image_url: Optional[str] = None,
-        attachments: Optional[list] = None,
     ) -> PostResult:
-        """Publish content and return a PostResult with platform post ID.
-
-        ``attachments`` is the post's file list — [{"url", "filename", "size"}].
-        Only Telegram sends files today; every other provider accepts the
-        argument and ignores it, so the scheduler can pass it unconditionally.
-        """
+        """Publish content and return a PostResult with platform post ID."""
         ...
+
+    async def send_attachments(
+        self,
+        attachments: list,
+        reply_to: Optional[str] = None,
+    ) -> None:
+        """Send the post's files, after publish() has already put it live.
+
+        Deliberately a separate call rather than an argument to publish(): the
+        caller persists the published status and platform_post_id *first*, so
+        a crash while uploading files can never leave a post that is already
+        in the channel looking unpublished — which is what would later get it
+        published a second time. Failures here are therefore about the files
+        only; the post itself has succeeded by definition.
+
+        ``attachments`` is [{"url", "filename", "size"}]. Default is a no-op:
+        only Telegram can send files today.
+        """
+        return None
 
     async def fetch_stats(
         self,

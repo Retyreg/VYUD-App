@@ -423,7 +423,7 @@ async def _publish_post(post: Dict[str, Any]) -> None:
 
     try:
         provider = get_provider(platform, account)
-        result = await provider.publish(content, image_url, attachments=attachments)
+        result = await provider.publish(content, image_url)
         await _update_post(post_id, {
             "status": "published",
             "published_at": datetime.now(timezone.utc).isoformat(),
@@ -432,6 +432,19 @@ async def _publish_post(post: Dict[str, Any]) -> None:
             "next_retry_at": None,
         })
         logger.info("Post %s published (platform_post_id=%s)", post_id, result.platform_post_id)
+
+        # Files go out only after 'published' is durable. Doing it the other way
+        # round would leave a post that is already in the channel looking
+        # unpublished if the process died mid-upload, and the stuck-publishing
+        # sweeper would then hand it back as a candidate to publish again.
+        # A failure here is about the files, never the post: record it in
+        # last_error and leave the post published.
+        if attachments:
+            try:
+                await provider.send_attachments(attachments, reply_to=result.platform_post_id)
+            except Exception as e:
+                logger.error("Post %s published but attachments failed: %s", post_id, e)
+                await _update_post(post_id, {"last_error": f"Post published, but {e}"[:500]})
         # A real publish is the strongest possible health signal — stronger than
         # the read-only checks in accounts.check-all, which can't see a wall/API
         # write being silently blocked while reads keep succeeding (VK error 214

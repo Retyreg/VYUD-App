@@ -106,14 +106,7 @@ class InstagramProvider(SocialProvider):
         logger.warning("Instagram container %s not FINISHED after %d checks — publishing anyway",
                        creation_id, attempts)
 
-    # attachments is accepted and ignored: only Telegram sends files today,
-    # and the scheduler passes the field to every provider uniformly.
-    async def publish(
-        self,
-        content: str,
-        image_url: Optional[str] = None,
-        attachments: Optional[list] = None,
-    ) -> PostResult:
+    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
         if not image_url:
             raise ValueError("Instagram requires an image — text-only posts are not supported")
         if not self.ig_user_id:

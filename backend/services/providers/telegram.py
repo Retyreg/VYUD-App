@@ -7,12 +7,7 @@ from typing import Optional
 
 import httpx
 
-from services.providers.base import (
-    PartialPublishError,
-    PostResult,
-    SocialProvider,
-    StatsResult,
-)
+from services.providers.base import PostResult, SocialProvider, StatsResult
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +18,8 @@ _VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".webm")
 # Guard on the *download* of an attachment, independent of the upload-time cap
 # in routers/media.py: an attachment URL can also arrive straight through the
 # API/MCP without ever passing through our uploader.
-_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+_MAX_ATTACHMENT_MB = 20
+_MAX_ATTACHMENT_BYTES = _MAX_ATTACHMENT_MB * 1024 * 1024
 
 
 def _is_video_url(url: str) -> bool:
@@ -35,7 +31,42 @@ def _filename_from_url(url: str) -> str:
     """Last path segment, as a fallback display name for an attachment that
     arrived without one (e.g. a URL passed straight through the API)."""
     path = url.split("?", 1)[0].split("#", 1)[0]
-    return path.rsplit("/", 1)[-1] or "file"
+    return _safe_filename(path.rsplit("/", 1)[-1]) or "file"
+
+
+def _safe_filename(name: Optional[str]) -> str:
+    """Strip what must never reach a multipart Content-Disposition header.
+
+    The name is caller-supplied (API/MCP can set it without going through our
+    uploader), and it is written verbatim into the sendDocument request — so
+    drop CR/LF/quotes/path separators and cap the length here rather than
+    trusting httpx's encoder to be the only line of defence.
+    """
+    cleaned = "".join(c for c in (name or "").strip() if c.isprintable() and c not in '"\\/\r\n')
+    return cleaned[:150]
+
+
+async def _download_bounded(client: httpx.AsyncClient, url: str, filename: str) -> bytes:
+    """Fetch an attachment, refusing anything over the size limit.
+
+    Streamed with a running counter rather than read whole then measured: a
+    non-streaming read materialises the entire body before any check can run,
+    so the limit would bound what we *send* but not what we allocate.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    async with client.stream("GET", url) as resp:
+        if not resp.is_success:
+            raise ValueError(f"Could not fetch attachment (HTTP {resp.status_code}): {url}")
+        declared = resp.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > _MAX_ATTACHMENT_BYTES:
+            raise ValueError(f"Attachment {filename} is over the {_MAX_ATTACHMENT_MB}MB limit")
+        async for chunk in resp.aiter_bytes():
+            total += len(chunk)
+            if total > _MAX_ATTACHMENT_BYTES:
+                raise ValueError(f"Attachment {filename} is over the {_MAX_ATTACHMENT_MB}MB limit")
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 class TelegramProvider(SocialProvider):
@@ -52,12 +83,7 @@ class TelegramProvider(SocialProvider):
             channel_id=account.get("channel_id") or os.getenv("TELEGRAM_CHAT_ID", ""),
         )
 
-    async def publish(
-        self,
-        content: str,
-        image_url: Optional[str] = None,
-        attachments: Optional[list] = None,
-    ) -> PostResult:
+    async def publish(self, content: str, image_url: Optional[str] = None) -> PostResult:
         base_url = f"https://api.telegram.org/bot{self.bot_token}"
 
         # parse_mode=HTML rejects raw <, >, & (common in AI text and UTM URLs)
@@ -118,42 +144,26 @@ class TelegramProvider(SocialProvider):
         message_id = result.get("result", {}).get("message_id")
         platform_post_id = str(message_id) if message_id else None
         logger.info("Telegram message sent to %s, message_id=%s", self.channel_id, message_id)
-
-        if attachments:
-            await self._send_attachments(base_url, attachments, message_id, result)
-
         return PostResult(platform_post_id=platform_post_id, raw=result)
 
-    async def _send_attachments(
-        self,
-        base_url: str,
-        attachments: list,
-        reply_to: Optional[int],
-        main_result: dict,
-    ) -> None:
+    async def send_attachments(self, attachments: list, reply_to: Optional[str] = None) -> None:
         """Send each attachment as its own sendDocument message.
 
-        The main post is already in the channel by this point, so a plain
-        exception here would be routed to the scheduler's retry path, which
-        re-publishes from scratch and duplicates the post. Any failure is
-        raised as PartialPublishError instead — terminal, but keeping the main
-        message's id so the published post stays linked (see base.py).
+        Called only after the post is already live and recorded as published,
+        so a failure here means "the post went out, the files did not" — it is
+        reported against the post rather than retried (see base.py).
         """
-        for index, attachment in enumerate(attachments):
+        base_url = f"https://api.telegram.org/bot{self.bot_token}"
+        for index, attachment in enumerate(attachments or []):
             url = (attachment or {}).get("url") if isinstance(attachment, dict) else None
             if not url:
                 continue
-            filename = (attachment.get("filename") or "").strip() or _filename_from_url(url)
+            filename = _safe_filename(attachment.get("filename")) or _filename_from_url(url)
             try:
                 await self._send_document(base_url, url, filename, reply_to)
             except Exception as e:
-                raise PartialPublishError(
-                    PostResult(
-                        platform_post_id=str(reply_to) if reply_to else None,
-                        raw={"message": main_result, "failed_attachment_index": index},
-                    ),
-                    f"Telegram post published, but attachment {index + 1}/{len(attachments)} "
-                    f"({filename}) failed: {e}",
+                raise ValueError(
+                    f"attachment {index + 1}/{len(attachments)} ({filename}) failed: {e}"
                 ) from e
 
     async def _send_document(
@@ -161,7 +171,7 @@ class TelegramProvider(SocialProvider):
         base_url: str,
         url: str,
         filename: str,
-        reply_to: Optional[int],
+        reply_to: Optional[str],
     ) -> None:
         """Upload one file to Telegram as a document.
 
@@ -170,16 +180,11 @@ class TelegramProvider(SocialProvider):
         key (a uuid) as the file name, which defeats the point of attaching a
         named prompt file. Multipart lets us set the display name explicitly.
         """
-        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
-            file_resp = await client.get(url)
-            if not file_resp.is_success:
-                raise ValueError(f"Could not fetch attachment (HTTP {file_resp.status_code}): {url}")
-            data = file_resp.content
-            if len(data) > _MAX_ATTACHMENT_BYTES:
-                raise ValueError(
-                    f"Attachment {filename} is {len(data) // (1024 * 1024)}MB, "
-                    f"over the {_MAX_ATTACHMENT_BYTES // (1024 * 1024)}MB limit"
-                )
+        # follow_redirects stays off: routers/posts.py pins attachment URLs to
+        # our own storage bucket, and a followed redirect would step straight
+        # back out of that guarantee.
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client:
+            data = await _download_bounded(client, url, filename)
 
             payload = {"chat_id": self.channel_id}
             if reply_to:

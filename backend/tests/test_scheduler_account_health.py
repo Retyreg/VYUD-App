@@ -16,7 +16,7 @@ class _FakeProvider:
         self._result = result
         self._error = error
 
-    async def publish(self, content, image_url=None, attachments=None):
+    async def publish(self, content, image_url=None):
         if self._error:
             raise self._error
         return self._result
