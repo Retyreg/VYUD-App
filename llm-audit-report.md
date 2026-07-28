@@ -20,7 +20,7 @@ Reels, X, OK, api_keys/BYOK). Весь аудит сделан в свежем w
 
 | # | Точка | Файл / место | Назначение | Модель | Верификация выхода | Размер |
 |---|-------|--------------|-----------|--------|--------------------|--------|
-| 1 | Провайдерский клиент | `backend/services/ai.py` | 23 модели, 6 провайдеров, fallback-цепочка, retry | все | — (не применимо) | 452 стр. |
+| 1 | Провайдерский клиент | `backend/services/ai.py` | 22 модели, 6 провайдеров, fallback-цепочка, retry | все | — (не применимо) | 452 стр. |
 | 2 | Генерация изображений | `backend/services/ai.py:365–451` | OpenRouter Unified Image API | `google/gemini-2.5-flash-image` | sniff MIME, b64-валидация | 87 стр. |
 | 3 | `POST /api/ai/generate-post` | `backend/routers/ai.py:257–322` | пост в соцсеть | из запроса, дефолт `llama-3.3-70b-versatile` | **нет** | 66 стр. |
 | 4 | `POST /api/ai/content-plan` | `backend/routers/ai.py:343–423` | контент-план на 7 дней (JSON) | там же | **нет** (только парсинг) | 81 стр. |

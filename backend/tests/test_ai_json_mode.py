@@ -25,7 +25,9 @@ def captured(monkeypatch):
         if provider == "google":
             return {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
         if provider == "anthropic":
-            return {"content": [{"text": "{}"}]}
+            # Real blocks always carry "type"; a stub without it made the call
+            # look like a text-less response and silently fall back.
+            return {"content": [{"type": "text", "text": "{}"}]}
         return {"choices": [{"message": {"content": "{}"}}]}
 
     monkeypatch.setattr(ai, "_post_with_recovery", _post)
