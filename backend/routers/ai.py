@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from services.ai import AVAILABLE_MODELS, generate_text, generate_text_with_meta, AllProvidersFailedError, _PROVIDER_MAP
 from routers.api_keys import get_user_keys_for_request
 from services.prompt_renderer import render_prompt
+from services import llm_verify
 from payments.auth import get_current_user_id
 from payments.credits_config import CREDIT_COSTS, monetization_enabled
 from payments.deps import _packages_payload
@@ -68,13 +69,69 @@ async def _gen_or_refund(request: Request, charge, **kwargs):
         await _refund(request, charge)
         raise
 
-async def _resolve_author_style(author_style_id: str, authorization: Optional[str] = None) -> str:
-    """Fetch author_style prompt text from DB by id, scoped to the caller.
 
-    Only a shared system style or the user's own style is resolvable, so one
-    user can't pull another user's saved author style by guessing its id.
+# One generation is one charged action, so a repair runs inside it and never
+# charges again. Two is the ceiling: past that the model is not converging and
+# the result goes back flagged rather than looping on the user's latency.
+MAX_REPAIR_ATTEMPTS = 2
+
+
+async def _generate_verified(request: Request, charge, check, *, prompt: str, **kwargs):
+    """Generate → verify → repair → verify. Returns (text, meta, issues).
+
+    `check` takes the model's text and returns a list of llm_verify.Issue.
+    Hard issues trigger a repair attempt; soft ones are carried out to the
+    caller as warnings. `meta["needs_review"]` is True when hard issues
+    survived every attempt — the caller returns the text anyway, because a
+    flawed draft the user can edit beats a 500.
     """
-    if not author_style_id or not SUPABASE_URL:
+    text, meta = await _gen_or_refund(request, charge, prompt=prompt, **kwargs)
+    issues = check(text)
+    attempts = 0
+
+    while llm_verify.hard(issues) and attempts < MAX_REPAIR_ATTEMPTS:
+        attempts += 1
+        logger.info(
+            "Verification failed (attempt %d/%d): %s",
+            attempts, MAX_REPAIR_ATTEMPTS,
+            [i.code for i in llm_verify.hard(issues)],
+        )
+        try:
+            repaired, repair_meta = await generate_text_with_meta(
+                prompt=llm_verify.repair_prompt(text, issues), **kwargs
+            )
+        except Exception as exc:
+            # The first result is already paid for and still usable — a failed
+            # repair must not turn a flawed draft into a lost generation. No
+            # refund here for the same reason: the user does get output.
+            logger.warning("Repair attempt %d failed (%s); keeping original", attempts, exc)
+            break
+
+        repaired_issues = check(repaired)
+        # Accept the repair only if it actually reduced the hard failures — a
+        # model that "fixes" a preamble by truncating the post shouldn't win.
+        if len(llm_verify.hard(repaired_issues)) < len(llm_verify.hard(issues)):
+            text, issues = repaired, repaired_issues
+            meta = {**meta, **repair_meta}
+        else:
+            break
+
+    meta = {
+        **meta,
+        "repair_attempts": attempts,
+        "needs_review": bool(llm_verify.hard(issues)),
+        "warnings": llm_verify.issues_payload(issues),
+    }
+    return text, meta, issues
+
+async def _fetch_prompt_content(prompt_id: str, authorization: Optional[str] = None) -> str:
+    """Fetch a prompt's text from the DB by id, scoped to the caller.
+
+    Only a shared system prompt or the user's own is resolvable, so one user
+    can't pull another user's saved prompt by guessing its id. Used for both
+    author styles and explicitly selected post templates.
+    """
+    if not prompt_id or not SUPABASE_URL:
         return ""
     try:
         user_id = await get_current_user_id(authorization)
@@ -87,18 +144,28 @@ async def _resolve_author_style(author_style_id: str, authorization: Optional[st
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
                 params={
-                    "id": f"eq.{author_style_id}",
+                    "id": f"eq.{prompt_id}",
                     "or": f"(is_system.eq.true,user_id.eq.{user_id})",
                     "select": "content", "limit": "1",
                 },
             )
         data = resp.json()
         return data[0]["content"] if data else ""
-    except Exception:
+    except Exception as exc:
+        logger.warning("Prompt lookup by id failed (%s) — treating as absent", exc)
         return ""
 
 
 # ─── Платформо-специфичные конфигурации ───────────────────────────────────────
+#
+# ВНИМАНИЕ: `structure` — аварийный фоллбэк. Он применяется, только если для
+# платформы×цели нет системного промта в БД. Источник истины по правилам
+# оформления — промты в таблице `prompts` (снимок: prompts/_archive/).
+# `length_guides` при этом используются всегда — как целевой объём в промте и
+# как мягкая проверка длины в llm_verify.check_post.
+#
+# Эмодзи-правила были рассинхронизированы с промтами в БД (здесь «3–5», в
+# промте Telegram — «0–2»); выровнено по промту, см. F3 в llm-audit-report.md.
 
 PLATFORM_CONFIGS = {
     "telegram": {
@@ -107,7 +174,7 @@ PLATFORM_CONFIGS = {
             "Структура: жирный заголовок (1 строка) → цепляющее первое предложение → "
             "основной текст с пустыми строками между абзацами → призыв к действию. "
             "Используй **жирный** для ключевых слов. "
-            "3–5 эмодзи равномерно по тексту, не в конце кучей. "
+            "0–2 эмодзи на весь пост, функциональные. "
             "Хэштеги — только если тема требует, не больше 3."
         ),
         "length_guides": {
@@ -262,7 +329,7 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
     tone_desc = TONE_DESCRIPTIONS.get(req.tone or "professional", req.tone or "professional")
     lang_name = LANGUAGE_NAMES.get(req.language or "ru", req.language or "ru")
 
-    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
+    author_style_text = await _fetch_prompt_content(req.author_style_id or "", authorization)
 
     template_vars = {
         "topic":        req.topic,
@@ -278,8 +345,19 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
         "examples":     req.examples or "",
     }
 
-    if req.prompt_template:
-        prompt = render_prompt(req.prompt_template, template_vars)
+    # Resolution order, most specific first. Until now this endpoint looked
+    # only at prompt_template — so whenever the client didn't inline a template
+    # it silently fell through to the hardcoded string below, which contradicts
+    # the curated DB prompts (see F3/F4 in llm-audit-report.md). expand-plan-item
+    # already resolved server-side; both paths now agree.
+    template = req.prompt_template or ""
+    if not template and req.prompt_id:
+        template = await _fetch_prompt_content(req.prompt_id, authorization)
+    if not template:
+        template = await _fetch_system_post_prompt(req.platform, req.goal or "build_audience")
+
+    if template:
+        prompt = render_prompt(template, template_vars)
     else:
         prompt = (
             f"Напиши пост для {req.platform} на тему: {req.topic}\n\n"
@@ -287,22 +365,24 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
             f"Тон: {tone_desc}\n"
             f"Целевой объём: {length_guide}\n\n"
             f"Правила форматирования:\n{cfg['structure']}\n\n"
-            "Напиши только сам пост. Без вступлений типа 'Вот ваш пост:'. "
-            "Без пояснений. Только текст поста."
+            "Напиши только сам пост, без пояснений."
         )
 
     system = (
         f"Ты — опытный SMM-специалист и копирайтер для {req.platform} с 10+ годами опыта. "
         f"Ты знаешь, что работает в {req.platform} и как писать тексты, которые читают до конца. "
-        "Ты никогда не пишешь шаблонный AI-контент — каждый пост звучит живо и по-человечески. "
-        "Отвечай ТОЛЬКО текстом поста, без каких-либо пояснений."
+        "Ты никогда не пишешь шаблонный AI-контент — каждый пост звучит живо и по-человечески."
     )
 
     user_keys = await get_user_keys_for_request(authorization)
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="ai_generate", cost=CREDIT_COSTS["ai_generate"])
     try:
-        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta, _ = await _generate_verified(
+            request, _ch,
+            lambda t: llm_verify.check_post(t, req.platform, length_guide),
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
         return {
             "content": text,
             "model": req.model,
@@ -332,18 +412,26 @@ async def _fetch_content_plan_prompt() -> str:
             resp = await client.get(
                 f"{SUPABASE_URL}/rest/v1/prompts",
                 headers={"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}"},
-                params={"type": "eq.content_plan", "is_system": "eq.true", "select": "content", "limit": "1", "order": "created_at.desc"},
+                # is_default first: selecting purely by recency meant any newly
+                # seeded system content_plan prompt would silently take over
+                # production (F6). Recency stays as the tie-break.
+                params={"type": "eq.content_plan", "is_system": "eq.true", "select": "content",
+                        "limit": "1", "order": "is_default.desc,created_at.desc"},
             )
         data = resp.json()
         return data[0]["content"] if data else ""
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "Content-plan prompt lookup failed (%s) — falling back to the minimal "
+            "inline prompt", exc,
+        )
         return ""
 
 
 @router.post("/content-plan")
 async def generate_content_plan(req: ContentPlanRequest, request: Request, authorization: str | None = Header(default=None)):
     """Generate a 7-day content plan using the system prompt from DB."""
-    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
+    author_style_text = await _fetch_prompt_content(req.author_style_id or "", authorization)
     template = await _fetch_content_plan_prompt()
 
     variables = {
@@ -371,43 +459,53 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
             "Поля каждого объекта: day, weekday, format, topic, hook, outline, cta, hashtags."
         )
 
-    system = (
-        "Ты — контент-стратег. Возвращаешь ТОЛЬКО валидный JSON без markdown-обёрток. "
-        "Ответ начинается с { и заканчивается }."
-    )
+    # The JSON contract is stated once, in the prompt template. Repeating it
+    # here and again in the parser was triple redundancy against a weakness
+    # current models don't have; structure is now enforced by check_content_plan.
+    system = "Ты — контент-стратег. Возвращаешь план в виде валидного JSON."
 
     user_keys = await get_user_keys_for_request(authorization)
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="content_plan", cost=CREDIT_COSTS["content_plan_day"] * (req.days or 7))
+    # The system prompt lays out a fixed Mon–Sun week, so the plan is always 7
+    # days regardless of req.days (which only scales the charge — see the
+    # "требует решения" block in llm-audit-report.md).
+    expected_days = 7
+
+    def _check_plan(candidate: str) -> List[llm_verify.Issue]:
+        parsed, parse_issue = llm_verify.parse_plan(candidate)
+        if parse_issue:
+            return [parse_issue]
+        return llm_verify.check_content_plan(parsed, expected_days)
+
     try:
-        text, plan_meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, plan_meta, _ = await _generate_verified(
+            request, _ch, _check_plan,
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+            json_mode=True,
+        )
 
-        clean = text.strip()
-        if clean.startswith("```"):
-            clean = clean.split(chr(10), 1)[-1]
-            clean = clean.rsplit("```", 1)[0].strip()
-        # Trim anything before first { and after last }
-        start = clean.find("{")
-        end = clean.rfind("}") + 1
-        if start >= 0 and end > start:
-            clean = clean[start:end]
-
-        try:
-            parsed = json.loads(clean)
+        # Parse the text we're actually returning rather than caching whatever
+        # the check closure last saw: _generate_verified keeps the ORIGINAL
+        # output when a repair doesn't improve on it, so a cached parse would
+        # describe the rejected repair while the warnings describe the original.
+        # parse_plan is pure and costs nothing to repeat.
+        parsed, _parse_issue = llm_verify.parse_plan(text)
+        if parsed is None:
+            # Unparseable after every repair attempt. Hand back the raw text so
+            # the user still sees something, flagged via needs_review in meta.
+            plan, week_summary, is_json = text, "", False
+        else:
             plan = parsed.get("plan", parsed) if isinstance(parsed, dict) else parsed
             week_summary = parsed.get("week_summary", "") if isinstance(parsed, dict) else ""
             is_json = True
-        except json.JSONDecodeError:
-            plan = text
-            week_summary = ""
-            is_json = False
 
         return {
             "plan": plan,
             "week_summary": week_summary,
             "is_json": is_json,
             "topic": req.topic,
-            "days": 7,
+            "days": expected_days,
             "model": req.model,
             **plan_meta,
         }
@@ -515,7 +613,7 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
         f"{req.current_text}\n\n"
         f"---\n\n"
         f"ЗАДАЧА: {instruction}\n\n"
-        f"ВЫДАЙ только переработанный текст поста, без пояснений, без markdown-обёртки."
+        f"ВЫДАЙ переработанный текст поста."
     )
 
     system = (
@@ -529,7 +627,11 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="refine", cost=CREDIT_COSTS["ai_generate"])
     try:
-        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta, _ = await _generate_verified(
+            request, _ch,
+            lambda t: llm_verify.check_post(t, req.platform),
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
         return {
             "content": text,
             "platform": req.platform,
@@ -568,7 +670,7 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
 
     # Reuse the system prompt for posts: pick from DB by platform×goal
     template = await _fetch_system_post_prompt(req.platform, req.goal or "share_insight")
-    author_style_text = await _resolve_author_style(req.author_style_id or "", authorization)
+    author_style_text = await _fetch_prompt_content(req.author_style_id or "", authorization)
 
     variables = {
         "topic": req.topic,
@@ -594,14 +696,18 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
 
     system = (
         f"Ты опытный SMM-копирайтер для {req.platform}. "
-        f"Пишешь живые посты, без AI-штампов. Ответ — только текст поста."
+        f"Пишешь живые посты, без AI-штампов."
     )
 
     user_keys = await get_user_keys_for_request(authorization)
     _ch = await _charge_or_402(request, authorization, req.model, user_keys,
                                reason="expand_plan", cost=CREDIT_COSTS["ai_generate"])
     try:
-        text, meta = await _gen_or_refund(request, _ch, prompt=prompt, model=req.model, system=system, user_keys=user_keys)
+        text, meta, _ = await _generate_verified(
+            request, _ch,
+            lambda t: llm_verify.check_post(t, req.platform),
+            prompt=prompt, model=req.model, system=system, user_keys=user_keys,
+        )
         return {
             "content": text,
             "platform": req.platform,
@@ -635,6 +741,9 @@ async def _fetch_system_post_prompt(platform: str, goal: str) -> str:
                     "type": "eq.post", "is_system": "eq.true",
                     "platform": f"eq.{platform}", "goal": f"eq.{goal}",
                     "select": "content", "limit": "1",
+                    # limit=1 without order made the pick arbitrary when more
+                    # than one system prompt matched platform×goal (F7).
+                    "order": "is_default.desc,created_at.desc",
                 },
             )
             data = resp.json()
@@ -648,9 +757,15 @@ async def _fetch_system_post_prompt(platform: str, goal: str) -> str:
                     "type": "eq.post", "is_system": "eq.true",
                     "platform": "eq.all", "goal": f"eq.{goal}",
                     "select": "content", "limit": "1",
+                    "order": "is_default.desc,created_at.desc",
                 },
             )
             data = resp.json()
             return data[0]["content"] if data else ""
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "System post prompt lookup failed for %s/%s (%s) — falling back to the "
+            "hardcoded prompt; generation continues with different formatting rules",
+            platform, goal, exc,
+        )
         return ""

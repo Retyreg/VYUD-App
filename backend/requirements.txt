@@ -4,9 +4,8 @@ httpx>=0.27.0
 apscheduler>=3.10.4
 python-dotenv>=1.0.0
 python-multipart>=0.0.9
-openai>=1.30.0
-anthropic>=0.25.0
-groq>=0.9.0
+# No provider SDKs: services/ai.py talks to all six providers over raw HTTP via
+# httpx, so openai/anthropic/groq were installed and never imported.
 jinja2>=3.1.0
 cryptography>=42.0.0
 PyJWT[crypto]>=2.8

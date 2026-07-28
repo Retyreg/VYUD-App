@@ -42,7 +42,7 @@ def _patch(monkeypatch, *, user_keys=None, gen=None, monetization="1"):
     monkeypatch.setattr("routers.ai.generate_text_with_meta", gen)
     # Keep the test off the network (these hit Supabase REST otherwise).
     monkeypatch.setattr("routers.ai._fetch_content_plan_prompt", _empty)
-    monkeypatch.setattr("routers.ai._resolve_author_style", _empty)
+    monkeypatch.setattr("routers.ai._fetch_prompt_content", _empty)
 
 
 def test_per_day_charge(client, credits, monkeypatch):
