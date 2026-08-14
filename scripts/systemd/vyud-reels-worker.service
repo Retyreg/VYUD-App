@@ -1,0 +1,26 @@
+# Reels Studio worker — transcription (faster-whisper) + render (ffmpeg).
+# Отдельный процесс, а не задача внутри API: транскрипция и рендер держат
+# CPU минутами и в event loop uvicorn им делать нечего.
+[Unit]
+Description=VYUD Publisher Reels Studio worker
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/apps/publisher_app/backend
+EnvironmentFile=/home/deploy/apps/publisher_app/backend/.env
+ExecStart=/home/deploy/apps/publisher_app/backend/venv/bin/python reels_worker.py
+Restart=always
+RestartSec=5
+# Whisper + ffmpeg прожорливы по памяти; лимиты держат воркер от того, чтобы
+# выесть память у API. На старом сервере стояло 2G/3G — при переезде на
+# 38.180.108.141 ужато до 1G/1400M, потому что хост общий с основным стеком
+# VYUD AI. Поднимать — только сверившись со свободной памятью на машине.
+MemoryHigh=1G
+MemoryMax=1400M
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -9,10 +9,17 @@
 | `publisher-frontend.service` | SvelteKit/node, `User=deploy`, `127.0.0.1:3003` |
 | `publisher-watchdog.service` | Разовая проверка `/health` + рестарт API при зависании |
 | `publisher-watchdog.timer` | Запускает watchdog каждые 5 минут |
+| `vyud-reels-worker.service` | Reels Studio: транскрипция (faster-whisper) + рендер (ffmpeg) |
 
 Правило простое: **юнит, которого нет в этом каталоге, теряется при переезде.**
 Ровно так пропал watchdog при миграции на `38.180.108.141` — он жил только
 в `/etc/systemd/system/` старой машины.
+
+Обратный случай тоже был: `vyud-reels-worker` при переезде **перенесли
+правильно** (работает с 2026-08-10, `User=deploy`, новые пути), а вот копия
+в репозитории осталась со старыми путями и старыми лимитами памяти. Прежде
+чем объявлять юнит мёртвым, проверяй по имени самого юнита, а не по маске
+`publisher*` — этот под неё не попадает.
 
 ## Зачем watchdog, если есть `Restart=on-failure`
 
@@ -48,7 +55,7 @@ ssh aistack-root 'journalctl -u publisher-watchdog --since "1 hour ago" --no-pag
 ssh aistack-root '
   cd /home/deploy/apps/publisher_app/scripts/systemd && \
   install -m 644 publisher-watchdog.service publisher-watchdog.timer /etc/systemd/system/ && \
-  install -m 644 publisher-api.service publisher-frontend.service /etc/systemd/system/ && \
+  install -m 644 publisher-api.service publisher-frontend.service vyud-reels-worker.service /etc/systemd/system/ && \
   systemctl daemon-reload && \
   systemctl enable --now publisher-watchdog.timer && \
   systemctl list-timers publisher-watchdog.timer --no-pager
@@ -61,11 +68,16 @@ ssh aistack-root '
 и на сервере одно и то же:
 
 ```bash
-ssh aistack-root 'for u in publisher-api publisher-frontend; do
+ssh aistack-root 'for u in publisher-api publisher-frontend vyud-reels-worker; do
   diff -u /etc/systemd/system/$u.service \
           /home/deploy/apps/publisher_app/scripts/systemd/$u.service && echo "$u: совпадает"
 done'
 ```
+
+`vyud-reels-worker` копируется тоже без рестарта: `daemon-reload` не трогает
+запущенный процесс, а лимиты памяти в файле совпадают с действующими.
+Рестартовать воркер посреди рендера незачем — он подхватит изменения сам
+при следующем перезапуске.
 
 Разовый прогон watchdog вручную (ничего не сломает — на здоровом API просто
 выйдет с кодом 0):
