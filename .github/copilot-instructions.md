@@ -319,11 +319,11 @@ base64 -w0 file.png | ssh root@$SERVER 'base64 -d > /path/to/file.png'
 Хост — `38.180.108.141`, SSH-алиас `aistack-root`. Все git/npm команды — через
 `sudo -u deploy`: рабочее дерево принадлежит `deploy`, и артефакты от root его ломают.
 
-> 🔒 **`git fetch` на сервере пока не работает — ждём deploy key.** Remote —
-> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, но у `deploy` нет SSH-ключа
-> для алиаса `github-publisher`: fetch падает с `git@github.com: Permission denied
-> (publickey)`. Нужен **read-only deploy key** на репозиторий — добавляет Дима
-> в GitHub. До этого код заезжает вручную. Проверено 2026-08-14.
+> **Доступ к GitHub с сервера** — read-only deploy key, remote
+> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, алиас в `~deploy/.ssh/config`.
+> `sudo -u deploy git fetch origin main` проходит (проверено 2026-08-14).
+> `Permission denied (publickey)` = deploy key убрали из репозитория; вернуть
+> может только человек.
 
 ### Backend
 ```bash

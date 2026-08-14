@@ -52,12 +52,11 @@ upload token), and troubleshooting — see
 > `sudo -u deploy` — running them as root leaves root-owned files in the working tree and
 > breaks the next deploy.
 
-> 🔒 **Pulling on the server is currently blocked.** The remote is
-> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, but the `deploy` user has no SSH key
-> for the `github-publisher` alias — fetch fails with `git@github.com: Permission denied
-> (publickey)`. A **read-only GitHub deploy key** for this repo has to be added by Dima
-> before steps 1–2 below will work. Until then code is shipped manually (rsync/scp).
-> Verified 2026-08-14.
+> **GitHub access from the server** is set up: a read-only deploy key, remote
+> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, alias defined in `~deploy/.ssh/config`.
+> `sudo -u deploy git fetch origin main` succeeds (verified 2026-08-14).
+> If it ever fails with `git@github.com: Permission denied (publickey)`, the deploy key was
+> removed from the repo settings — only a human can restore it via the GitHub UI.
 
 ```bash
 cd /home/deploy/apps/publisher_app

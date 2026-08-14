@@ -11,8 +11,8 @@
 #
 # WARNING (2026-08-14): this script has not been updated for the move to
 # 38.180.108.141 / /home/deploy/apps/publisher_app and will NOT work as-is:
-#   * `git pull` below fails — the deploy user has no SSH key for the
-#     `github-publisher` remote alias (read-only deploy key still pending).
+#   * `git pull` (line 48) still pulls with a merge commit instead of the
+#     fetch + merge --ff-only flow the docs now prescribe.
 #   * the health check hits :8000, which on the new host belongs to a different
 #     app (`vyud-api.service`, VYUD Studio API) and answers 200 regardless of Publisher.
 #   * it must run as `deploy`, not root, or it leaves root-owned files behind.

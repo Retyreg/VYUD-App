@@ -171,12 +171,11 @@ Management API** — партнёрский продукт LinkedIn. Наше п
 
 Деплой — **ручной**, по SSH, не автоматический при мёрдже в `main`:
 
-> 🔒 **Сейчас `git fetch` на сервере не проходит — ждём deploy key.** Remote —
-> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, но у пользователя `deploy`
-> нет SSH-ключа для алиаса `github-publisher`: fetch падает с
-> `git@github.com: Permission denied (publickey)`. Нужен **read-only deploy key**
-> на репозиторий — добавляет Дима в GitHub. До этого код заезжает вручную
-> (`rsync`/`scp`). Проверено 2026-08-14.
+> **Доступ к GitHub с сервера** настроен: read-only deploy key, remote
+> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, алиас в `~deploy/.ssh/config`.
+> `sudo -u deploy git fetch origin main` проходит (проверено 2026-08-14).
+> Если увидишь `Permission denied (publickey)` — deploy key убрали из настроек
+> репозитория, вернуть его может только человек через GitHub.
 
 ```bash
 ssh aistack-root                                # root@38.180.108.141

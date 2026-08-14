@@ -278,14 +278,14 @@ draft → scheduled → publishing → published
 Хост — `38.180.108.141`, SSH-алиас `aistack-root` (вход под `root`).
 Приложение — `/home/deploy/apps/publisher_app`, владелец `deploy:deploy`.
 
-> 🔒 **`git pull` на сервере сейчас не работает — ждём deploy key.**
-> Remote настроен на `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, но
-> SSH-ключа для алиаса `github-publisher` у пользователя `deploy` нет: fetch
-> падает с `git@github.com: Permission denied (publickey)`. Нужен **read-only
-> deploy key** на этот репозиторий — добавляет Дима в настройках GitHub
-> (это зона человека, не агента). Пока ключа нет, шаги `git fetch/merge` ниже
-> не пройдут, и код заезжает только вручную (`rsync`/`scp`).
-> Проверено 2026-08-14.
+> **Доступ к GitHub с сервера.** Remote — `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`,
+> ключ `~deploy/.ssh/github_publisher_ed25519`, алиас `github-publisher` описан
+> в `~deploy/.ssh/config`. Публичная часть зарегистрирована в репозитории как
+> **read-only deploy key** — проверено, `sudo -u deploy git fetch origin main`
+> проходит (2026-08-14).
+> Если fetch вдруг падает с `git@github.com: Permission denied (publickey)` —
+> значит deploy key убрали из настроек репозитория или потеряли приватный ключ;
+> добавить его обратно может только человек, у агента доступа в GitHub UI нет.
 
 ### Backend
 ```bash
@@ -448,9 +448,7 @@ ssh aistack-root 'systemctl restart publisher-api publisher-frontend nginx'
 2. Перед тем как что-то строить или деплоить — **сверь реальный прод по SSH**:
    `ssh aistack-root 'cd /home/deploy/apps/publisher_app && sudo -u deploy git log --oneline -1 && wc -l backend/services/scheduler.py'`.
    Сервер может отставать от `origin/main` на пару коммитов — это норм, но база для
-   работы = `origin/main`, а не случайный локальный чекаут. Пока на сервере нет
-   deploy key (см. «Команды деплоя»), `git log` на нём показывает состояние
-   последней ручной выкладки, а не то, что реально в `origin/main`.
+   работы = `origin/main`, а не случайный локальный чекаут.
 3. Прежде чем реализовывать фичу — проверь, нет ли её УЖЕ на trunk (grep по
    эндпоинтам/компонентам). Половина «новой» работы может быть уже в проде.
 
