@@ -46,22 +46,39 @@ upload token), and troubleshooting — see
 
 ## 🚀 Deploy (VPS)
 
-> All commands run **on the server** (`ssh root@<server-ip>`), not on your local machine.
+> All commands run **on the server** (`ssh aistack-root`, i.e. `root@38.180.108.141`),
+> not on your local machine. The app lives at `/home/deploy/apps/publisher_app` and all
+> `publisher-*` systemd units run as `User=deploy`, so every git/npm command goes through
+> `sudo -u deploy` — running them as root leaves root-owned files in the working tree and
+> breaks the next deploy.
+
+> **GitHub access from the server** is set up: a read-only deploy key, remote
+> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, alias defined in `~deploy/.ssh/config`.
+> `sudo -u deploy git fetch origin main` succeeds (verified 2026-08-14).
+> If it ever fails with `git@github.com: Permission denied (publickey)`, the deploy key was
+> removed from the repo settings — only a human can restore it via the GitHub UI.
 
 ```bash
-cd /root/publisher_app
+cd /home/deploy/apps/publisher_app
 
-# 1. Pull latest
-git pull origin main
+# 1. Fetch latest
+sudo -u deploy git fetch origin main
 
-# 2. Rebuild frontend
-cd frontend~ && npm run build && systemctl restart publisher-frontend && cd ..
+# 2. Fast-forward only — fails loudly if the server has drifted from main
+sudo -u deploy git merge --ff-only origin/main
 
-# 3. Restart backend (if backend changed)
+# 3. Rebuild frontend
+cd /home/deploy/apps/publisher_app/frontend~ && sudo -u deploy npm run build && systemctl restart publisher-frontend
+
+# 4. Restart backend (if backend changed)
 systemctl restart publisher-api
 
-# 4. Health check
-curl -s http://localhost:8000/health
+# 5. Health check — Publisher listens on 127.0.0.1:8010.
+#    NOTE: :8000 on this host is a DIFFERENT app (`vyud-api.service`, VYUD Studio API) and will
+#    answer 200 — never use it to verify a Publisher deploy.
+sleep 5 && curl -s http://127.0.0.1:8010/health          # {"status":"ok","version":...}
+curl -s https://publisher.vyud.tech/api/ai/models        # 200 once routers are up
+# /api/health is 404 by design — use /health, /api/ai/models (200) or /api/accounts/ (401)
 ```
 
 ### First-time setup
