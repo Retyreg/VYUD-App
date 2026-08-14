@@ -18,6 +18,11 @@ _REAL_ASYNC_CLIENT = httpx.AsyncClient
 client = TestClient(app, raise_server_exceptions=False)
 AUTH = {"Authorization": "Bearer test-token"}
 
+# reel_jobs.id — колонка uuid, и роутер отвергает не-uuid ещё до похода в
+# PostgREST (иначе тот отвечает 400, а хендлер отдавал 500). Фикстуры должны
+# быть настоящими uuid, как str(uuid4()) в create_upload.
+JOB_ID = "11111111-1111-4111-8111-111111111111"
+
 
 @pytest.fixture(autouse=True)
 def _fake_user(monkeypatch):
@@ -36,10 +41,10 @@ def _fake_user(monkeypatch):
 
 def _job(status="range", **extra):
     base = {
-        "id": "job-1",
+        "id": "11111111-1111-4111-8111-111111111111",
         "user_id": "test-user",
         "source_type": "long_video",
-        "source_url": "reels/test-user/job-1/source.mp4",
+        "source_url": "reels/test-user/11111111-1111-4111-8111-111111111111/source.mp4",
         "status": status,
         "output_url": None,
         "hook_text": "хук",
@@ -148,7 +153,7 @@ def _rest_with_job(monkeypatch, job):
 def test_configure_queues_render(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="range"))
     resp = client.post(
-        "/api/reels/job-1/configure",
+        "/api/reels/11111111-1111-4111-8111-111111111111/configure",
         headers=AUTH,
         json={"trim_start_sec": 10, "trim_end_sec": 40, "hook_text": "Wow", "layout": "crop"},
     )
@@ -158,14 +163,14 @@ def test_configure_queues_render(monkeypatch):
 
 def test_configure_rejected_while_rendering(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="rendering"))
-    resp = client.post("/api/reels/job-1/configure", headers=AUTH, json={"hook_text": "X"})
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/configure", headers=AUTH, json={"hook_text": "X"})
     assert resp.status_code == 409
 
 
 def test_configure_validates_trim_order(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="range"))
     resp = client.post(
-        "/api/reels/job-1/configure",
+        "/api/reels/11111111-1111-4111-8111-111111111111/configure",
         headers=AUTH,
         json={"trim_start_sec": 40, "trim_end_sec": 10},
     )
@@ -174,7 +179,7 @@ def test_configure_validates_trim_order(monkeypatch):
 
 def test_render_from_failed_requeues(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="failed"))
-    resp = client.post("/api/reels/job-1/render", headers=AUTH)
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/render", headers=AUTH)
     assert resp.status_code == 200
     assert resp.json()["status"] == "render_queued"
 
@@ -183,7 +188,7 @@ def test_configure_rejects_foreign_music_key(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="range"))
     for bad in ("reels/other-user/j2/music.mp3", "reels/test-user/../other-user/x.mp3"):
         resp = client.post(
-            "/api/reels/job-1/configure",
+            "/api/reels/11111111-1111-4111-8111-111111111111/configure",
             headers=AUTH,
             json={"music_url": bad},
         )
@@ -193,9 +198,9 @@ def test_configure_rejects_foreign_music_key(monkeypatch):
 def test_configure_accepts_own_music_key(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="range"))
     resp = client.post(
-        "/api/reels/job-1/configure",
+        "/api/reels/11111111-1111-4111-8111-111111111111/configure",
         headers=AUTH,
-        json={"music_url": "reels/test-user/job-1/music.mp3"},
+        json={"music_url": "reels/test-user/11111111-1111-4111-8111-111111111111/music.mp3"},
     )
     assert resp.status_code == 200
 
@@ -209,7 +214,7 @@ def test_ingest_rejects_oversized_real_object(monkeypatch):
         return {"exists": True, "size": 600 * 1024 * 1024}
 
     monkeypatch.setattr("routers.reels.storage.object_info", _info)
-    resp = client.post("/api/reels/job-1/ingest", headers=AUTH)
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/ingest", headers=AUTH)
     assert resp.status_code == 400
     assert "too large" in resp.json()["detail"].lower()
 
@@ -221,7 +226,7 @@ def test_ingest_accepts_valid_object(monkeypatch):
         return {"exists": True, "size": 1024}
 
     monkeypatch.setattr("routers.reels.storage.object_info", _info)
-    resp = client.post("/api/reels/job-1/ingest", headers=AUTH)
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/ingest", headers=AUTH)
     assert resp.status_code == 200
     assert resp.json()["status"] == "uploaded"
 
@@ -230,7 +235,7 @@ def test_ingest_accepts_valid_object(monkeypatch):
 
 def test_to_post_requires_done(monkeypatch):
     _rest_with_job(monkeypatch, _job(status="range"))
-    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={})
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/to-post", headers=AUTH, json={})
     assert resp.status_code == 409
 
 
@@ -238,7 +243,7 @@ def test_to_post_requires_account(monkeypatch):
     """An account-less post would fall back to the (empty) env bot/channel at
     publish time and die with a cryptic Telegram 400 — reject it upfront."""
     _rest_with_job(monkeypatch, _job(status="done", output_url="https://cdn/reels/output.mp4"))
-    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={})
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/to-post", headers=AUTH, json={})
     assert resp.status_code == 400
     assert "account" in resp.json()["detail"].lower()
 
@@ -256,7 +261,7 @@ def test_to_post_rejects_foreign_account(monkeypatch):
 
     monkeypatch.setattr("routers.posts._assert_account_owned", _deny)
     resp = client.post(
-        "/api/reels/job-1/to-post",
+        "/api/reels/11111111-1111-4111-8111-111111111111/to-post",
         headers=AUTH,
         json={"account_id": "someone-elses-account"},
     )
@@ -286,7 +291,7 @@ def test_to_post_checks_account_ownership_before_insert(monkeypatch):
         checked["ok"] = True
 
     monkeypatch.setattr("routers.posts._assert_account_owned", _allow)
-    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={"account_id": "acc-1"})
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/to-post", headers=AUTH, json={"account_id": "acc-1"})
     assert resp.status_code == 200
     assert checked.get("ok")
 
@@ -312,7 +317,7 @@ def test_to_post_creates_draft_with_video_media(monkeypatch):
         return None
 
     monkeypatch.setattr("routers.posts._assert_account_owned", _allow)
-    resp = client.post("/api/reels/job-1/to-post", headers=AUTH, json={"account_id": "acc-1"})
+    resp = client.post("/api/reels/11111111-1111-4111-8111-111111111111/to-post", headers=AUTH, json={"account_id": "acc-1"})
     assert resp.status_code == 200
     assert resp.json() == {"post_id": "post-9", "status": "draft"}
     # The reel plugs into the existing media mechanism: video URL in image_url.
@@ -320,3 +325,60 @@ def test_to_post_creates_draft_with_video_media(monkeypatch):
     assert created_post["content"] == "хук"  # falls back to hook text
     assert created_post["platform"] == "telegram"
     assert created_post["status"] == "draft"
+
+
+# --- ошибки PostgREST не должны превращаться в 500 -------------------------
+#
+# Раньше _get_owned_job/_patch_job/list_jobs вызывали resp.raise_for_status(),
+# httpx.HTTPStatusError никто не ловил, и наружу уходил 500 на всё подряд:
+# протухший токен, мусор в пути, любая ошибка Supabase.
+
+def test_get_job_rejects_non_uuid_with_404():
+    """GET /api/reels/jobs — не эндпоинт, а /{job_id} с job_id='jobs'.
+    В проде отдавал 500: PostgREST ругался 400 на не-uuid в колонке uuid."""
+    resp = client.get("/api/reels/jobs", headers=AUTH)
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Reel job not found"
+
+
+def test_get_job_requires_auth():
+    """Без токена — 401, а не 500 и не 404 от пустой выборки под анон-ключом."""
+    resp = client.get(f"/api/reels/{JOB_ID}")
+    assert resp.status_code == 401
+
+
+def test_get_job_maps_expired_token_to_401(monkeypatch):
+    """Токен прошёл локальную проверку, но Supabase его отверг."""
+    def handler(request):
+        return httpx.Response(401, json={"message": "JWT expired"})
+
+    _patch_rest(monkeypatch, handler)
+    resp = client.get(f"/api/reels/{JOB_ID}", headers=AUTH)
+    assert resp.status_code == 401
+
+
+def test_get_job_maps_supabase_failure_to_502_without_leaking(monkeypatch):
+    """Ошибку БД отдаём как 502, а текст PostgREST наружу не выносим."""
+    def handler(request):
+        return httpx.Response(500, json={"message": 'relation "reel_jobs" does not exist'})
+
+    _patch_rest(monkeypatch, handler)
+    resp = client.get(f"/api/reels/{JOB_ID}", headers=AUTH)
+    assert resp.status_code == 502
+    assert "reel_jobs" not in resp.text
+
+
+def test_configure_rejects_non_uuid_with_404():
+    """_validate_job_id стоит в _get_owned_job, значит прикрыт не только GET."""
+    resp = client.post("/api/reels/not-a-uuid/configure", headers=AUTH,
+                       json={"hook_text": "X"})
+    assert resp.status_code == 404
+
+
+def test_list_jobs_maps_supabase_failure_to_502(monkeypatch):
+    def handler(request):
+        return httpx.Response(503, json={"message": "upstream down"})
+
+    _patch_rest(monkeypatch, handler)
+    resp = client.get("/api/reels/", headers=AUTH)
+    assert resp.status_code == 502

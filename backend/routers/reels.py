@@ -56,16 +56,48 @@ def _token(authorization: Optional[str]) -> Optional[str]:
     return authorization.replace("Bearer ", "") if authorization else None
 
 
+def _supabase_error(resp: httpx.Response, what: str) -> HTTPException:
+    """Превратить ответ PostgREST в осмысленный HTTP-статус.
+
+    Раньше здесь стоял голый resp.raise_for_status(): httpx.HTTPStatusError
+    никто не ловил, и любая ошибка Supabase выходила наружу как 500. Протухший
+    токен давал 500 вместо 401, а мусор в пути — 500 вместо 404.
+
+    Текст ответа PostgREST наружу не отдаём (там детали схемы) — только в лог;
+    тот же приём уже используется в create_upload ниже.
+    """
+    if resp.status_code in (401, 403):
+        return HTTPException(status_code=401, detail="Not authenticated")
+    logger.error("Supabase error (%s): %s %s", what, resp.status_code, resp.text)
+    return HTTPException(status_code=502, detail=f"Could not {what}")
+
+
+def _validate_job_id(job_id: str) -> None:
+    """reel_jobs.id — колонка uuid. Значение не-uuid PostgREST отвергает 400-м
+    ('invalid input syntax for type uuid'), что раньше превращалось в 500.
+    Такой job_id существовать не может, поэтому честный ответ — 404.
+
+    Сюда же попадает GET /api/reels/jobs: такого эндпоинта нет, путь матчится
+    на /{job_id}, и до этой проверки он стабильно отдавал 500.
+    """
+    try:
+        uuid.UUID(job_id)
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(status_code=404, detail="Reel job not found")
+
+
 async def _get_owned_job(job_id: str, token: Optional[str]) -> Dict[str, Any]:
     """Fetch under the caller's JWT — RLS returns nothing for foreign rows,
     so not-found and not-yours are indistinguishable (no ownership leak)."""
+    _validate_job_id(job_id)
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.get(
             f"{SUPABASE_URL}/rest/v1/reel_jobs",
             headers=_headers(token),
             params={"id": f"eq.{job_id}"},
         )
-    resp.raise_for_status()
+    if not resp.is_success:
+        raise _supabase_error(resp, "load reel job")
     rows = resp.json()
     if not rows:
         raise HTTPException(status_code=404, detail="Reel job not found")
@@ -78,6 +110,7 @@ async def _patch_job(
     fields: Dict[str, Any],
     require_status: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
+    _validate_job_id(job_id)
     params: Dict[str, str] = {"id": f"eq.{job_id}"}
     if require_status:
         params["status"] = f"in.({','.join(require_status)})"
@@ -89,7 +122,8 @@ async def _patch_job(
             params=params,
             json=fields,
         )
-    resp.raise_for_status()
+    if not resp.is_success:
+        raise _supabase_error(resp, "update reel job")
     rows = resp.json()
     if not rows:
         raise HTTPException(
@@ -195,12 +229,17 @@ async def list_jobs(authorization: Optional[str] = Header(None)):
             headers=_headers(_token(authorization)),
             params={"order": "created_at.desc", "limit": "50"},
         )
-    resp.raise_for_status()
+    if not resp.is_success:
+        raise _supabase_error(resp, "list reel jobs")
     return [_with_source_url(j) for j in resp.json()]
 
 
 @router.get("/{job_id}")
 async def get_job(job_id: str, authorization: Optional[str] = Header(None)):
+    # Проверяем токен явно, как в list_jobs. Без этого _headers() подставлял
+    # анонимный ключ: RLS чужие строки всё равно не отдаёт, но анонимный
+    # запрос получал 404 «не найдено» вместо честного 401.
+    await _get_user_id(authorization)
     return _with_source_url(await _get_owned_job(job_id, _token(authorization)))
 
 
