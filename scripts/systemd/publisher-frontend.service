@@ -1,0 +1,19 @@
+[Unit]
+Description=VYUD Publisher Frontend (SvelteKit, adapter-node)
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/apps/publisher_app/frontend~
+# Только петля: наружу отдаёт хостовый nginx (proxy_pass 127.0.0.1:3003).
+# Порт 3000 занят соседями по серверу — не менять, не сверившись с nginx.
+Environment=PORT=3003
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/node build
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
