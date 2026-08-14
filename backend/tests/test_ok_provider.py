@@ -100,3 +100,45 @@ def test_from_account_decrypts_token_and_reads_gid(monkeypatch):
     provider = OKProvider.from_account({"token": "enc-token", "channel_id": "70000054103606"})
     assert provider.access_token == "PLAIN_TOKEN"
     assert provider.gid == "70000054103606"
+
+
+# --- gid normalization ------------------------------------------------------
+# gid lands verbatim in publisher_accounts.channel_id and goes straight to
+# mediatopic.post, so a wrong-but-plausible value means a group that silently
+# never receives posts — the VK owner_id failure, repeated.
+
+import pytest  # noqa: E402
+
+from services.ok_oauth import InvalidGid, normalize_gid  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "70000054103606",
+        "  70000054103606  ",
+        "https://ok.ru/group/70000054103606",
+        "http://ok.ru/group/70000054103606/",
+        "ok.ru/group/70000054103606",
+        "OK.RU/GROUP/70000054103606",
+    ],
+)
+def test_normalize_gid_accepts_bare_id_and_urls(raw):
+    assert normalize_gid(raw) == "70000054103606"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "   ",
+        "Бобо",
+        "ok.ru/bobo",            # alias, not a numeric gid
+        "https://ok.ru/bobo",
+        "-70000054103606",       # VK-style negative id is NOT valid for OK
+        "70000054103606abc",
+    ],
+)
+def test_normalize_gid_rejects_non_numeric(raw):
+    with pytest.raises(InvalidGid):
+        normalize_gid(raw)

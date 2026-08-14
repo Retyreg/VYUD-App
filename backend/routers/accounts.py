@@ -402,8 +402,10 @@ async def ok_oauth_start(gid: str, authorization: Optional[str] = Header(None)):
             status_code=503,
             detail="OK OAuth not configured (set OK_APP_ID / OK_APP_KEY / OK_APP_SECRET)",
         )
-    if not gid:
-        raise HTTPException(status_code=400, detail="gid is required")
+    try:
+        gid = ok_oauth.normalize_gid(gid)
+    except ok_oauth.InvalidGid as e:
+        raise HTTPException(status_code=400, detail=str(e))
     user_id = await _get_user_id(authorization)
     state = ok_oauth.sign_state(user_id, gid)
     return {"authorize_url": ok_oauth.build_authorize_url(state)}
@@ -615,11 +617,15 @@ async def add_ok_account(account: OKAccount, authorization: Optional[str] = Head
     optionally its refresh token) when OAuth isn't set up yet. Without a
     refresh_token there is no auto-refresh — OK tokens live ~30 minutes, so
     the token will need re-pasting frequently until reconnected via OAuth."""
+    try:
+        gid = ok_oauth.normalize_gid(account.gid)
+    except ok_oauth.InvalidGid as e:
+        raise HTTPException(status_code=400, detail=str(e))
     payload = {
         "platform": "ok",
         "name": account.name,
         "token": encrypt(account.access_token),
-        "channel_id": account.gid,
+        "channel_id": gid,
         "user_id": await _get_user_id(authorization),
     }
     if account.refresh_token:
