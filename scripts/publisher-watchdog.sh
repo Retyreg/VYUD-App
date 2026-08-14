@@ -30,7 +30,20 @@ ATTEMPTS="${ATTEMPTS:-3}"           # столько проверок подря
 RETRY_DELAY="${RETRY_DELAY:-5}"     # пауза между проверками
 MAX_RESTARTS="${MAX_RESTARTS:-3}"   # не больше стольких рестартов...
 WINDOW="${WINDOW:-3600}"            # ...за столько секунд
-SETTLE="${SETTLE:-15}"              # ждём столько после рестарта перед проверкой
+# Сколько ждём восстановления после рестарта — опросом, а не одной проверкой
+# после фиксированной паузы.
+#
+# Замеры на проде: `systemctl restart` синхронный, он возвращается уже после
+# того, как юнит поднят. Здоровый publisher-api отвечает через 2.3с после
+# возврата; зависший (не реагирует на SIGTERM, systemd досиживает
+# TimeoutStopSec=15 и убивает) — примерно так же, просто сам restart блокирует
+# ~15с. То есть прежняя фиксированная пауза в 15с сервис бы застала.
+#
+# Опрос всё равно лучше: выходим сразу после восстановления вместо того чтобы
+# всегда спать 15с, пишем в журнал реальное время подъёма, и порог перестаёт
+# быть константой, которую однажды перерастёт потяжелевший старт приложения.
+RECOVER_TIMEOUT="${RECOVER_TIMEOUT:-60}"
+RECOVER_POLL="${RECOVER_POLL:-2}"
 
 # stdout/stderr уходят в journald: journalctl -u publisher-watchdog
 log() { printf '%s\n' "$*"; }
@@ -87,11 +100,16 @@ fi
 log "рестартую ${SERVICE} после ${ATTEMPTS} неудачных проверок подряд"
 systemctl restart "$SERVICE"
 
-sleep "$SETTLE"
-if healthy; then
-    log "${SERVICE} снова отвечает на /health"
-    exit 0
-fi
+restarted_at=$(date +%s)
+deadline=$(( restarted_at + RECOVER_TIMEOUT ))
+while (( $(date +%s) < deadline )); do
+    if healthy; then
+        log "${SERVICE} снова отвечает на /health (через $(( $(date +%s) - restarted_at ))с)"
+        exit 0
+    fi
+    sleep "$RECOVER_POLL"
+done
 
-log "${SERVICE} НЕ поднялся за ${SETTLE}с после рестарта — смотри логи сервиса"
+log "${SERVICE} НЕ поднялся за ${RECOVER_TIMEOUT}с после рестарта — смотри логи сервиса:"
+log "  journalctl -u ${SERVICE} -n 100 --no-pager"
 exit 1
