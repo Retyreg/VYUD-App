@@ -73,11 +73,16 @@ pip install -r backend/requirements-reels.txt
 # 3. Миграция — выполнить migrations/2026-07-03_reel_jobs.sql в Supabase SQL editor
 #    (бакет post-media уже существует и публичный)
 
-# 4. systemd-юнит: scripts/vyud-reels-worker.service
-cp scripts/vyud-reels-worker.service /etc/systemd/system/
+# 4. systemd-юнит: scripts/systemd/vyud-reels-worker.service
+install -m 644 scripts/systemd/vyud-reels-worker.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now vyud-reels-worker
 journalctl -u vyud-reels-worker -f
 ```
+
+> Юнит уже установлен и работает на `38.180.108.141` (с 2026-08-10, `User=deploy`).
+> Шаги выше нужны при разворачивании на новой машине; на текущем сервере из них
+> актуальна только команда `journalctl` для просмотра логов. Все юниты прода —
+> в [`scripts/systemd/`](../scripts/systemd/README.md).
 
 Смоук после деплоя (приёмка): загрузить 60-сек запись экрана → дождаться
 `range` → «Собрать Reels» → `done` → проверить MP4 1080×1920, RU-субтитры с
