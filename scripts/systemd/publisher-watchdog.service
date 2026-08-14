@@ -13,6 +13,9 @@ ExecStart=/home/deploy/apps/publisher_app/scripts/publisher-watchdog.sh
 # Создаёт /var/lib/publisher-watchdog для файла со счётчиком рестартов.
 StateDirectory=publisher-watchdog
 
-# ATTEMPTS*RETRY_DELAY + рестарт сервиса + SETTLE, с запасом. Ограничение
-# обязательно: без него зависший запуск блокирует следующие срабатывания таймера.
+# Худший случай: 3 проверки по 10с + 2 паузы по 5с (40с) + рестарт зависшего
+# процесса, где systemd досиживает TimeoutStopSec=15 (~20с) + ожидание
+# восстановления RECOVER_TIMEOUT=60с ≈ 120с. Ограничение обязательно: без него
+# зависший запуск блокирует следующие срабатывания таймера. Поднимая
+# RECOVER_TIMEOUT в скрипте, пересчитай и это значение.
 TimeoutStartSec=180
