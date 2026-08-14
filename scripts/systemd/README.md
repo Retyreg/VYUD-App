@@ -6,10 +6,13 @@
 | Файл | Назначение |
 |---|---|
 | `publisher-api.service` | FastAPI/uvicorn, `User=deploy`, `127.0.0.1:8010` |
+| `publisher-frontend.service` | SvelteKit/node, `User=deploy`, `127.0.0.1:3003` |
 | `publisher-watchdog.service` | Разовая проверка `/health` + рестарт API при зависании |
 | `publisher-watchdog.timer` | Запускает watchdog каждые 5 минут |
 
-`publisher-frontend.service` пока живёт только на сервере — добавим отдельно.
+Правило простое: **юнит, которого нет в этом каталоге, теряется при переезде.**
+Ровно так пропал watchdog при миграции на `38.180.108.141` — он жил только
+в `/etc/systemd/system/` старой машины.
 
 ## Зачем watchdog, если есть `Restart=on-failure`
 
@@ -45,15 +48,24 @@ ssh aistack-root 'journalctl -u publisher-watchdog --since "1 hour ago" --no-pag
 ssh aistack-root '
   cd /home/deploy/apps/publisher_app/scripts/systemd && \
   install -m 644 publisher-watchdog.service publisher-watchdog.timer /etc/systemd/system/ && \
-  install -m 644 publisher-api.service /etc/systemd/system/ && \
+  install -m 644 publisher-api.service publisher-frontend.service /etc/systemd/system/ && \
   systemctl daemon-reload && \
   systemctl enable --now publisher-watchdog.timer && \
   systemctl list-timers publisher-watchdog.timer --no-pager
 '
 ```
 
-`publisher-api.service` копируется без рестарта API: `daemon-reload`
-подхватывает новый `TimeoutStopSec` для следующей остановки сервиса.
+`publisher-api.service` и `publisher-frontend.service` копируются без рестарта
+сервисов: `daemon-reload` подхватывает изменения (для API это новый
+`TimeoutStopSec`) к следующей остановке. Сверить перед копированием, что в репо
+и на сервере одно и то же:
+
+```bash
+ssh aistack-root 'for u in publisher-api publisher-frontend; do
+  diff -u /etc/systemd/system/$u.service \
+          /home/deploy/apps/publisher_app/scripts/systemd/$u.service && echo "$u: совпадает"
+done'
+```
 
 Разовый прогон watchdog вручную (ничего не сломает — на здоровом API просто
 выйдет с кодом 0):
@@ -65,13 +77,26 @@ ssh aistack-root 'systemctl start publisher-watchdog.service && journalctl -u pu
 ## Проверка, что watchdog реально работает
 
 Симулируем именно зависание, а не падение: поднимаем сокет, который принимает
-соединения и молчит, и натравливаем на него watchdog (боевой сервис не
-трогается — подменяются только `HEALTH_URL` и `SERVICE`).
+соединения и молчит, и натравливаем на него watchdog. `MAX_RESTARTS=0` гарантирует,
+что до рестарта дело не дойдёт, — боевой `publisher-api` не трогается.
 
 ```bash
-HEALTH_URL=http://127.0.0.1:9999/health SERVICE=wd-dummy MAX_RESTARTS=0 \
-  STATE_FILE=/tmp/wd-test /home/deploy/apps/publisher_app/scripts/publisher-watchdog.sh
+ssh aistack-root '
+python3 -c "
+import socket
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind((\"127.0.0.1\", 9999)); s.listen(16)
+import threading; threading.Thread(target=lambda: [s.accept() for _ in iter(int, 1)], daemon=True).start()
+import time; time.sleep(60)
+" &
+sleep 1
+HEALTH_URL=http://127.0.0.1:9999/health MAX_RESTARTS=0 STATE_FILE=/tmp/wd-test \
+  /home/deploy/apps/publisher_app/scripts/publisher-watchdog.sh
+'
 ```
 
 Ожидаемо: три `health check FAILED`, отказ рестартовать из-за `MAX_RESTARTS=0`,
-выход с кодом 1 — и всё это за секунды, без зависания.
+выход с кодом 1 — и всё это за ~30 секунд, а не «навсегда».
+
+`SERVICE` в этом примере подменять не нужно: до `systemctl restart` выполнение
+не доходит.

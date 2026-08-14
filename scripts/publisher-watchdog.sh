@@ -16,8 +16,10 @@ set -uo pipefail
 
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8010/health}"
 SERVICE="${SERVICE:-publisher-api}"
-# StateDirectory= в юните создаёт этот каталог сам.
-STATE_FILE="${STATE_FILE:-/var/lib/publisher-watchdog/restarts}"
+# StateDirectory= в юните создаёт каталог и выставляет $STATE_DIRECTORY
+# (=/var/lib/publisher-watchdog). Берём его оттуда, чтобы путь в юните и в
+# скрипте не могли разъехаться; хардкод — только для запуска вручную.
+STATE_FILE="${STATE_FILE:-${STATE_DIRECTORY:-/var/lib/publisher-watchdog}/restarts}"
 
 # --max-time ОБЯЗАТЕЛЕН. При мёртвом event loop сокет принимает соединение и
 # молчит: без таймаута curl висит вечно — ровно в том сценарии, ради которого
@@ -67,10 +69,22 @@ if (( ${#recent[@]} >= MAX_RESTARTS )); then
     exit 1
 fi
 
-log "рестартую ${SERVICE} после ${ATTEMPTS} неудачных проверок подряд"
+# Счётчик пишем ДО рестарта и через временный файл с mv: прямой `>` сначала
+# обрежет файл, и если запись не пройдёт (например, кончилось место на диске —
+# у нас это штатный сценарий поломки, journald уже ломал uvicorn), история
+# рестартов потеряется, защита от цикла обнулится и watchdog начнёт долбить
+# сломанный сервис каждые 5 минут. Не смогли записать — не рестартуем.
 recent+=( "$now" )
-printf '%s\n' "${recent[@]}" > "$STATE_FILE"
+tmp="${STATE_FILE}.tmp.$$"
+if ! { printf '%s\n' "${recent[@]}" > "$tmp" && mv -f "$tmp" "$STATE_FILE"; }; then
+    rm -f "$tmp"
+    log "НЕ рестартую: не смог записать ${STATE_FILE} (кончилось место?)."
+    log "Без него защита от цикла рестартов не работает. Нужен человек:"
+    log "  df -h && journalctl -u ${SERVICE} -n 100 --no-pager"
+    exit 1
+fi
 
+log "рестартую ${SERVICE} после ${ATTEMPTS} неудачных проверок подряд"
 systemctl restart "$SERVICE"
 
 sleep "$SETTLE"
