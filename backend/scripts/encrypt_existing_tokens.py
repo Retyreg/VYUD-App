@@ -7,9 +7,12 @@ encrypted (or empty) are skipped, so it's safe to run repeatedly.
 
 Run on the SERVER, where ENCRYPTION_KEY + SUPABASE_SERVICE_KEY are set:
 
-    cd /root/publisher_app/backend
+    cd /home/deploy/apps/publisher_app/backend
     source venv/bin/activate
     python -m scripts.encrypt_existing_tokens
+
+Run it as the `deploy` user (`sudo -u deploy -i`), not root — the working tree
+belongs to deploy and root-owned files there break the next deploy.
 """
 
 import asyncio

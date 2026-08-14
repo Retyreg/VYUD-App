@@ -171,14 +171,25 @@ Management API** — партнёрский продукт LinkedIn. Наше п
 
 Деплой — **ручной**, по SSH, не автоматический при мёрдже в `main`:
 
+> **Доступ к GitHub с сервера** настроен: read-only deploy key, remote
+> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, алиас в `~deploy/.ssh/config`.
+> `sudo -u deploy git fetch origin main` проходит (проверено 2026-08-14).
+> Если увидишь `Permission denied (publickey)` — deploy key убрали из настроек
+> репозитория, вернуть его может только человек через GitHub.
+
 ```bash
-ssh root@<server-ip>
-cd /root/publisher_app
-git pull origin main
+ssh aistack-root                                # root@38.180.108.141
+cd /home/deploy/apps/publisher_app
+sudo -u deploy git fetch origin main            # sudo -u deploy обязателен: дерево принадлежит deploy
+sudo -u deploy git merge --ff-only origin/main  # ff-only вместо pull — расхождение падает громко
 systemctl restart publisher-api                 # если менялся backend/
-cd frontend~ && npm run build && systemctl restart publisher-frontend   # если менялся frontend~/
-curl -s http://localhost:8000/health             # проверка
+cd /home/deploy/apps/publisher_app/frontend~ && sudo -u deploy npm run build && systemctl restart publisher-frontend   # если менялся frontend~/
+sleep 5 && curl -s http://127.0.0.1:8010/health  # проверка (Publisher — порт 8010, НЕ 8000)
 ```
+
+> Порт `8000` на этом сервере занят `vyud-api.service` (VYUD Studio API) и отвечает 200 —
+> проверять им деплой Publisher нельзя. `/api/health` отдаёт 404 по дизайну; живость
+> API также видно по `/api/ai/models` (200) и `/api/accounts/` (401).
 
 Если PR добавляет миграцию (`migrations/*.sql`) — прогнать её **до** деплоя
 кода, который на неё рассчитывает, через Supabase SQL Editor соответствующего

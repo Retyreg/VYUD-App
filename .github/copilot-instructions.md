@@ -44,13 +44,13 @@
 ### Frontend
 - **SvelteKit** (адаптер: `@sveltejs/adapter-node`)
 - Стили: **TailwindCSS**
-- Деплой: systemd сервис `publisher-frontend` (порт **3000**)
+- Деплой: systemd сервис `publisher-frontend` (`User=deploy`, **`127.0.0.1:3003`**)
 
 ### Backend
 - **FastAPI** (Python)
 - DB: прямые HTTP-запросы к **Supabase REST API** (SDK НЕ используется — несовместим с Python 3.10 asyncio/websockets)
 - Планировщик: **APScheduler** — автопостинг по расписанию
-- Деплой: systemd сервис `publisher-api` (порт **8000**)
+- Деплой: systemd сервис `publisher-api` (`User=deploy`, **`127.0.0.1:8010`**)
 
 ### AI-сервис (мультипровайдерный)
 
@@ -75,21 +75,25 @@
 - **Важно:** для роутеров `accounts` и `settings` использовать **service role key** (не anon key) — иначе RLS блокирует запросы
 
 ### Инфраструктура
-- Сервер: Ubuntu VPS (`$PUBLISHER_VPS_IP`)
+- Сервер: Ubuntu VPS `38.180.108.141` (`$PUBLISHER_VPS_IP`), SSH-алиас `aistack-root`, вход под `root`
+  (старая машина `188.116.20.174` выведена 2026-08-10)
+- Приложение: `/home/deploy/apps/publisher_app`, юниты `publisher-*` под `User=deploy`
 - Reverse proxy: **Nginx** + Let's Encrypt SSL
-- Домен: `publisher.vyud.tech` → порт 3000 (фронтенд)
-- API: внутренний на порту 8000 (проксируется через nginx `/api/`)
-- Секреты: `/root/publisher_app/backend/.env`
+- Домен: `publisher.vyud.tech` → `127.0.0.1:3003` (фронтенд)
+- API: внутренний на `127.0.0.1:8010` (проксируется через nginx `/api/`).
+  ⚠️ Порт `8000` на этом же хосте — `vyud-api.service` (VYUD Studio API), не Publisher
+- Секреты: `/home/deploy/apps/publisher_app/backend/.env`
 - Репозиторий: https://github.com/Retyreg/VYUD-AI-Scheduler
 - Мониторинг: **UptimeRobot** (uptime alerts)
-- Watchdog: systemd `publisher-watchdog.timer` (авто-рестарт при падении event loop)
+- Watchdog: ⚠️ на новом сервере **не установлен** — юнита `publisher-watchdog.timer`
+  в `/etc/systemd/system/` нет (проверено 2026-08-14), его надо перенести со старой машины
 
 ---
 
 ## СТРУКТУРА ПРОЕКТА НА СЕРВЕРЕ
 
 ```
-/root/publisher_app/
+/home/deploy/apps/publisher_app/     # владелец — deploy:deploy
 ├── backend/
 │   ├── main.py              # FastAPI приложение (v2.1.0)
 │   ├── .env                 # Все API ключи
@@ -232,8 +236,8 @@ app.include_router(router, prefix="/api/posts")  # → /api/posts/api/posts
 AI-генерация может занимать 30–60 секунд. Без явного таймаута nginx возвращает 504 Gateway Timeout:
 ```nginx
 location /api/ {
-    proxy_pass http://127.0.0.1:8000;
-    proxy_read_timeout 120s;  # ← обязательно для AI endpoints
+    proxy_pass http://127.0.0.1:8010/api/;
+    proxy_read_timeout 180s;  # ← обязательно для AI endpoints (столько же в проде)
     proxy_connect_timeout 10s;
 }
 ```
@@ -271,7 +275,7 @@ base64 -w0 file.png | ssh root@$SERVER 'base64 -d > /path/to/file.png'
 Системный порядок дебага:
 ```
 1. systemctl status publisher-api publisher-frontend
-2. curl -s http://localhost:8000/health
+2. curl -s http://127.0.0.1:8010/health      # НЕ :8000 — там чужое приложение
 3. journalctl -u publisher-api -n 100 --no-pager
 4. Проверить консоль браузера (frontend ошибки)
 5. curl конкретный эндпоинт напрямую
@@ -312,36 +316,56 @@ base64 -w0 file.png | ssh root@$SERVER 'base64 -d > /path/to/file.png'
 
 ## ДЕПЛОЙ-КОМАНДЫ
 
+Хост — `38.180.108.141`, SSH-алиас `aistack-root`. Все git/npm команды — через
+`sudo -u deploy`: рабочее дерево принадлежит `deploy`, и артефакты от root его ломают.
+
+> **Доступ к GitHub с сервера** — read-only deploy key, remote
+> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, алиас в `~deploy/.ssh/config`.
+> `sudo -u deploy git fetch origin main` проходит (проверено 2026-08-14).
+> `Permission denied (publickey)` = deploy key убрали из репозитория; вернуть
+> может только человек.
+
 ### Backend
 ```bash
-ssh root@$PUBLISHER_VPS_IP 'systemctl restart publisher-api && sleep 2 && systemctl status publisher-api'
+ssh aistack-root 'systemctl restart publisher-api && sleep 5 && systemctl status publisher-api --no-pager'
 ```
 
 ### Frontend
 ```bash
-ssh root@$PUBLISHER_VPS_IP 'cd /root/publisher_app/frontend~ && npm run build && systemctl restart publisher-frontend'
+ssh aistack-root 'cd /home/deploy/apps/publisher_app/frontend~ && sudo -u deploy npm run build && systemctl restart publisher-frontend'
 ```
+
+### Обновление кода
+```bash
+ssh aistack-root 'cd /home/deploy/apps/publisher_app && sudo -u deploy git fetch origin main && sudo -u deploy git merge --ff-only origin/main'
+```
+> `merge --ff-only` вместо `git pull`: расхождение с `main` падает громко,
+> а не превращается в тихий merge-коммит в проде.
 
 ### Проверка статуса
 ```bash
-ssh root@$PUBLISHER_VPS_IP 'systemctl status publisher-api publisher-frontend'
+ssh aistack-root 'systemctl status publisher-api publisher-frontend'
 ```
 
 ### Логи
 ```bash
-ssh root@$PUBLISHER_VPS_IP 'journalctl -u publisher-api -f'
-ssh root@$PUBLISHER_VPS_IP 'journalctl -u publisher-frontend -f'
+ssh aistack-root 'journalctl -u publisher-api -f'
+ssh aistack-root 'journalctl -u publisher-frontend -f'
 ```
 
 ### Тест API
 ```bash
-curl -s http://$PUBLISHER_VPS_IP:8000/api/ai/models
-curl -s http://$PUBLISHER_VPS_IP:8000/health
+# Publisher слушает 127.0.0.1:8010 и наружу отдаётся только через nginx.
+# На :8000 этого хоста — vyud-api.service (VYUD Studio API): 200 оттуда ничего не доказывает.
+curl -s https://publisher.vyud.tech/api/ai/models          # 200
+curl -s https://publisher.vyud.tech/health                 # {"status":"ok",...}
+curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/accounts/   # 401
+# /api/health → 404 by design, это не поломка
 ```
 
 ### Проверка диска (важно — переполнение диска ломает uvicorn)
 ```bash
-ssh root@$PUBLISHER_VPS_IP 'df -h && du -sh /var/log/journal/'
+ssh aistack-root 'df -h && du -sh /var/log/journal/'
 ```
 
 ---

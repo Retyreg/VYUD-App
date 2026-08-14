@@ -144,11 +144,21 @@ OAuth ещё раз), либо OK.ru отозвал доступ приложе�
 без планировщика и фронтенда:
 
 ```
-cd /root/publisher_app/backend
+ssh aistack-root                       # root@38.180.108.141
+sudo -u deploy -i bash -l              # дальше — под пользователем deploy
+cd /home/deploy/apps/publisher_app/backend
 source venv/bin/activate
+```
+
+Дальше — **один** из двух вариантов (каждый публикует реальный пост в группу):
+
+```
 python -m scripts.ok_smoketest                       # текст без картинки
 python -m scripts.ok_smoketest --image-url <url>     # текст + картинка
 ```
+
+> Запускать под `deploy`, а не под `root`: сервис работает с `User=deploy`, и
+> артефакты, созданные root-ом в рабочем дереве, ломают следующий деплой.
 
 Скрипт найдёт подключённый OK-аккаунт в `publisher_accounts`, вызовет
 `validate()`, опубликует пост и выведет `topic_id` — проверь, что пост
