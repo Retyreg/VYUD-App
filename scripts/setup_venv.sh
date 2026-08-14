@@ -2,11 +2,14 @@
 # setup_venv.sh — Create (or recreate) the Python virtual environment for
 # the VYUD Publisher backend (v2.1 FastAPI).
 #
-# Run from the repository root on the VPS:
-#   bash scripts/setup_venv.sh
+# Run from the repository root on the VPS, as the owner of the working tree —
+# venv/ must belong to deploy, or publisher-api (User=deploy) can't use it:
+#   sudo -u deploy bash scripts/setup_venv.sh
 #
-# After this script completes, restart the service:
+# After this script completes, restart the service (needs root):
 #   systemctl restart publisher-api
+#
+# scripts/deploy.sh calls this for you, with the right user already.
 
 set -euo pipefail
 
@@ -69,4 +72,6 @@ echo ""
 echo "Next steps:"
 echo "  1. Ensure $BACKEND_DIR/.env has all required keys"
 echo "  2. systemctl restart publisher-api"
-echo "  3. curl -s http://localhost:8000/health"
+# Порт 8010, НЕ 8000: на 8000 этого хоста живёт vyud-api.service (VYUD Studio
+# API) и отвечает 200 независимо от состояния Publisher.
+echo "  3. curl -s http://127.0.0.1:8010/health"
