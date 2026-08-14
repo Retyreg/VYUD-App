@@ -8,10 +8,17 @@ already-connected OK account (see backend/OK_SETUP.md) and cannot run in CI.
 Run on the SERVER (or locally with the prod .env), after connecting an OK
 account through Settings (OAuth or manual paste):
 
-    cd /root/publisher_app/backend
+    cd /home/deploy/apps/publisher_app/backend
     source venv/bin/activate
-    python -m scripts.test_ok                      # text-only
-    python -m scripts.test_ok --image-url <url>     # text + photo
+    python -m scripts.ok_smoketest                    # text-only
+    python -m scripts.ok_smoketest --image-url <url>  # text + photo
+
+NOTE: this checks the PROVIDER path only — it calls OKProvider directly and
+never touches the posts table, so a pass here does NOT prove the scheduler
+writes status=published / platform_post_id. After this passes, schedule a
+real post through the app and verify that row in the DB. That two-step is
+deliberate: VK once looked healthy at this layer while nothing reached the
+wall for a month.
 
 By default it looks up the OK account already stored in publisher_accounts
 (errors out if there's none or more than one — pass --account-id to pick a
@@ -79,8 +86,23 @@ async def main() -> None:
         sys.exit(f"Account failed validate() before posting: {err}")
 
     result = await provider.publish(args.text, image_url=args.image_url)
-    print(f"Published. topic_id={result.platform_post_id}")
-    print(f"Check the group feed at https://ok.ru/group/{account['channel_id']}")
+
+    # A missing topic_id means OK accepted the call but we have no proof a post
+    # exists — treat that as FAILURE, not success. Exiting 0 here with
+    # "topic_id=None" is exactly how the VK breakage stayed invisible: the call
+    # looked fine, the wall stayed empty. Never report success without an id.
+    if not result.platform_post_id:
+        sys.exit(
+            "FAILED: OK returned no topic_id — the post is NOT confirmed. "
+            f"Raw response: {result.raw!r}"
+        )
+
+    print(f"OK: published, topic_id={result.platform_post_id}")
+    print(f"Verify the post is really on the wall: https://ok.ru/group/{account['channel_id']}")
+    print(
+        "NOT DONE YET: this only proves the provider works. Now schedule a post "
+        "through the app and confirm status=published + platform_post_id in the DB."
+    )
 
 
 if __name__ == "__main__":

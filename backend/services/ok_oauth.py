@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from urllib.parse import urlencode
 
@@ -46,6 +47,45 @@ _STATE_TTL = 600  # signed state is valid for 10 minutes
 
 def is_configured() -> bool:
     return bool(APP_ID and APP_KEY and APP_SECRET)
+
+
+class InvalidGid(ValueError):
+    """Raised when a supplied OK group id can't be reduced to a bare number."""
+
+
+def normalize_gid(raw: str) -> str:
+    """Reduce whatever the owner typed into a bare numeric OK group id.
+
+    `gid` is stored as-is in publisher_accounts.channel_id and passed straight
+    to mediatopic.post, so a value that merely *looks* right silently produces
+    a group that never receives posts. VK burned us for a month on exactly
+    this (an owner_id missing its minus), so normalize and reject early rather
+    than discovering it from an empty wall.
+
+    Accepts a bare id, a full/partial group URL, and stray whitespace:
+        "70000054103606"
+        " 70000054103606 "
+        "https://ok.ru/group/70000054103606"
+        "ok.ru/group/70000054103606/"
+    Rejects anything that doesn't reduce to digits — notably a group *alias*
+    (ok.ru/bobo), which OK accepts in a browser URL but not as a gid.
+    """
+    value = (raw or "").strip()
+    if not value:
+        raise InvalidGid("Group ID (gid) не указан")
+
+    match = re.search(r"ok\.ru/(?:group/)?([^/?#]+)", value, re.IGNORECASE)
+    if match:
+        value = match.group(1).strip()
+    value = value.strip("/")
+
+    if not value.isdigit():
+        raise InvalidGid(
+            f"gid должен быть числом, а не «{raw.strip()}». Открой группу на ok.ru — "
+            "если в адресе буквенный алиас, а не цифры, возьми числовой id "
+            "(Настройки группы, либо ссылка вида ok.ru/group/70000054103606)."
+        )
+    return value
 
 
 def _state_secret() -> bytes:
