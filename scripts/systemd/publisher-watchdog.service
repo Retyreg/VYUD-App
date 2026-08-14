@@ -1,0 +1,18 @@
+[Unit]
+Description=VYUD Publisher API watchdog (рестарт publisher-api при мёртвом event loop)
+Documentation=https://github.com/Retyreg/VYUD-AI-Scheduler
+After=network.target
+
+[Service]
+Type=oneshot
+# root нужен ради systemctl restart publisher-api. Скрипт не трогает рабочее
+# дерево и git, поэтому root-owned файлов в /home/deploy после него не остаётся.
+User=root
+ExecStart=/home/deploy/apps/publisher_app/scripts/publisher-watchdog.sh
+
+# Создаёт /var/lib/publisher-watchdog для файла со счётчиком рестартов.
+StateDirectory=publisher-watchdog
+
+# ATTEMPTS*RETRY_DELAY + рестарт сервиса + SETTLE, с запасом. Ограничение
+# обязательно: без него зависший запуск блокирует следующие срабатывания таймера.
+TimeoutStartSec=180

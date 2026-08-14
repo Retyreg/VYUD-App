@@ -1,0 +1,13 @@
+[Unit]
+Description=Запуск VYUD Publisher API watchdog каждые 5 минут
+
+[Timer]
+# Не сразу после загрузки — даём publisher-api подняться, иначе первый же
+# тик увидит недоступный /health и уйдёт рестартовать здоровый сервис.
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=publisher-watchdog.service
+
+[Install]
+WantedBy=timers.target
