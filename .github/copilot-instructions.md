@@ -44,13 +44,13 @@
 ### Frontend
 - **SvelteKit** (адаптер: `@sveltejs/adapter-node`)
 - Стили: **TailwindCSS**
-- Деплой: systemd сервис `publisher-frontend` (порт **3000**)
+- Деплой: systemd сервис `publisher-frontend` (`User=deploy`, **`127.0.0.1:3003`**)
 
 ### Backend
 - **FastAPI** (Python)
 - DB: прямые HTTP-запросы к **Supabase REST API** (SDK НЕ используется — несовместим с Python 3.10 asyncio/websockets)
 - Планировщик: **APScheduler** — автопостинг по расписанию
-- Деплой: systemd сервис `publisher-api` (порт **8000**)
+- Деплой: systemd сервис `publisher-api` (`User=deploy`, **`127.0.0.1:8010`**)
 
 ### AI-сервис (мультипровайдерный)
 
@@ -81,7 +81,7 @@
 - Reverse proxy: **Nginx** + Let's Encrypt SSL
 - Домен: `publisher.vyud.tech` → `127.0.0.1:3003` (фронтенд)
 - API: внутренний на `127.0.0.1:8010` (проксируется через nginx `/api/`).
-  ⚠️ Порт `8000` на этом же хосте — другое приложение стека VYUD AI, не Publisher
+  ⚠️ Порт `8000` на этом же хосте — `vyud-api.service` (VYUD Studio API), не Publisher
 - Секреты: `/home/deploy/apps/publisher_app/backend/.env`
 - Репозиторий: https://github.com/Retyreg/VYUD-AI-Scheduler
 - Мониторинг: **UptimeRobot** (uptime alerts)
@@ -356,7 +356,7 @@ ssh aistack-root 'journalctl -u publisher-frontend -f'
 ### Тест API
 ```bash
 # Publisher слушает 127.0.0.1:8010 и наружу отдаётся только через nginx.
-# На :8000 этого хоста — другое приложение стека VYUD AI: 200 оттуда ничего не доказывает.
+# На :8000 этого хоста — vyud-api.service (VYUD Studio API): 200 оттуда ничего не доказывает.
 curl -s https://publisher.vyud.tech/api/ai/models          # 200
 curl -s https://publisher.vyud.tech/health                 # {"status":"ok",...}
 curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/accounts/   # 401

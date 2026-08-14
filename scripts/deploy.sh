@@ -14,7 +14,7 @@
 #   * `git pull` below fails — the deploy user has no SSH key for the
 #     `github-publisher` remote alias (read-only deploy key still pending).
 #   * the health check hits :8000, which on the new host belongs to a different
-#     app (the main VYUD AI stack) and answers 200 regardless of Publisher.
+#     app (`vyud-api.service`, VYUD Studio API) and answers 200 regardless of Publisher.
 #   * it must run as `deploy`, not root, or it leaves root-owned files behind.
 # Deploy by hand per CLAUDE.md → "Команды деплоя" until this is fixed.
 

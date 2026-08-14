@@ -188,7 +188,7 @@ cd /home/deploy/apps/publisher_app/frontend~ && sudo -u deploy npm run build && 
 sleep 5 && curl -s http://127.0.0.1:8010/health  # проверка (Publisher — порт 8010, НЕ 8000)
 ```
 
-> Порт `8000` на этом сервере занят другим приложением стека VYUD AI и отвечает 200 —
+> Порт `8000` на этом сервере занят `vyud-api.service` (VYUD Studio API) и отвечает 200 —
 > проверять им деплой Publisher нельзя. `/api/health` отдаёт 404 по дизайну; живость
 > API также видно по `/api/ai/models` (200) и `/api/accounts/` (401).
 

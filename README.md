@@ -75,7 +75,7 @@ cd /home/deploy/apps/publisher_app/frontend~ && sudo -u deploy npm run build && 
 systemctl restart publisher-api
 
 # 5. Health check — Publisher listens on 127.0.0.1:8010.
-#    NOTE: :8000 on this host is a DIFFERENT app (the main VYUD AI stack) and will
+#    NOTE: :8000 on this host is a DIFFERENT app (`vyud-api.service`, VYUD Studio API) and will
 #    answer 200 — never use it to verify a Publisher deploy.
 sleep 5 && curl -s http://127.0.0.1:8010/health          # {"status":"ok","version":...}
 curl -s https://publisher.vyud.tech/api/ai/models        # 200 once routers are up

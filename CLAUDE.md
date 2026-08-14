@@ -161,7 +161,7 @@
 
 9. **Git на сервере — только через `sudo -u deploy`.** Мы заходим по SSH под `root`, а рабочая копия принадлежит `deploy:deploy` и юниты крутятся под `User=deploy`. Голый `git` из-под root оставляет root-owned файлы в рабочем дереве, после чего `publisher-api` не может ни собраться, ни обновиться. И вместо `git pull` — `git fetch origin main && git merge --ff-only origin/main`: если на сервере оказались локальные коммиты или расхождение с `main`, merge упадёт громко, а не сделает молча merge-коммит в проде.
 
-10. **Порт 8000 на этом сервере занят чужим приложением.** Publisher — это `127.0.0.1:8010`. На `127.0.0.1:8000` слушает отдельный uvicorn основного стека VYUD AI. `curl localhost:8000/health` вернёт бодрый 200 **не от Publisher** — не используй его как проверку деплоя. Сервер общий, юниты соседей не трогаем.
+10. **Порт 8000 на этом сервере занят чужим приложением.** Publisher — это `127.0.0.1:8010`. На `127.0.0.1:8000` слушает `vyud-api.service` (VYUD Studio API, тоже FastAPI/uvicorn). `curl localhost:8000/health` вернёт бодрый 200 **не от Publisher** — не используй его как проверку деплоя. Сервер общий, юниты соседей не трогаем.
 
 ---
 
@@ -236,7 +236,7 @@ except Exception as e:
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| GET | `/health` | Healthcheck (используется watchdog) |
+| GET | `/health` | Healthcheck (внешний мониторинг / UptimeRobot) |
 | GET | `/api/posts/` | Список постов |
 | POST | `/api/posts/` | Создать пост |
 | GET | `/api/posts/{id}` | Получить пост |
@@ -326,7 +326,7 @@ curl -s https://publisher.vyud.tech/api/ai/models | jq         # 200 — роу�
 curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/accounts/   # 401 — тоже признак живого API
 ```
 > ⚠️ **Не проверяй деплой через порт 8000.** Publisher слушает `127.0.0.1:8010`;
-> на `:8000` этого же сервера живёт отдельное приложение основного стека VYUD AI
+> на `:8000` этого же сервера живёт `vyud-api.service` (VYUD Studio API)
 > и бодро отвечает 200 — легко принять чужой сервис за свой.
 > После `systemctl restart publisher-api` uvicorn+APScheduler поднимаются несколько
 > секунд — немедленный curl может словить временный nginx **502**. Дай `sleep 5`.

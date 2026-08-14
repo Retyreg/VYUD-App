@@ -144,14 +144,17 @@ OAuth ещё раз), либо OK.ru отозвал доступ приложе�
 без планировщика и фронтенда:
 
 ```
-ssh aistack-root                                     # root@38.180.108.141
+ssh aistack-root                       # root@38.180.108.141
+sudo -u deploy -i bash -l              # дальше — под пользователем deploy
 cd /home/deploy/apps/publisher_app/backend
-sudo -u deploy -i bash -lc '
-  cd /home/deploy/apps/publisher_app/backend
-  source venv/bin/activate
-  python -m scripts.ok_smoketest                     # текст без картинки
-  python -m scripts.ok_smoketest --image-url <url>   # текст + картинка
-'
+source venv/bin/activate
+```
+
+Дальше — **один** из двух вариантов (каждый публикует реальный пост в группу):
+
+```
+python -m scripts.ok_smoketest                       # текст без картинки
+python -m scripts.ok_smoketest --image-url <url>     # текст + картинка
 ```
 
 > Запускать под `deploy`, а не под `root`: сервис работает с `User=deploy`, и
