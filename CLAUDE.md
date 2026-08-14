@@ -11,8 +11,12 @@
 - **URL:** https://publisher.vyud.tech
 - **Репозиторий:** https://github.com/Retyreg/VYUD-AI-Scheduler
 - **Версия:** v2.1
-- **Сервер:** `188.116.20.174` (Ubuntu 22.04)
+- **Сервер:** `38.180.108.141` (SSH-алиас `aistack-root`, вход под `root`)
+- **Путь приложения:** `/home/deploy/apps/publisher_app`, все юниты под `User=deploy`
 - **Часть экосистемы:** VYUD AI (vyud.tech, app.vyud.online, crm.vyud.online)
+
+> Старый сервер `188.116.20.174` / `/root/publisher_app` выведен из эксплуатации
+> **2026-08-10**. Если где-то в доках или скриптах он ещё встречается — это баг.
 
 ### Целевые платформы постинга
 - ✅ Telegram (каналы через Bot API) — работает
@@ -36,7 +40,7 @@
 ```
 ┌─────────────────┐     ┌──────────────────┐     ┌──────────────────┐
 │   SvelteKit     │────▶│    FastAPI       │────▶│   Supabase       │
-│   (port 3000)   │     │   (port 8000)    │     │   (PostgreSQL)   │
+│   (port 3003)   │     │   (port 8010)    │     │   (PostgreSQL)   │
 │   Frontend      │◀────│    Backend       │◀────│   + Auth + RLS   │
 └─────────────────┘     └──────────────────┘     └──────────────────┘
         │                        │                        
@@ -53,11 +57,11 @@
 **Frontend:**
 - SvelteKit + `@sveltejs/adapter-node`
 - TailwindCSS (только utility-классы, никакого Bootstrap)
-- systemd сервис `publisher-frontend` (порт 3000)
+- systemd сервис `publisher-frontend` (`User=deploy`, `127.0.0.1:3003`)
 
 **Backend:**
 - FastAPI (Python 3.10+)
-- Uvicorn + systemd сервис `publisher-api` (порт 8000)
+- Uvicorn + systemd сервис `publisher-api` (`User=deploy`, `127.0.0.1:8010`)
 - Supabase REST API (HTTP, **НЕ SDK** — см. ниже "Критические решения")
 - APScheduler для автопостинга
 
@@ -92,7 +96,10 @@
 
 **Инфраструктура:**
 - Nginx + Let's Encrypt SSL
-- Systemd watchdog (каждые 5 мин) → автоматический рестарт `publisher-api` при падении event loop
+- ⚠️ Systemd watchdog (авто-рестарт `publisher-api` при падении event loop) **на новом
+  сервере не установлен** — юнита `publisher-watchdog` в `/etc/systemd/system/` нет
+  (проверено 2026-08-14). Причина, по которой он нужен, никуда не делась (см. п.3
+  в «Критических решениях») — его надо перенести со старой машины
 - UptimeRobot для внешнего health-мониторинга
 - Journald capped at 100MB
 
@@ -101,7 +108,7 @@
 ## 📂 Структура проекта
 
 ```
-/root/publisher_app/
+/home/deploy/apps/publisher_app/     # владелец — deploy:deploy
 ├── backend/
 │   ├── main.py                 # FastAPI entrypoint (v2.1.0)
 │   ├── .env                    # API ключи (НИКОГДА не в Git)
@@ -140,7 +147,7 @@
 
 2. **Service role key используется только в backend и только для операций с конфликтом RLS** (settings, accounts). Для user-facing операций — JWT пользователя.
 
-3. **APScheduler + watchdog.** Uvicorn event loop может «умереть» при работающем процессе. Решение: systemd-таймер каждые 5 мин проверяет `/health`, при неуспехе рестартует сервис. `TimeoutStopSec=15` в unit-файле.
+3. **APScheduler + watchdog.** Uvicorn event loop может «умереть» при работающем процессе. Решение: systemd-таймер каждые 5 мин проверяет `/health`, при неуспехе рестартует сервис. `TimeoutStopSec=15` в unit-файле. **Внимание: при переезде на `38.180.108.141` watchdog не перенесли** — сейчас процесс с мёртвым event loop никто не поднимет. Пока таймера нет, `publisher-api` мониторится только снаружи (UptimeRobot).
 
 4. **Localstorage ключ для access_token — это `'access_token'`**, не `'supabase_session'`. Частая ошибка.
 
@@ -151,6 +158,10 @@
 7. **VK API требует numeric group ID** (например `-235903023`), а не текстовый username. Всегда резолвим через `groups.getById` при подключении.
 
 8. **`.gitignore` обязан покрывать `.env`.** Один раз были утечки API-ключей через git — все ключи были ротированы. Перед коммитом — проверяй `git status`.
+
+9. **Git на сервере — только через `sudo -u deploy`.** Мы заходим по SSH под `root`, а рабочая копия принадлежит `deploy:deploy` и юниты крутятся под `User=deploy`. Голый `git` из-под root оставляет root-owned файлы в рабочем дереве, после чего `publisher-api` не может ни собраться, ни обновиться. И вместо `git pull` — `git fetch origin main && git merge --ff-only origin/main`: если на сервере оказались локальные коммиты или расхождение с `main`, merge упадёт громко, а не сделает молча merge-коммит в проде.
+
+10. **Порт 8000 на этом сервере занят чужим приложением.** Publisher — это `127.0.0.1:8010`. На `127.0.0.1:8000` слушает отдельный uvicorn основного стека VYUD AI. `curl localhost:8000/health` вернёт бодрый 200 **не от Publisher** — не используй его как проверку деплоя. Сервер общий, юниты соседей не трогаем.
 
 ---
 
@@ -264,49 +275,77 @@ draft → scheduled → publishing → published
 
 ## 🛠️ Команды деплоя
 
+Хост — `38.180.108.141`, SSH-алиас `aistack-root` (вход под `root`).
+Приложение — `/home/deploy/apps/publisher_app`, владелец `deploy:deploy`.
+
+> 🔒 **`git pull` на сервере сейчас не работает — ждём deploy key.**
+> Remote настроен на `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, но
+> SSH-ключа для алиаса `github-publisher` у пользователя `deploy` нет: fetch
+> падает с `git@github.com: Permission denied (publickey)`. Нужен **read-only
+> deploy key** на этот репозиторий — добавляет Дима в настройках GitHub
+> (это зона человека, не агента). Пока ключа нет, шаги `git fetch/merge` ниже
+> не пройдут, и код заезжает только вручную (`rsync`/`scp`).
+> Проверено 2026-08-14.
+
 ### Backend
 ```bash
-ssh root@188.116.20.174 '
-  cd /root/publisher_app && \
-  git pull origin main && \
+ssh aistack-root '
+  cd /home/deploy/apps/publisher_app && \
+  sudo -u deploy git fetch origin main && \
+  sudo -u deploy git merge --ff-only origin/main && \
   systemctl restart publisher-api && \
-  sleep 2 && \
+  sleep 5 && \
   systemctl status publisher-api --no-pager | head -20
 '
 ```
 
 ### Frontend
 ```bash
-ssh root@188.116.20.174 '
-  cd /root/publisher_app/frontend~ && \
-  git pull origin main && \
-  npm run build && \
+ssh aistack-root '
+  cd /home/deploy/apps/publisher_app && \
+  sudo -u deploy git fetch origin main && \
+  sudo -u deploy git merge --ff-only origin/main && \
+  cd /home/deploy/apps/publisher_app/frontend~ && \
+  sudo -u deploy npm run build && \
   systemctl restart publisher-frontend
 '
 ```
 
+> **Почему `sudo -u deploy`, а не голый git:** по SSH мы под `root`, а рабочая
+> копия принадлежит `deploy`. Git из-под root оставит root-owned файлы в дереве,
+> и следующая сборка/обновление под `deploy` сломается.
+> **Почему `fetch` + `merge --ff-only`, а не `git pull`:** если на сервере
+> появилось расхождение с `main`, ff-only упадёт с ошибкой, а `pull` молча
+> сделает merge-коммит прямо в проде.
+
 ### Healthcheck
 ```bash
-# ВАЖНО: путь /health, НЕ /api/health (последний отдаёт 404 {"detail":"Not Found"})
-sleep 5 && curl -s https://publisher.vyud.tech/health   # → {"status":"ok","version":...}
-curl -s http://188.116.20.174:8000/api/ai/models | jq
+# ВАЖНО: путь /health, НЕ /api/health (последний отдаёт 404 {"detail":"Not Found"} — так и задумано)
+sleep 5 && curl -s https://publisher.vyud.tech/health          # → {"status":"ok","version":...}
+curl -s https://publisher.vyud.tech/api/ai/models | jq         # 200 — роутеры поднялись
+curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/accounts/   # 401 — тоже признак живого API
 ```
+> ⚠️ **Не проверяй деплой через порт 8000.** Publisher слушает `127.0.0.1:8010`;
+> на `:8000` этого же сервера живёт отдельное приложение основного стека VYUD AI
+> и бодро отвечает 200 — легко принять чужой сервис за свой.
 > После `systemctl restart publisher-api` uvicorn+APScheduler поднимаются несколько
 > секунд — немедленный curl может словить временный nginx **502**. Дай `sleep 5`.
 > Frontend: команды деплоя выполняй **из любой папки** через абсолютный путь
-> `cd /root/publisher_app/frontend~` — если ты уже внутри `frontend~`, голый
-> `cd frontend~` падает и рвёт цепочку `&&` (сборка молча не выполняется).
+> `cd /home/deploy/apps/publisher_app/frontend~` — если ты уже внутри `frontend~`,
+> голый `cd frontend~` падает и рвёт цепочку `&&` (сборка молча не выполняется).
 
 ### Логи
 ```bash
-ssh root@188.116.20.174 'journalctl -u publisher-api -f --since "5 min ago"'
-ssh root@188.116.20.174 'journalctl -u publisher-frontend -f --since "5 min ago"'
+ssh aistack-root 'journalctl -u publisher-api -f --since "5 min ago"'
+ssh aistack-root 'journalctl -u publisher-frontend -f --since "5 min ago"'
 ```
 
 ### Экстренный рестарт
 ```bash
-ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend nginx'
+ssh aistack-root 'systemctl restart publisher-api publisher-frontend nginx'
 ```
+> Сервер общий с основным стеком VYUD AI — рестартуем только юниты `publisher-*`.
+> `systemctl restart nginx` затрагивает и соседей, но безопасен; всё остальное чужое — не трогаем.
 
 ---
 
@@ -364,8 +403,8 @@ ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend ngin
 | **Админ-панель** | :8503 | Аналитика пользователей |
 |**VYUD HIRE**| @VyudHireBot | AI-powered платформа управления талантами
 
-**VPS основной VYUD AI:** `38.180.229.254`
-**VPS Publisher:** `188.116.20.174`
+**VPS основной VYUD AI:** `38.180.229.254` (app.vyud.online, crm.vyud.online) — отдельная живая машина, не путать с Publisher
+**VPS Publisher:** `38.180.108.141`, SSH-алиас `aistack-root` (старый `188.116.20.174` выведен 2026-08-10)
 **VPS VYUD HIRE:** 78.140.246.158
 ---
 
@@ -407,9 +446,11 @@ ssh root@188.116.20.174 'systemctl restart publisher-api publisher-frontend ngin
 `feat/prod-uncommitted-wip` и т.п.) — они **НЕ прод** и расходятся с trunk.
 1. Всегда: `git fetch origin` → ветку режь от `origin/main`, не от локальной копии.
 2. Перед тем как что-то строить или деплоить — **сверь реальный прод по SSH**:
-   `ssh root@188.116.20.174 'cd /root/publisher_app && git log --oneline -1 && wc -l backend/services/scheduler.py'`.
+   `ssh aistack-root 'cd /home/deploy/apps/publisher_app && sudo -u deploy git log --oneline -1 && wc -l backend/services/scheduler.py'`.
    Сервер может отставать от `origin/main` на пару коммитов — это норм, но база для
-   работы = `origin/main`, а не случайный локальный чекаут.
+   работы = `origin/main`, а не случайный локальный чекаут. Пока на сервере нет
+   deploy key (см. «Команды деплоя»), `git log` на нём показывает состояние
+   последней ручной выкладки, а не то, что реально в `origin/main`.
 3. Прежде чем реализовывать фичу — проверь, нет ли её УЖЕ на trunk (grep по
    эндпоинтам/компонентам). Половина «новой» работы может быть уже в проде.
 

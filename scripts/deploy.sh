@@ -7,7 +7,16 @@
 #   bash scripts/deploy.sh --setup-venv      # recreate backend venv first
 #
 # Example via SSH:
-#   ssh root@SERVER "cd /root/publisher_app && bash scripts/deploy.sh"
+#   ssh aistack-root "cd /home/deploy/apps/publisher_app && sudo -u deploy bash scripts/deploy.sh"
+#
+# WARNING (2026-08-14): this script has not been updated for the move to
+# 38.180.108.141 / /home/deploy/apps/publisher_app and will NOT work as-is:
+#   * `git pull` below fails — the deploy user has no SSH key for the
+#     `github-publisher` remote alias (read-only deploy key still pending).
+#   * the health check hits :8000, which on the new host belongs to a different
+#     app (the main VYUD AI stack) and answers 200 regardless of Publisher.
+#   * it must run as `deploy`, not root, or it leaves root-owned files behind.
+# Deploy by hand per CLAUDE.md → "Команды деплоя" until this is fixed.
 
 set -euo pipefail
 
