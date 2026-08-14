@@ -1,0 +1,24 @@
+[Unit]
+Description=VYUD Publisher API
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+# WorkingDirectory ОБЯЗАН быть backend/: main.py вызывает load_dotenv() без
+# аргумента, тот ищет .env относительно CWD. Сменишь на корень репо — API
+# поднимется без единой переменной и молча будет получать 401 от Supabase.
+WorkingDirectory=/home/deploy/apps/publisher_app/backend
+Environment=PATH=/home/deploy/apps/publisher_app/backend/venv/bin
+# Только петля: наружу отдаёт хостовый nginx (на старом сервере было 0.0.0.0).
+ExecStart=/home/deploy/apps/publisher_app/backend/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8010
+Restart=on-failure
+RestartSec=5
+# Без этого systemd ждёт SIGTERM дефолтные 90с. Ровно в сценарии watchdog
+# (мёртвый event loop) процесс на SIGTERM не реагирует, и `systemctl restart`
+# висит полторы минуты вместо пятнадцати секунд.
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

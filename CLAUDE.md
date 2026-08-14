@@ -96,10 +96,8 @@
 
 **Инфраструктура:**
 - Nginx + Let's Encrypt SSL
-- ⚠️ Systemd watchdog (авто-рестарт `publisher-api` при падении event loop) **на новом
-  сервере не установлен** — юнита `publisher-watchdog` в `/etc/systemd/system/` нет
-  (проверено 2026-08-14). Причина, по которой он нужен, никуда не делась (см. п.3
-  в «Критических решениях») — его надо перенести со старой машины
+- Systemd watchdog (`publisher-watchdog.timer`, каждые 5 мин) → рестарт `publisher-api`
+  при мёртвом event loop. Юниты и скрипт — в [`scripts/systemd/`](scripts/systemd/README.md)
 - UptimeRobot для внешнего health-мониторинга
 - Journald capped at 100MB
 
@@ -147,7 +145,7 @@
 
 2. **Service role key используется только в backend и только для операций с конфликтом RLS** (settings, accounts). Для user-facing операций — JWT пользователя.
 
-3. **APScheduler + watchdog.** Uvicorn event loop может «умереть» при работающем процессе. Решение: systemd-таймер каждые 5 мин проверяет `/health`, при неуспехе рестартует сервис. `TimeoutStopSec=15` в unit-файле. **Внимание: при переезде на `38.180.108.141` watchdog не перенесли** — сейчас процесс с мёртвым event loop никто не поднимет. Пока таймера нет, `publisher-api` мониторится только снаружи (UptimeRobot).
+3. **APScheduler + watchdog.** Uvicorn event loop может «умереть» при работающем процессе: `Restart=on-failure` такое не ловит — для systemd процесс здоров. Решение: `publisher-watchdog.timer` каждые 5 мин проверяет `/health`, при трёх неудачах подряд рестартует сервис. `TimeoutStopSec=15` в unit-файле — без него `systemctl restart` зависшего процесса ждёт дефолтные 90с. Всё под контролем версий в [`scripts/systemd/`](scripts/systemd/README.md), там же — почему у `curl` обязателен `--max-time` и откуда лимит «не больше 3 рестартов в час».
 
 4. **Localstorage ключ для access_token — это `'access_token'`**, не `'supabase_session'`. Частая ошибка.
 
@@ -236,7 +234,7 @@ except Exception as e:
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| GET | `/health` | Healthcheck (внешний мониторинг / UptimeRobot) |
+| GET | `/health` | Healthcheck (`publisher-watchdog.timer` + UptimeRobot) |
 | GET | `/api/posts/` | Список постов |
 | POST | `/api/posts/` | Создать пост |
 | GET | `/api/posts/{id}` | Получить пост |

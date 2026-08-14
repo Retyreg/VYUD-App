@@ -85,8 +85,8 @@
 - Секреты: `/home/deploy/apps/publisher_app/backend/.env`
 - Репозиторий: https://github.com/Retyreg/VYUD-AI-Scheduler
 - Мониторинг: **UptimeRobot** (uptime alerts)
-- Watchdog: ⚠️ на новом сервере **не установлен** — юнита `publisher-watchdog.timer`
-  в `/etc/systemd/system/` нет (проверено 2026-08-14), его надо перенести со старой машины
+- Watchdog: systemd `publisher-watchdog.timer` (рестарт при мёртвом event loop),
+  юниты и скрипт — в `scripts/systemd/`
 
 ---
 
@@ -252,9 +252,11 @@ SystemMaxUse=100M
 ### 7. Uvicorn — event loop может умереть
 Процесс uvicorn может быть alive, но event loop мёртв (запросы не обрабатываются). Решение — systemd watchdog с активными health checks:
 ```
-# publisher-watchdog.timer проверяет /health каждые 30 секунд
-# при неудаче делает systemctl restart publisher-api
+# publisher-watchdog.timer проверяет /health каждые 5 минут
+# при 3 неудачах подряд делает systemctl restart publisher-api
+# не больше 3 рестартов в час — иначе сломанный сервис маскируется рестартами
 ```
+Юниты и скрипт — в `scripts/systemd/` (см. README там же).
 
 ### 8. Деплой статики перед build
 При обновлении статических файлов (favicon и др.) порядок строгий:
