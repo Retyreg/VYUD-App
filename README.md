@@ -1,12 +1,17 @@
 # VYUD Publisher
 
-**AI-powered social media automation platform** — create, schedule, and publish content across Telegram, LinkedIn and VK using 11 language models.
+**AI-powered social media automation platform** — create, schedule, and publish content across Telegram, LinkedIn, VK, Instagram, X and OK.ru using 22 language models from 6 providers.
 
 [![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/Retyreg/VYUD-AI-Scheduler/releases/tag/v2.3.0)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Live](https://img.shields.io/badge/live-publisher.vyud.tech-blueviolet.svg)](https://publisher.vyud.tech)
 
 Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
+
+> ⚠️ **Version numbers disagree.** The latest git tag is `v2.3.0`, but the running
+> app reports `2.1.0` (`FastAPI(version=...)` in `backend/main.py`, returned by
+> `/health`), and `CLAUDE.md` says v2.1. Nobody has reconciled them — trust
+> `git log` over any version string here until someone does.
 
 ---
 
@@ -16,7 +21,7 @@ Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
 |---------|---------|
 | 🤖 **AI → Publish in one flow** | After generating a post, immediately draft / schedule / publish to a channel |
 | 📋 **Content plan → Supabase** | Save AI content plan items as scheduled posts with auto-calculated dates |
-| 📊 **Real analytics** | Live metrics from Telegram (`getChatMemberCount`) and LinkedIn (`socialMetadata`) |
+| 📊 **Real analytics** | Live metrics from Telegram (`getChatMemberCount` + TGStat post views). **LinkedIn analytics does not work** — `socialMetadata` is behind the partner-gated Community Management API and returns `403 ACCESS_DENIED`; see [ADMIN_ONBOARDING §3.1](docs/ADMIN_ONBOARDING.md) |
 | 🌐 **EN / RU localization** | Full interface toggle — all pages, nav, toasts, labels |
 | 🎨 **Brand identity** | SVG favicon, logo mark, Syne + DM Sans fonts, VYUD blue `#0D7EFF` |
 | 🧠 **Educational tone** | New "Scientific / Educational" tone of voice added to AI generation |
@@ -29,11 +34,11 @@ Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
 | Layer | Technology |
 |-------|------------|
 | **Frontend** | SvelteKit + TailwindCSS, Syne / DM Sans fonts |
-| **Backend** | FastAPI (Python 3.11), APScheduler |
+| **Backend** | FastAPI (Python 3.10 on prod), APScheduler |
 | **Database** | Supabase (PostgreSQL) + Row Level Security |
 | **Auth** | Supabase JWT — auto-refresh on 401 / expiry |
-| **AI** | OpenAI, Anthropic, Google AI, Groq, HuggingFace (11 models) |
-| **Platforms** | Telegram Bot API, LinkedIn UGC API, VK API |
+| **AI** | Anthropic, OpenAI, Google AI, Groq, HuggingFace, OpenRouter (22 models — source of truth is `AVAILABLE_MODELS` in `backend/services/ai.py`) |
+| **Platforms** | Telegram Bot API, LinkedIn UGC API, VK API, Instagram Graph API, X API v2, OK.ru API |
 | **Infrastructure** | Ubuntu VPS, Nginx reverse-proxy, systemd |
 
 ---
@@ -114,14 +119,19 @@ df -h   # check disk — full disk silently kills uvicorn
 | `POST` | `/api/posts/` | Create post (`content`, `platform`, `status`, `scheduled_at`, `account_id`) |
 | `PATCH` | `/api/posts/{id}` | Update post |
 | `DELETE` | `/api/posts/{id}` | Delete post |
+| `POST` | `/api/posts/{id}/publish` | Publish now, bypassing the schedule |
+| `POST` | `/api/posts/{id}/draft` | Send back to draft |
 
 ### AI Generation
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/ai/models` | List available LLM models (11 total) |
+| `GET` | `/api/ai/models` | List available LLM models (22 total) |
 | `POST` | `/api/ai/generate-post` | Generate post (`topic`, `platform`, `tone`, `language`, `model`) |
 | `POST` | `/api/ai/content-plan` | Generate content plan (`days` 1–30) |
+| `POST` | `/api/ai/generate-image` | Generate an image (OpenRouter Unified Image API) |
+| `POST` | `/api/ai/refine-post` | Refine an existing post |
+| `POST` | `/api/ai/expand-plan-item` | Expand a content-plan item into a full post |
 
 ### Analytics
 
@@ -130,6 +140,7 @@ df -h   # check disk — full disk silently kills uvicorn
 | `GET` | `/api/analytics/` | All analytics rows |
 | `GET` | `/api/analytics/summary` | Totals + per-platform breakdown |
 | `POST` | `/api/analytics/refresh` | Trigger background metrics refresh |
+| `GET` | `/api/analytics/tgstat/{channel_id}` | Channel stats from TGStat |
 
 ### Accounts
 
@@ -138,16 +149,27 @@ df -h   # check disk — full disk silently kills uvicorn
 | `POST` | `/api/accounts/telegram` | Connect Telegram channel |
 | `POST` | `/api/accounts/linkedin` | Connect LinkedIn profile |
 | `POST` | `/api/accounts/vk` | Connect VK group |
+| `POST` | `/api/accounts/instagram` | Connect Instagram business account |
+| `POST` | `/api/accounts/x` | Connect X / Twitter account |
+| `POST` | `/api/accounts/ok` | Connect OK.ru group |
+
+### Other mounted routers
+
+Not documented in detail here — see `backend/main.py` for the full list:
+`/api/auth`, `/api/prompts`, `/api/media`, `/api/reels`, `/api/api-keys`,
+`/api/admin`, `/api/credits` (+ `/api/telegram/webhook`).
 
 ---
 
 ## 🗄️ Database Migrations
 
-Run once in **Supabase SQL Editor**:
+Migrations live in [`migrations/`](migrations/) and are run **by hand in the
+Supabase SQL Editor** — there is no automatic runner. Apply a migration
+**before** deploying the code that depends on it.
 
 ```bash
-# Analytics table + platform_post_id column
-scripts/analytics_migration.sql
+migrations/          # dated .sql files, newest last
+scripts/analytics_migration.sql   # legacy: analytics table + platform_post_id
 ```
 
 ---
@@ -163,17 +185,25 @@ scripts/analytics_migration.sql
 - [x] Educational tone of voice
 - [x] JWT expiry handling with auto-redirect
 
-### v2.4 (Q2 2026)
-- [ ] Instagram integration via Graph API
-- [ ] VK publishing support
+### Shipped since v2.3 (not yet cut as a release)
+- [x] Instagram integration via Graph API
+- [x] VK publishing support
+- [x] X / Twitter publishing (OAuth 2.0)
+- [x] OK.ru publishing — code in prod, waiting on `OK_APP_*` in the prod `.env`
+- [x] AI image generation — OpenRouter Unified Image API (Gemini / FLUX), **not** DALL-E or Midjourney
+- [x] Post status machine with retries
+- [x] Prompt editor (`prompts` table + UI)
+- [x] Media attachments (Supabase Storage)
+- [x] Reels Studio — vertical video with karaoke captions
+
+### Still open
 - [ ] Advanced analytics charts
 - [ ] Team collaboration (multi-user)
-
-### v2.5 (Q3 2026)
-- [ ] AI image generation (DALL-E, Midjourney)
 - [ ] Content A/B testing
 - [ ] Webhook integrations
 - [ ] Mobile app (React Native)
+
+> This roadmap is hand-maintained and drifts. `git log` is the source of truth.
 
 ---
 
@@ -181,7 +211,7 @@ scripts/analytics_migration.sql
 
 | Product | Link |
 |---------|------|
-| VYUD AI | [vyud.online](https://vyud.online) — documents → interactive courses |
+| VYUD AI | [app.vyud.online](https://app.vyud.online) — documents → interactive courses |
 | VYUD Bot | [t.me/VyudAiBot](https://t.me/VyudAiBot) — Telegram AI assistant |
 | VYUD CRM | [crm.vyud.online](https://crm.vyud.online) — AI-powered CRM |
 
