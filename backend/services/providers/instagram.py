@@ -72,7 +72,7 @@ class InstagramProvider(SocialProvider):
         self.ig_user_id = ig_user_id
 
     @classmethod
-    def from_account(cls, account: dict) -> "InstagramProvider":
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "InstagramProvider":
         from services.encryption import decrypt_or_plaintext
 
         return cls(

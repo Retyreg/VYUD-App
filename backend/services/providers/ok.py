@@ -132,7 +132,7 @@ class OKProvider(SocialProvider):
         self.gid = gid  # OK group id, e.g. "70000054103606"
 
     @classmethod
-    def from_account(cls, account: dict) -> "OKProvider":
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "OKProvider":
         from services.encryption import decrypt_or_plaintext
 
         return cls(

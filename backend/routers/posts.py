@@ -14,6 +14,9 @@ from pydantic import BaseModel
 #   _get_user_id()     — resolve the owner's UUID from the caller's JWT
 from routers.api_keys import _get_user_id, _service_headers
 from services.media_urls import is_own_media_url
+# Правило для slug живёт в провайдере: валидация на входе в API и валидация
+# при публикации должны быть одной и той же, иначе они разъедутся.
+from services.providers.blog import _SLUG_RE as _BLOG_SLUG_RE
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +68,34 @@ def _require_instagram_image(platform: Optional[str], status: Optional[str], ima
         )
 
 
+def _require_blog_meta(platform: Optional[str], status: Optional[str], blog_meta: Optional[Dict[str, Any]]) -> None:
+    """Отклонить постановку статьи в расписание без title/slug (400).
+
+    Тот же приём, что и с картинкой для Instagram: BlogProvider всё равно
+    откажется публиковать такой пост, но только когда шедулер до него дойдёт —
+    то есть после трёх ретраев и уже пропущенного слота. Здесь это видно сразу.
+    Черновики не трогаем: черновик на то и черновик, что ещё не дописан.
+    """
+    if platform != "blog" or status != "scheduled":
+        return
+    meta = blog_meta or {}
+    missing = [field for field in ("title", "slug") if not (meta.get(field) or "").strip()]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Статью нельзя поставить в расписание без полей: {', '.join(missing)}. "
+                "Они задаются в blog_meta"
+            ),
+        )
+    slug = meta["slug"].strip().lower()
+    if not _BLOG_SLUG_RE.match(slug):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Slug {slug!r} не годится для URL: латиница в нижнем регистре, цифры и дефисы",
+        )
+
+
 def _require_valid_attachments(platform: Optional[str], attachments: Optional[List[Any]]) -> None:
     """Reject attachments the publisher cannot actually send (400).
 
@@ -99,6 +130,10 @@ class PostCreate(BaseModel):
     image_url: Optional[str] = None
     attachments: Optional[List[Dict[str, Any]]] = None
     utm_params: Optional[Dict[str, Any]] = None
+    # Платформа blog: {title, slug, locale, excerpt, cover_url, seo,
+    # translation_group, announce_account_ids, announce_lead}. У статьи есть
+    # поля, которых в плоском content нет.
+    blog_meta: Optional[Dict[str, Any]] = None
 
 
 class PostUpdate(BaseModel):
@@ -110,6 +145,7 @@ class PostUpdate(BaseModel):
     image_url: Optional[str] = None
     attachments: Optional[List[Dict[str, Any]]] = None
     utm_params: Optional[Dict[str, Any]] = None
+    blog_meta: Optional[Dict[str, Any]] = None
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -192,6 +228,7 @@ async def create_post(
     # (null user_id) and invisible to everyone, so reject it outright.
     user_id = await _get_user_id(authorization)
     _require_instagram_image(payload.get("platform"), payload.get("status"), payload.get("image_url"))
+    _require_blog_meta(payload.get("platform"), payload.get("status"), payload.get("blog_meta"))
     _require_valid_attachments(payload.get("platform"), payload.get("attachments"))
     payload["user_id"] = user_id
     if payload.get("account_id"):
@@ -297,6 +334,11 @@ async def update_post(
             update_data.get("platform", current.get("platform")),
             update_data.get("status", current.get("status")),
             update_data.get("image_url", current.get("image_url")),
+        )
+        _require_blog_meta(
+            update_data.get("platform", current.get("platform")),
+            update_data.get("status", current.get("status")),
+            update_data.get("blog_meta", current.get("blog_meta")),
         )
         # Validate the merged state, not just the changed field: switching an
         # existing post's platform away from telegram has to surface its now

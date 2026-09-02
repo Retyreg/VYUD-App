@@ -30,7 +30,8 @@
 		linkedin: 'bg-blue-700',
 		vk: 'bg-blue-400',
 		ok: 'bg-orange-500',
-		x: 'bg-gray-900'
+		x: 'bg-gray-900',
+		blog: 'bg-emerald-600'
 	};
 
 	// Local editable copies — never mutate the prop directly.

@@ -422,7 +422,10 @@ async def _publish_post(post: Dict[str, Any]) -> None:
             return
 
     try:
-        provider = get_provider(platform, account)
+        # Пост передаётся целиком: платформе blog нужны title/slug/locale из
+        # blog_meta, которых в плоском content нет. Остальные провайдеры его
+        # игнорируют — см. SocialProvider.from_account.
+        provider = get_provider(platform, account, post)
         result = await provider.publish(content, image_url)
         await _update_post(post_id, {
             "status": "published",
@@ -452,6 +455,13 @@ async def _publish_post(post: Dict[str, Any]) -> None:
         if account_id:
             await _mark_account_health(account_id, ok=True, error=None)
 
+        # Анонсы — последними и только для впервые вышедшей статьи. Повторная
+        # публикация (правка текста, ретрай после сбоя) не должна плодить
+        # второй анонс про то же самое: BlogProvider сообщает в raw["created"],
+        # была ли строка создана или обновлена.
+        if platform == "blog" and (result.raw or {}).get("created"):
+            await _create_blog_announcements(post, result)
+
     except PartialPublishError as e:
         # A multi-step publish (e.g. a thread) posted some of its content
         # before failing. NEVER route this through the normal retry path —
@@ -473,6 +483,22 @@ async def _publish_post(post: Dict[str, Any]) -> None:
     except Exception as e:
         logger.error("Failed to publish post %s: %s", post_id, e)
         await _handle_failure(post_id, retry_count, str(e), account_id)
+
+
+async def _create_blog_announcements(post: Dict[str, Any], result: Any) -> None:
+    """Создать черновики анонсов вышедшей статьи. Никогда не бросает.
+
+    Статья к этому моменту уже published и записана в БД. Провал анонсов — это
+    ненаписанные черновики, а не непубликованная статья, и уронить из-за них
+    попытку публикации значило бы отправить в ретрай то, что уже успешно
+    вышло.
+    """
+    try:
+        from services.blog_announce import create_announcement_drafts
+
+        await create_announcement_drafts(post, (result.raw or {}).get("url", ""))
+    except Exception as e:
+        logger.error("Не удалось создать черновики анонсов для поста %s: %s", post.get("id"), e)
 
 
 async def _mark_account_health(account_id: str, ok: bool, error: Optional[str]) -> None:
