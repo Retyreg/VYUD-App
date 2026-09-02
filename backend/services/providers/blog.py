@@ -41,7 +41,7 @@ _WORDS_PER_MINUTE = 200
 # Slug уезжает в URL: латиница, цифры и дефисы. Валидируем здесь, а не
 # полагаемся на БД, потому что в БД ограничения на формат нет — там только
 # уникальность пары (locale, slug).
-_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 
@@ -206,7 +206,7 @@ class BlogProvider(SocialProvider):
             raise BlogValidationError(
                 f"Неизвестная локаль {locale!r}, допустимы: {', '.join(SUPPORTED_LOCALES)}"
             )
-        if not _SLUG_RE.match(slug):
+        if not SLUG_RE.match(slug):
             raise BlogValidationError(
                 f"Slug {slug!r} не годится для URL: только латиница в нижнем регистре, "
                 "цифры и дефисы между ними"

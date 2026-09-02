@@ -16,7 +16,7 @@ from routers.api_keys import _get_user_id, _service_headers
 from services.media_urls import is_own_media_url
 # Правило для slug живёт в провайдере: валидация на входе в API и валидация
 # при публикации должны быть одной и той же, иначе они разъедутся.
-from services.providers.blog import _SLUG_RE as _BLOG_SLUG_RE
+from services.providers.blog import SLUG_RE as BLOG_SLUG_RE
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ def _require_blog_meta(platform: Optional[str], status: Optional[str], blog_meta
             ),
         )
     slug = meta["slug"].strip().lower()
-    if not _BLOG_SLUG_RE.match(slug):
+    if not BLOG_SLUG_RE.match(slug):
         raise HTTPException(
             status_code=400,
             detail=f"Slug {slug!r} не годится для URL: латиница в нижнем регистре, цифры и дефисы",
