@@ -47,6 +47,8 @@
 	let liName = ''; let liToken = ''; let liProfileId = '';
 	let vkName = ''; let vkToken = ''; let vkGroupId = ''; let vkUserToken = '';
 	let igName = ''; let igToken = ''; let igUserId = '';
+	// Канал blog: OAuth нет, «учётные данные» — общий с сайтом секрет /api/revalidate.
+	let blogName = ''; let blogSiteUrl = ''; let blogSecret = ''; let blogLocale = 'ru';
 	let xName = ''; let xToken = ''; let xUsername = '';
 	let okGid = '';
 	let okName = ''; let okAccessToken = ''; let okRefreshToken = ''; let okManualGid = '';
@@ -323,6 +325,29 @@
 			const d = await res.json();
 			if (!res.ok) { error = d.detail || 'Error'; return; }
 			success = 'Instagram подключён!'; igName = ''; igToken = ''; igUserId = ''; await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { submitting = false; }
+	}
+
+	async function addBlog() {
+		if (!blogName || !blogSiteUrl || !blogSecret) { error = 'Заполни поля блога'; return; }
+		submitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/blog', {
+				method: 'POST',
+				body: JSON.stringify({
+					name: blogName,
+					site_url: blogSiteUrl.trim(),
+					revalidate_secret: blogSecret,
+					default_locale: blogLocale
+				})
+			});
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Error'; return; }
+			// Бэкенд проверяет секрет сразу при создании и пишет результат в
+			// last_check_ok — если он разошёлся с сайтом, бейдж покраснеет здесь
+			// же, а не на первой опубликованной статье.
+			success = 'Блог подключён!'; blogName = ''; blogSiteUrl = ''; blogSecret = ''; await loadAccounts();
 		} catch (e: any) { error = e.message; }
 		finally { submitting = false; }
 	}
@@ -673,6 +698,31 @@
 							<li><b>IG User ID</b>: запрос <code>GET graph.instagram.com/me?fields=user_id</code> с этим токеном.</li>
 						</ol>
 						<p class="mt-2 text-gray-500">Подключение в один клик появится после одобрения Meta App Review.</p>
+					</details>
+				</div>
+			</div>
+			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+				<h3 class="font-semibold text-emerald-200 mb-4">📝 Блог</h3>
+				<div class="flex flex-col gap-3">
+					<input bind:value={blogName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full"/>
+					<input bind:value={blogSiteUrl} placeholder="https://vatyutov.com" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full"/>
+					<input bind:value={blogSecret} type="password" placeholder="Секрет /api/revalidate" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full font-mono text-xs"/>
+					<div class="flex gap-2">
+						{#each [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as loc}
+							<button type="button" on:click={() => (blogLocale = loc.value)}
+								class="px-3 py-2 rounded-xl text-sm transition-colors border {blogLocale === loc.value ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}"
+							>{loc.label}</button>
+						{/each}
+					</div>
+					<p class="text-xs text-gray-500">Язык по умолчанию — подставляется, если у статьи он не указан.</p>
+					<button on:click={addBlog} disabled={submitting} class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} блог</button>
+					<details class="text-xs text-gray-500 mt-1">
+						<summary class="cursor-pointer hover:text-gray-300">Где взять секрет?</summary>
+						<ol class="list-decimal ml-4 mt-2 space-y-1 text-gray-400">
+							<li>Это переменная <code>REVALIDATE_SECRET</code> проекта сайта на Vercel — то же самое значение.</li>
+							<li>Сайт по нему пускает сброс кэша: без совпадения статья запишется в базу, но читатель её не увидит.</li>
+							<li>Секрет проверяется сразу при подключении, а потом — кнопкой проверки аккаунтов.</li>
+						</ol>
 					</details>
 				</div>
 			</div>
