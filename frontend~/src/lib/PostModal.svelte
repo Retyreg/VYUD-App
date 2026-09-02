@@ -2,6 +2,7 @@
 	import { createEventDispatcher } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
+	import { SLUG_RE, slugify } from '$lib/slug';
 
 	type Attachment = { url: string; filename: string; size?: number };
 	type ModalPost = {
@@ -13,6 +14,7 @@
 		account_id?: string | null;
 		image_url?: string | null;
 		attachments?: Attachment[] | null;
+		blog_meta?: Record<string, any> | null;
 	};
 	type Account = { id: string; name: string; platform: string };
 
@@ -41,6 +43,16 @@
 	let imagePreview = post.image_url ?? '';
 	let attachments: Attachment[] = [...(post.attachments ?? [])];
 
+	// Blog channel — поля статьи. Читаем из blog_meta, но правим не всё: seo,
+	// cover_url и translation_group модалка не показывает, а PATCH заменяет
+	// jsonb целиком, поэтому при сохранении их надо нести с собой (см. save).
+	const originalMeta: Record<string, any> = { ...(post.blog_meta ?? {}) };
+	let blogTitle = originalMeta.title ?? '';
+	let blogSlug = originalMeta.slug ?? '';
+	let blogLocale = originalMeta.locale ?? 'ru';
+	let blogExcerpt = originalMeta.excerpt ?? '';
+	let announceIds: string[] = [...(originalMeta.announce_account_ids ?? [])];
+
 	let busy = false;
 	let uploadingImage = false;
 	let uploadingDoc = false;
@@ -68,6 +80,39 @@
 	// path the API would reject with 400 — see routers/posts.py.
 	$: resultingStatus = post.status === 'draft' && scheduleChanged && schedule ? 'scheduled' : post.status;
 	$: instagramNeedsImage = post.platform === 'instagram' && resultingStatus === 'scheduled' && !imageUrl;
+
+	$: isBlog = post.platform === 'blog';
+	// Каналом анонса нельзя выбрать сам блог: это была бы вторая копия статьи.
+	$: announceTargets = accounts.filter((a) => a.platform !== 'blog');
+	// Правки поверх исходного объекта, а не вместо него — иначе сохранение
+	// затёрло бы поля, которых в модалке нет.
+	$: editedMeta = {
+		...originalMeta,
+		title: blogTitle.trim(),
+		slug: blogSlug.trim().toLowerCase(),
+		locale: blogLocale,
+		...(blogExcerpt.trim() ? { excerpt: blogExcerpt.trim() } : {}),
+		...(announceIds.length ? { announce_account_ids: announceIds } : {})
+	};
+	$: blogMetaChanged = isBlog && JSON.stringify(editedMeta) !== JSON.stringify(originalMeta);
+	// Зеркалит backend _require_blog_meta: статья не может остаться
+	// запланированной без заголовка и корректного адреса.
+	$: blogFieldsProblem =
+		isBlog && resultingStatus === 'scheduled'
+			? !editedMeta.title
+				? $t('blog.needTitle')
+				: !editedMeta.slug
+					? $t('blog.needSlug')
+					: !SLUG_RE.test(editedMeta.slug)
+						? $t('blog.badSlug')
+						: ''
+			: '';
+
+	function toggleAnnounce(id: string) {
+		announceIds = announceIds.includes(id)
+			? announceIds.filter((x) => x !== id)
+			: [...announceIds, id];
+	}
 
 	function toLocalInput(iso: string | null | undefined): string {
 		if (!iso) return '';
@@ -125,6 +170,8 @@
 		// [] is the removal signal — the backend drops null fields, so an empty
 		// list is the only way to clear the attachments.
 		if (attachmentsChanged) body.attachments = attachments;
+		// jsonb заменяется целиком, поэтому шлём объект, слитый с исходным.
+		if (blogMetaChanged) body.blog_meta = editedMeta;
 		if (Object.keys(body).length === 0) {
 			dispatch('close');
 			return;
@@ -301,8 +348,70 @@
 			</div>
 			<p class="text-sm text-gray-200 whitespace-pre-wrap">{post.content}</p>
 		{:else}
+			<!-- Article fields (blog only) -->
+			{#if isBlog}
+				<div class="border border-gray-800 rounded-lg p-3 mb-3 flex flex-col gap-3 bg-gray-900/60">
+					<p class="text-xs font-semibold text-gray-300">{$t('blog.section')}</p>
+
+					<div>
+						<label class="block text-xs text-gray-400 mb-1" for="pm-blog-title">{$t('blog.articleTitle')}</label>
+						<input id="pm-blog-title" bind:value={blogTitle} disabled={busy}
+							class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-violet-500"/>
+					</div>
+
+					<div>
+						<label class="block text-xs text-gray-400 mb-1" for="pm-blog-slug">{$t('blog.slug')}</label>
+						<div class="flex gap-2">
+							<input id="pm-blog-slug" bind:value={blogSlug} disabled={busy}
+								class="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 font-mono focus:outline-none focus:ring-2 focus:ring-violet-500"/>
+							<button type="button" on:click={() => (blogSlug = slugify(blogTitle))} disabled={busy}
+								class="px-3 py-2 rounded-lg text-xs bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap disabled:opacity-50"
+							>{$t('blog.slugFromTitle')}</button>
+						</div>
+						<p class="text-xs text-gray-600 mt-1">{$t('blog.slugHint')}</p>
+					</div>
+
+					<div>
+						<span class="block text-xs text-gray-400 mb-1">{$t('blog.locale')}</span>
+						<div class="flex gap-2">
+							{#each [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as loc}
+								<button type="button" on:click={() => (blogLocale = loc.value)} disabled={busy}
+									class="px-3 py-1.5 rounded-lg text-xs transition-colors border disabled:opacity-50 {blogLocale === loc.value ? 'bg-violet-600 border-violet-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}"
+								>{loc.label}</button>
+							{/each}
+						</div>
+					</div>
+
+					<div>
+						<label class="block text-xs text-gray-400 mb-1" for="pm-blog-excerpt">{$t('blog.excerpt')}</label>
+						<textarea id="pm-blog-excerpt" bind:value={blogExcerpt} rows="2" disabled={busy}
+							class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
+					</div>
+
+					<div>
+						<span class="block text-xs text-gray-400 mb-1">{$t('blog.announce')}</span>
+						{#if announceTargets.length}
+							<div class="flex flex-wrap gap-2">
+								{#each announceTargets as acc}
+									<button type="button" on:click={() => toggleAnnounce(acc.id)} disabled={busy}
+										class="px-2.5 py-1.5 rounded-lg text-xs transition-colors border disabled:opacity-50 {announceIds.includes(acc.id) ? 'bg-violet-600 border-violet-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}"
+									>{announceIds.includes(acc.id) ? '✓ ' : ''}{acc.name}</button>
+								{/each}
+							</div>
+							<p class="text-xs text-gray-600 mt-1">{$t('blog.announceHint')}</p>
+						{:else}
+							<p class="text-xs text-gray-600">{$t('blog.announceEmpty')}</p>
+						{/if}
+					</div>
+
+					{#if blogFieldsProblem}
+						<p class="text-xs text-amber-400">{blogFieldsProblem}</p>
+					{/if}
+				</div>
+			{/if}
+
 			<!-- Content -->
-			<label class="block text-xs text-gray-400 mb-1" for="pm-content">{$t('modal.content')}</label>
+			<label class="block text-xs text-gray-400 mb-1" for="pm-content">{isBlog ? $t('blog.hint') : $t('modal.content')}</label>
 			<textarea
 				id="pm-content"
 				bind:value={content}
@@ -436,7 +545,7 @@
 					<button
 						class="bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium rounded-lg py-2 transition-colors disabled:opacity-50"
 						on:click={save}
-						disabled={busy || uploadingImage || uploadingDoc || generatingImage || instagramNeedsImage || (!contentChanged && !scheduleChanged && !imageChanged && !attachmentsChanged)}
+						disabled={busy || uploadingImage || uploadingDoc || generatingImage || instagramNeedsImage || !!blogFieldsProblem || (!contentChanged && !scheduleChanged && !imageChanged && !attachmentsChanged && !blogMetaChanged)}
 					>{$t('modal.save')}</button>
 					<button
 						class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg py-2 transition-colors disabled:opacity-50"

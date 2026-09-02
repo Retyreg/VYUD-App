@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
+	import { SLUG_RE, slugify } from '$lib/slug';
 
 	type Account = { id: string; name: string; platform: string };
 
@@ -48,23 +49,6 @@
 	// нельзя, а адрес статьи ещё и попадает в URL навсегда.
 	let slugTouched = false;
 
-	const RU_TO_LAT: Record<string, string> = {
-		а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z',
-		и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
-		с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh',
-		щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya'
-	};
-
-	function slugify(value: string): string {
-		return value
-			.toLowerCase()
-			.split('')
-			.map((ch) => (ch in RU_TO_LAT ? RU_TO_LAT[ch] : ch))
-			.join('')
-			.replace(/[^a-z0-9]+/g, '-')
-			.replace(/^-+|-+$/g, '');
-	}
-
 	onMount(async () => {
 		try {
 			const res = await apiFetch('/api/accounts/');
@@ -94,9 +78,7 @@
 		const slug = blogSlug.trim().toLowerCase();
 		if (!title) { error = $t('blog.needTitle'); return null; }
 		if (!slug) { error = $t('blog.needSlug'); return null; }
-		// То же правило, что в backend/services/providers/blog.py::SLUG_RE —
-		// иначе первым, кто скажет про плохой адрес, окажется 400 от API.
-		if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) { error = $t('blog.badSlug'); return null; }
+		if (!SLUG_RE.test(slug)) { error = $t('blog.badSlug'); return null; }
 
 		const meta: Record<string, any> = { title, slug, locale: blogLocale };
 		if (blogExcerpt.trim()) meta.excerpt = blogExcerpt.trim();
