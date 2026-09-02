@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
+	import { SLUG_RE, slugify } from '$lib/slug';
 
 	type Account = { id: string; name: string; platform: string };
 
@@ -33,8 +34,20 @@
 		{ value: 'vk', label: 'VK' },
 		{ value: 'instagram', label: 'Instagram' },
 		{ value: 'x', label: 'X (Twitter)' },
-		{ value: 'ok', label: 'Одноклассники' }
+		{ value: 'ok', label: 'Одноклассники' },
+		{ value: 'blog', label: 'Блог' }
 	];
+
+	// Blog channel — поля статьи, которых нет у плоского поста.
+	let blogTitle = '';
+	let blogSlug = '';
+	let blogLocale = 'ru';
+	let blogExcerpt = '';
+	let announceIds: string[] = [];
+	// Пока автор не трогал адрес руками, он следует за заголовком. После
+	// первой ручной правки — перестаёт: подменять то, что человек ввёл сам,
+	// нельзя, а адрес статьи ещё и попадает в URL навсегда.
+	let slugTouched = false;
 
 	onMount(async () => {
 		try {
@@ -44,6 +57,38 @@
 	});
 
 	$: filteredAccounts = accounts.filter((a) => a.platform === platform);
+	// Анонсировать статью можно куда угодно, кроме самого блога: анонс блога
+	// в блоге — это вторая копия той же статьи (бэкенд её тоже отфильтрует).
+	$: announceTargets = accounts.filter((a) => a.platform !== 'blog');
+	$: if (platform === 'blog' && !slugTouched) blogSlug = slugify(blogTitle);
+	// Уходим с блога — забываем выбранные каналы анонса, иначе они уедут
+	// в тело обычного поста при следующей отправке.
+	$: if (platform !== 'blog' && announceIds.length) announceIds = [];
+
+	function toggleAnnounce(id: string) {
+		announceIds = announceIds.includes(id)
+			? announceIds.filter((x) => x !== id)
+			: [...announceIds, id];
+	}
+
+	/** Собрать blog_meta и заодно проверить обязательное. Вернёт null и выставит
+	    error, если статью отправлять рано. */
+	function buildBlogMeta(): Record<string, any> | null {
+		const title = blogTitle.trim();
+		const slug = blogSlug.trim().toLowerCase();
+		if (!title) { error = $t('blog.needTitle'); return null; }
+		if (!slug) { error = $t('blog.needSlug'); return null; }
+		if (!SLUG_RE.test(slug)) { error = $t('blog.badSlug'); return null; }
+
+		const meta: Record<string, any> = { title, slug, locale: blogLocale };
+		if (blogExcerpt.trim()) meta.excerpt = blogExcerpt.trim();
+		if (announceIds.length) meta.announce_account_ids = announceIds;
+		return meta;
+	}
+
+	function resetBlogFields() {
+		blogTitle = ''; blogSlug = ''; blogExcerpt = ''; announceIds = []; slugTouched = false;
+	}
 
 	async function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
@@ -143,12 +188,17 @@
 			if (scheduledAt) body.scheduled_at = new Date(scheduledAt).toISOString();
 			if (imageUrl) body.image_url = imageUrl;
 			if (attachments.length) body.attachments = attachments;
+			if (platform === 'blog') {
+				const meta = buildBlogMeta();
+				if (!meta) { loading = false; return; }
+				body.blog_meta = meta;
+			}
 
 			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			const data = await res.json();
 			if (!res.ok) { error = data.detail || 'Error'; return; }
 			success = scheduledAt ? $t('create.scheduled') : $t('create.saved');
-			content = ''; scheduledAt = ''; accountId = ''; removeImage(); clearAttachments();
+			content = ''; scheduledAt = ''; accountId = ''; removeImage(); clearAttachments(); resetBlogFields();
 		} catch (e: any) {
 			error = e.message || 'Network error';
 		} finally {
@@ -168,6 +218,11 @@
 			const body: Record<string, any> = { content, platform, account_id: accountId, status: 'draft' };
 			if (imageUrl) body.image_url = imageUrl;
 			if (attachments.length) body.attachments = attachments;
+			if (platform === 'blog') {
+				const meta = buildBlogMeta();
+				if (!meta) { loading = false; return; }
+				body.blog_meta = meta;
+			}
 			const createRes = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			const created = await createRes.json();
 			if (!createRes.ok) { error = created.detail || 'Error'; return; }
@@ -181,7 +236,7 @@
 				return;
 			}
 			success = $t('create.published');
-			content = ''; accountId = ''; removeImage(); clearAttachments();
+			content = ''; accountId = ''; removeImage(); clearAttachments(); resetBlogFields();
 		} catch (e: any) {
 			error = e.message || 'Network error';
 		} finally {
@@ -230,17 +285,64 @@
 			</p>
 		{/if}
 
+		<!-- Article fields (blog only) -->
+		{#if platform === 'blog'}
+			<div class="border border-gray-800 rounded-xl p-4 flex flex-col gap-4 bg-gray-900/60">
+				<p class="text-sm font-semibold text-gray-200">{$t('blog.section')}</p>
+
+				<div>
+					<label for="blog-title" class="block text-sm text-gray-400 mb-2">{$t('blog.articleTitle')}</label>
+					<input id="blog-title" bind:value={blogTitle} placeholder={$t('blog.titlePlaceholder')}
+						class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500"/>
+				</div>
+
+				<div>
+					<label for="blog-slug" class="block text-sm text-gray-400 mb-2">{$t('blog.slug')}</label>
+					<div class="flex gap-2">
+						<input id="blog-slug" bind:value={blogSlug} on:input={() => (slugTouched = true)}
+							class="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-100 font-mono outline-none focus:ring-2 focus:ring-violet-500"/>
+						<button type="button" on:click={() => { blogSlug = slugify(blogTitle); slugTouched = false; }}
+							class="px-3 py-2 rounded-xl text-xs bg-gray-800 text-gray-300 hover:bg-gray-700 border border-gray-700 transition-colors whitespace-nowrap">
+							{$t('blog.slugFromTitle')}
+						</button>
+					</div>
+					<p class="text-xs text-gray-600 mt-1">{$t('blog.slugHint')}</p>
+				</div>
+
+				<div>
+					<span class="block text-sm text-gray-400 mb-2">{$t('blog.locale')}</span>
+					<div class="flex gap-2">
+						{#each [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as loc}
+							<button type="button" on:click={() => (blogLocale = loc.value)}
+								class="px-4 py-2 rounded-xl text-sm font-medium transition-colors {blogLocale === loc.value ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}"
+							>{loc.label}</button>
+						{/each}
+					</div>
+				</div>
+
+				<div>
+					<label for="blog-excerpt" class="block text-sm text-gray-400 mb-2">{$t('blog.excerpt')}</label>
+					<textarea id="blog-excerpt" bind:value={blogExcerpt} rows="2"
+						class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
+					<p class="text-xs text-gray-600 mt-1">{$t('blog.excerptHint')}</p>
+				</div>
+			</div>
+		{/if}
+
 		<!-- Content -->
 		<div>
 			<label class="block text-sm text-gray-400 mb-2">{$t('create.content')}</label>
 			<textarea bind:value={content} rows="8" placeholder={$t('create.enterContent')}
 				class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
-			<p class="text-right text-xs text-gray-500 mt-1">{content.length} {$t('chars')}</p>
+			<div class="flex justify-between gap-4 mt-1">
+				<p class="text-xs text-gray-600">{platform === 'blog' ? $t('blog.hint') : ''}</p>
+				<p class="text-xs text-gray-500 whitespace-nowrap">{content.length} {$t('chars')}</p>
+			</div>
 		</div>
 
 		<!-- Image upload -->
 		<div>
-			<label class="block text-sm text-gray-400 mb-2">Изображение (необязательно)</label>
+			<label class="block text-sm text-gray-400 mb-2">{platform === 'blog' ? $t('blog.cover') : 'Изображение (необязательно)'}</label>
 
 			{#if imagePreview}
 				<div class="relative inline-block">
@@ -267,6 +369,25 @@
 				<p class="text-xs text-gray-600 mt-1">JPG, PNG, GIF, WebP — до 10 МБ</p>
 			{/if}
 		</div>
+
+		<!-- Announcement drafts (blog only) -->
+		{#if platform === 'blog'}
+			<div>
+				<span class="block text-sm text-gray-400 mb-2">{$t('blog.announce')}</span>
+				{#if announceTargets.length}
+					<div class="flex flex-wrap gap-2">
+						{#each announceTargets as acc}
+							<button type="button" on:click={() => toggleAnnounce(acc.id)}
+								class="px-3 py-2 rounded-xl text-sm transition-colors border {announceIds.includes(acc.id) ? 'bg-violet-600 border-violet-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}"
+							>{announceIds.includes(acc.id) ? '✓ ' : ''}{acc.name}</button>
+						{/each}
+					</div>
+					<p class="text-xs text-gray-600 mt-2">{$t('blog.announceHint')}</p>
+				{:else}
+					<p class="text-xs text-gray-600">{$t('blog.announceEmpty')}</p>
+				{/if}
+			</div>
+		{/if}
 
 		<!-- Attachments (Telegram only — sent as follow-up messages) -->
 		{#if platform === 'telegram'}

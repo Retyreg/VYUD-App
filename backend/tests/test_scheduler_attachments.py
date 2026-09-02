@@ -42,7 +42,11 @@ def _patch(monkeypatch, provider):
 
     monkeypatch.setattr(scheduler, "_claim_post", fake_claim_post)
     monkeypatch.setattr(scheduler, "_update_post", fake_update_post)
-    monkeypatch.setattr(scheduler, "get_provider", lambda platform, account: provider)
+    # get_provider принимает ещё и сам пост — платформе blog нужны title/slug
+    # из blog_meta, которых в плоском content нет.
+    monkeypatch.setattr(
+        scheduler, "get_provider", lambda platform, account, post=None: provider
+    )
     return calls
 
 
