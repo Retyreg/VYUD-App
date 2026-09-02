@@ -166,7 +166,7 @@ class XProvider(SocialProvider):
         self.username = username
 
     @classmethod
-    def from_account(cls, account: dict) -> "XProvider":
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "XProvider":
         from services.encryption import decrypt_or_plaintext
 
         return cls(

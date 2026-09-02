@@ -59,8 +59,18 @@ class SocialProvider(ABC):
 
     @classmethod
     @abstractmethod
-    def from_account(cls, account: dict) -> "SocialProvider":
-        """Build provider from a publisher_accounts DB row."""
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "SocialProvider":
+        """Build provider from a publisher_accounts DB row.
+
+        ``post`` is the row being published, passed only where there is one
+        (the scheduler's publish path). Every provider that talks to an
+        external API ignores it: the account alone is what authenticates, and
+        publish() already receives the content. It exists for `blog`, which
+        publishes into our own database and needs fields that a flat
+        ``content`` string cannot carry — title, slug, locale. Handing it in at
+        construction (rather than via a setter after the fact) keeps the object
+        either fully usable or not built at all.
+        """
         ...
 
     @abstractmethod

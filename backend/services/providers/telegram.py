@@ -82,7 +82,7 @@ class TelegramProvider(SocialProvider):
         self.channel_id = channel_id
 
     @classmethod
-    def from_account(cls, account: dict) -> "TelegramProvider":
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "TelegramProvider":
         from services.encryption import decrypt_or_plaintext
 
         return cls(

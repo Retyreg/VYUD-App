@@ -85,7 +85,7 @@
 	}
 
 	const PLATFORM_COLORS: Record<string, string> = {
-		telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500'
+		telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500', blog: 'bg-emerald-600'
 	};
 </script>
 

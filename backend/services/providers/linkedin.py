@@ -181,7 +181,7 @@ class LinkedInProvider(SocialProvider):
             self.author = profile_id
 
     @classmethod
-    def from_account(cls, account: dict) -> "LinkedInProvider":
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "LinkedInProvider":
         from services.encryption import decrypt_or_plaintext
 
         return cls(

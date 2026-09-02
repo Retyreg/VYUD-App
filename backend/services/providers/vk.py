@@ -122,7 +122,7 @@ class VKProvider(SocialProvider):
         self.upload_token = upload_token
 
     @classmethod
-    def from_account(cls, account: dict) -> "VKProvider":
+    def from_account(cls, account: dict, post: Optional[dict] = None) -> "VKProvider":
         from services.encryption import decrypt_or_plaintext
 
         upload = decrypt_or_plaintext(account.get("upload_token") or "") or None

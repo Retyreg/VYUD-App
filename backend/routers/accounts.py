@@ -1,4 +1,4 @@
-"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X / OK publishing accounts.
+"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X / OK / blog publishing accounts.
 
 IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 """
@@ -28,6 +28,10 @@ router = APIRouter()
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 # Service role key is required here — anon key is blocked by RLS on accounts table.
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
+
+# Ре-экспорт из провайдера: список локалей блога должен жить в одном месте,
+# иначе валидация в API и валидация при публикации разъедутся.
+from services.providers.blog import SUPPORTED_LOCALES as SUPPORTED_BLOG_LOCALES  # noqa: E402
 
 _VK_API = "https://api.vk.com/method"
 _VK_API_VERSION = "5.199"
@@ -128,6 +132,20 @@ class OKAccount(BaseModel):
     gid: str
     access_token: str
     refresh_token: Optional[str] = None
+
+
+class BlogAccount(BaseModel):
+    """Канал `blog` — сайт, в который Publisher публикует статьи.
+
+    OAuth здесь нет: «учётные данные» — это общий с сайтом секрет
+    /api/revalidate. Он ложится в тот же `token`, что и токены остальных
+    платформ, и так же шифруется.
+    """
+
+    name: str
+    site_url: str
+    revalidate_secret: str
+    default_locale: str = "en"
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -653,6 +671,57 @@ async def add_ok_account(account: OKAccount, authorization: Optional[str] = Head
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/blog", response_model=Dict[str, Any], status_code=201)
+async def add_blog_account(account: BlogAccount, authorization: Optional[str] = Header(None)):
+    """Подключить сайт-блог как канал публикации.
+
+    site_url кладётся и в `config`, и в `channel_id`: первое читает провайдер,
+    второе показывает UI в колонке «куда публикуем» наравне с группой VK и
+    каналом Telegram.
+    """
+    site_url = account.site_url.strip().rstrip("/")
+    if not site_url.startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="site_url должен быть полным адресом со схемой, например https://vatyutov.com",
+        )
+    locale = account.default_locale.strip().lower()
+    if locale not in SUPPORTED_BLOG_LOCALES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"default_locale должен быть одним из: {', '.join(SUPPORTED_BLOG_LOCALES)}",
+        )
+
+    payload = {
+        "platform": "blog",
+        "name": account.name,
+        "token": encrypt(account.revalidate_secret),
+        "channel_id": site_url,
+        "config": {"site_url": site_url, "default_locale": locale},
+        "user_id": await _get_user_id(authorization),
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        created = data[0] if isinstance(data, list) else data
+        # Сразу проверяем секрет: разошедшийся с сайтом ключ иначе всплыл бы
+        # только на первой публикации, уже после того как автор написал статью.
+        await _check_one_account(created)
+        return created
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error adding blog account: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error adding blog account: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.delete("/{account_id}", status_code=204)
 async def delete_account(account_id: str, authorization: Optional[str] = Header(None)):
     user_id = await _get_user_id(authorization)
@@ -679,6 +748,9 @@ class AccountUpdate(BaseModel):
     # VK only: attach/replace the user token used for image uploads on an
     # already-connected community without delete + re-add.
     upload_token: Optional[str] = None
+    # blog only: {site_url, default_locale}. Хранится отдельно от token,
+    # потому что это не секрет и его видно в UI.
+    config: Optional[Dict[str, Any]] = None
 
 
 @router.patch("/{account_id}", response_model=Dict[str, Any])
