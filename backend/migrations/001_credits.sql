@@ -250,3 +250,26 @@ grant usage on schema public to service_role;
 grant all privileges on all tables in schema public to service_role;
 grant all privileges on all sequences in schema public to service_role;
 grant execute on all functions in schema public to service_role;
+
+-- =========================================================
+-- И сразу отбираем EXECUTE у всех остальных.
+-- Функции выше — SECURITY DEFINER и обходят RLS, а Postgres по умолчанию даёт
+-- EXECUTE роли PUBLIC. Без этих строк свежий проект поднимается с открытым
+-- POST /rest/v1/rpc/add_credits под публичным anon-ключом. Подробности и
+-- разбор — в 002_revoke_public_execute.sql.
+-- =========================================================
+
+revoke execute on function public.add_credits(uuid, integer, text, text)
+    from public, anon, authenticated;
+
+revoke execute on function public.consume_credits(uuid, integer, text, text)
+    from public, anon, authenticated;
+
+revoke execute on function public.apply_purchase(uuid, bigint, text, integer, integer, text)
+    from public, anon, authenticated;
+
+revoke execute on function public.reverse_purchase(text)
+    from public, anon, authenticated;
+
+alter default privileges for role postgres in schema public
+    revoke execute on functions from public;

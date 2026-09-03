@@ -83,6 +83,26 @@ grant all privileges on all sequences in schema public to service_role;
 grant execute       on all functions  in schema public to service_role;
 ```
 
+**REVOKE у всех остальных — обязателен, а не гигиена.** Функции выше —
+`security definer`, то есть внутри работают правами владельца и обходят RLS,
+а проверки вызывающего в них нет: `user_id` и сумма приходят аргументами.
+Postgres при этом выдаёт `EXECUTE` роли `PUBLIC` на любую новую функцию
+по умолчанию. Без отзыва прав `POST /rest/v1/rpc/add_credits` открыт под
+публичным anon-ключом, и любой рисует себе баланс. Отозвано в
+`002_revoke_public_execute.sql` (прод — 03.09.2026), там же разбор:
+
+```sql
+revoke execute on function public.add_credits(uuid, integer, text, text)
+    from public, anon, authenticated;
+-- то же для consume_credits, apply_purchase, reverse_purchase
+alter default privileges for role postgres in schema public
+    revoke execute on functions from public;
+```
+
+Проверка, что дыра закрыта:
+`select has_function_privilege('anon','public.add_credits(uuid,integer,text,text)','execute');`
+— должно быть `false`.
+
 ### Эндпоинты
 
 | Метод + путь | Доступ | Назначение |
