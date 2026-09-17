@@ -118,7 +118,8 @@ def test_draft_nulls_scheduled_at(client, monkeypatch):
     _patch_posts(monkeypatch, handler)
     resp = client.post("/api/posts/p1/draft")
     assert resp.status_code == 200
-    assert captured["body"] == {"status": "draft", "scheduled_at": None}
+    assert captured["body"]["status"] == "draft"
+    assert captured["body"]["scheduled_at"] is None
 
 
 def test_draft_409_when_not_editable(client, monkeypatch):

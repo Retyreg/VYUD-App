@@ -8,6 +8,11 @@ Post lifecycle:
                       retrying → publishing → published
                                            ↓
                                          failed (retry_count >= MAX_RETRIES, terminal)
+
+Terminal for the scheduler is not terminal for the user: routers/posts.py
+lets a failed post go back to draft (retry state wiped) or to `archived`
+(written off, row kept). Neither poller nor _claim_post ever touch an
+archived post — the only way to publish it again is draft → scheduled.
 """
 
 import logging

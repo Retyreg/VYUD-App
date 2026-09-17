@@ -29,6 +29,17 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 # (published) or is mid-retry, user-facing mutations are rejected with 409.
 EDITABLE_STATUSES = {"draft", "scheduled"}
 
+# `failed` is terminal for the scheduler, but not for the human: the text is
+# still an asset. Two exits exist — back to draft (the post didn't go out, the
+# content is alive, the schedule/retry state is wiped) or to the archive (the
+# content is stale, hide it from the queue but keep the row for history).
+# `archived` is also revertible to draft; that's the only way out of it —
+# the scheduler never claims an archived post, so re-publishing means
+# draft → scheduled again, never a retry.
+DRAFTABLE_STATUSES = EDITABLE_STATUSES | {"failed", "archived"}
+ARCHIVABLE_STATUSES = {"failed", "draft"}
+ARCHIVED = "archived"
+
 # Each attachment is a separate Telegram message; a handful is a follow-up
 # file, a hundred is a flood the channel would rate-limit us for.
 MAX_ATTACHMENTS = 5
@@ -161,6 +172,10 @@ async def list_posts(
     params = {"order": "scheduled_at.desc", "user_id": f"eq.{user_id}"}
     if status:
         params["status"] = f"eq.{status}"
+    else:
+        # Archived posts are hidden from the default feed on purpose — they
+        # are written off, not queued. Ask for them explicitly.
+        params["status"] = f"neq.{ARCHIVED}"
     if platform:
         params["platform"] = f"eq.{platform}"
 
@@ -252,6 +267,113 @@ async def create_post(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/stats", response_model=Dict[str, Any])
+async def post_stats(authorization: Optional[str] = Header(None)):
+    """Queue counters for the caller's posts.
+
+    `counts` is per status. `failed_by_account` breaks the failed pile down
+    per account_id, so a single broken account (a VK wall that closed, an
+    expired token) shows up as one loud number instead of being smeared
+    across the total. Archived posts are reported under their own key and
+    never inside `failed` — the point of archiving is that old write-offs
+    stop masking new failures.
+    """
+    user_id = await _get_user_id(authorization)
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params={"select": "status,account_id", "user_id": f"eq.{user_id}"},
+            )
+        resp.raise_for_status()
+        rows = resp.json()
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error fetching post stats: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error fetching post stats: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+    counts: Dict[str, int] = {}
+    failed_by_account: Dict[str, int] = {}
+    for row in rows:
+        status = row.get("status") or "unknown"
+        counts[status] = counts.get(status, 0) + 1
+        if status == "failed":
+            key = row.get("account_id") or "none"
+            failed_by_account[key] = failed_by_account.get(key, 0) + 1
+    return {
+        "total": len(rows),
+        "active": len(rows) - counts.get(ARCHIVED, 0),
+        "counts": counts,
+        "failed_by_account": failed_by_account,
+    }
+
+
+class BulkArchive(BaseModel):
+    account_id: str
+    # ISO timestamp; posts whose scheduled_at is strictly before it qualify.
+    before: str
+    # Only failed posts by default — the use case is writing off the tail of
+    # one broken account. Drafts can be swept too, but only when asked.
+    status: str = "failed"
+
+
+@router.post("/bulk-archive", response_model=Dict[str, Any])
+async def bulk_archive(body: BulkArchive, authorization: Optional[str] = Header(None)):
+    """Archive every post of one account with the given status scheduled
+    before a cut-off. Returns the ids actually touched — the audit trail for
+    a sweep that changes many rows at once.
+
+    Deliberately narrow: one account, one status, one cut-off. There is no
+    "archive everything failed" — writing content off is a human decision
+    per account, not a housekeeping job.
+    """
+    user_id = await _get_user_id(authorization)
+    if body.status not in ARCHIVABLE_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Only {sorted(ARCHIVABLE_STATUSES)} posts can be archived, not '{body.status}'",
+        )
+    try:
+        cutoff = datetime.fromisoformat(body.before.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid 'before' format")
+    if cutoff.tzinfo is None:
+        cutoff = cutoff.replace(tzinfo=timezone.utc)
+    await _assert_account_owned(body.account_id, user_id)
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params={
+                    "user_id": f"eq.{user_id}",
+                    "account_id": f"eq.{body.account_id}",
+                    "status": f"eq.{body.status}",
+                    "scheduled_at": f"lt.{cutoff.isoformat()}",
+                    "select": "id",
+                },
+                json={"status": ARCHIVED},
+            )
+        resp.raise_for_status()
+        ids = [row["id"] for row in resp.json()]
+        logger.info(
+            "Bulk-archived %d %s post(s) of account %s before %s",
+            len(ids), body.status, body.account_id, cutoff.isoformat(),
+        )
+        return {"archived": ids, "count": len(ids)}
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error bulk-archiving posts: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error bulk-archiving posts: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/{post_id}/publish", response_model=Dict[str, Any])
 async def publish_post(post_id: str, authorization: Optional[str] = Header(None)):
     # Local import to avoid a posts <-> scheduler circular import at module load.
@@ -265,11 +387,20 @@ async def publish_post(post_id: str, authorization: Optional[str] = Header(None)
         owner_resp = await client.get(
             f"{SUPABASE_URL}/rest/v1/posts",
             headers=_service_headers(),
-            params={"id": f"eq.{post_id}", "user_id": f"eq.{user_id}", "select": "id", "limit": "1"},
+            params={"id": f"eq.{post_id}", "user_id": f"eq.{user_id}", "select": "id,status", "limit": "1"},
         )
     owner_resp.raise_for_status()
-    if not owner_resp.json():
+    owner_rows = owner_resp.json()
+    if not owner_rows:
         raise HTTPException(status_code=404, detail="Post not found")
+    if owner_rows[0].get("status") == ARCHIVED:
+        # The scheduler's claim excludes archived rows, so publish_post_now
+        # would silently do nothing and echo the row back as a 200. Say no
+        # out loud instead: archive → draft → schedule is the only way back.
+        raise HTTPException(
+            status_code=409,
+            detail="Post is 'archived' and cannot be published — revert it to draft first",
+        )
 
     try:
         return await publish_post_now(post_id)
@@ -379,15 +510,19 @@ async def revert_to_draft(
     post_id: str,
     authorization: Optional[str] = Header(None),
 ):
-    """Move a scheduled post back to draft and clear its schedule.
+    """Move a scheduled, failed or archived post back to draft.
 
     Unlike PATCH (exclude_none would drop a null), this explicitly nulls
-    scheduled_at so the post leaves the calendar/queue.
+    scheduled_at so the post leaves the calendar/queue. For a failed post it
+    also wipes the retry bookkeeping (retry_count/next_retry_at/last_error):
+    the text is coming back as a fresh draft, not as attempt four of a dead
+    schedule. The status-conditional PATCH closes the race against a
+    scheduler claim in between the guard read and the write.
     """
     user_id = await _get_user_id(authorization)
     try:
         current = await _get_owned_post(post_id, user_id)
-        if current.get("status") not in EDITABLE_STATUSES:
+        if current.get("status") not in DRAFTABLE_STATUSES:
             raise HTTPException(
                 status_code=409,
                 detail=f"Post is '{current.get('status')}' and cannot be reverted to draft",
@@ -399,9 +534,15 @@ async def revert_to_draft(
                 params={
                     "id": f"eq.{post_id}",
                     "user_id": f"eq.{user_id}",
-                    "status": f"in.({','.join(EDITABLE_STATUSES)})",
+                    "status": f"in.({','.join(sorted(DRAFTABLE_STATUSES))})",
                 },
-                json={"status": "draft", "scheduled_at": None},
+                json={
+                    "status": "draft",
+                    "scheduled_at": None,
+                    "retry_count": 0,
+                    "next_retry_at": None,
+                    "last_error": None,
+                },
             )
         resp.raise_for_status()
         data = resp.json()
@@ -415,6 +556,53 @@ async def revert_to_draft(
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
     except Exception as e:
         logger.error("Error reverting post to draft: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{post_id}/archive", response_model=Dict[str, Any])
+async def archive_post(
+    post_id: str,
+    authorization: Optional[str] = Header(None),
+):
+    """Write a failed or draft post off without deleting it.
+
+    Only the status changes — scheduled_at, retry_count and last_error stay
+    as the record of what happened. The scheduler never selects or claims
+    archived rows; the default post feed hides them. Hard delete stays
+    reserved for draft/scheduled: a failed post's text is an asset and
+    deletion is irreversible, archiving is not (see /draft).
+    """
+    user_id = await _get_user_id(authorization)
+    try:
+        current = await _get_owned_post(post_id, user_id)
+        if current.get("status") not in ARCHIVABLE_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Post is '{current.get('status')}' and cannot be archived",
+            )
+        async with httpx.AsyncClient() as client:
+            resp = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/posts",
+                headers=_service_headers(),
+                params={
+                    "id": f"eq.{post_id}",
+                    "user_id": f"eq.{user_id}",
+                    "status": f"in.({','.join(sorted(ARCHIVABLE_STATUSES))})",
+                },
+                json={"status": ARCHIVED},
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        if not data:
+            raise HTTPException(status_code=409, detail="Post changed state and can no longer be archived")
+        return data[0]
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error archiving post: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except Exception as e:
+        logger.error("Error archiving post: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
