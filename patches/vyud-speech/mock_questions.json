@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "mode": "mock",
+  "questions": [
+    {
+      "id": "mock.self_intro.01",
+      "competency": "self_intro",
+      "text": "Tell me about yourself and your background in product management."
+    },
+    {
+      "id": "mock.self_intro.02",
+      "competency": "self_intro",
+      "text": "Walk me through a product you shipped end-to-end. What was your role?"
+    },
+    {
+      "id": "mock.managing_up.01",
+      "competency": "managing_up",
+      "text": "Tell me about managing up: how do you keep founders/executives aligned?"
+    },
+    {
+      "id": "mock.conflict.01",
+      "competency": "conflict",
+      "text": "Describe a conflict with a stakeholder and how you resolved it."
+    },
+    {
+      "id": "mock.prioritization.01",
+      "competency": "prioritization",
+      "text": "How do you prioritize a roadmap when everything feels urgent?"
+    },
+    {
+      "id": "mock.prioritization.02",
+      "competency": "prioritization",
+      "text": "What's your framework for deciding build vs buy vs partner?"
+    },
+    {
+      "id": "mock.execution.01",
+      "competency": "execution",
+      "text": "How do you work with engineers when estimates keep slipping?"
+    },
+    {
+      "id": "mock.failure.01",
+      "competency": "failure",
+      "text": "Tell me about a product decision you got wrong. What did you learn?"
+    },
+    {
+      "id": "mock.failure.02",
+      "competency": "failure",
+      "text": "Tell me about a time you had to kill a feature or a project. How did you decide?"
+    },
+    {
+      "id": "mock.discovery.01",
+      "competency": "discovery",
+      "text": "Describe how you validated demand before building something."
+    },
+    {
+      "id": "mock.pricing.01",
+      "competency": "pricing",
+      "text": "Describe your approach to pricing a new SaaS product."
+    },
+    {
+      "id": "mock.monetization.01",
+      "competency": "monetization",
+      "text": "How would you monetize a free tool with 100k monthly users?"
+    },
+    {
+      "id": "mock.growth.01",
+      "competency": "growth",
+      "text": "How would you reduce churn in an EdTech subscription product?"
+    },
+    {
+      "id": "mock.onboarding.01",
+      "competency": "onboarding",
+      "text": "How would you design an onboarding flow for a B2B fintech API?"
+    },
+    {
+      "id": "mock.ai_domain.01",
+      "competency": "ai_domain",
+      "text": "Explain a complex AI concept (e.g. RAG or fine-tuning) to a non-technical CEO."
+    },
+    {
+      "id": "mock.ai_domain.02",
+      "competency": "ai_domain",
+      "text": "Where do you see AI products creating real defensible value?"
+    },
+    {
+      "id": "mock.fintech_domain.01",
+      "competency": "fintech_domain",
+      "text": "What fintech regulation or constraint has shaped a product you worked on?"
+    },
+    {
+      "id": "mock.pitch.01",
+      "competency": "pitch",
+      "text": "Pitch me your current startup in two minutes."
+    },
+    {
+      "id": "mock.onboarding_90d.01",
+      "competency": "onboarding_90d",
+      "text": "What would you do in your first 90 days as a PM at our company?"
+    },
+    {
+      "id": "mock.tradeoffs.01",
+      "competency": "tradeoffs",
+      "text": "Tell me about the hardest trade-off you made under a deadline."
+    },
+    {
+      "id": "mock.self_intro.03",
+      "competency": "self_intro",
+      "text": "Why product management, and why this company?"
+    },
+    {
+      "id": "mock.self_intro.04",
+      "competency": "self_intro",
+      "text": "What's the achievement you're proudest of, and why that one?"
+    },
+    {
+      "id": "mock.managing_up.02",
+      "competency": "managing_up",
+      "text": "Your CEO overrides a decision your data supports. What do you do?"
+    },
+    {
+      "id": "mock.managing_up.03",
+      "competency": "managing_up",
+      "text": "How do you say no to a founder without losing the relationship?"
+    },
+    {
+      "id": "mock.managing_up.04",
+      "competency": "managing_up",
+      "text": "How do you keep executives informed without drowning them in updates?"
+    },
+    {
+      "id": "mock.conflict.02",
+      "competency": "conflict",
+      "text": "Engineering and design disagree on scope and both escalate to you. Walk me through it."
+    },
+    {
+      "id": "mock.conflict.03",
+      "competency": "conflict",
+      "text": "Tell me about the hardest piece of feedback you've received. What changed after?"
+    },
+    {
+      "id": "mock.stakeholders.01",
+      "competency": "stakeholders",
+      "text": "How do you align three teams with conflicting incentives on one roadmap?"
+    },
+    {
+      "id": "mock.stakeholders.02",
+      "competency": "stakeholders",
+      "text": "A key customer demands a feature that breaks your strategy. How do you handle it?"
+    },
+    {
+      "id": "mock.prioritization.03",
+      "competency": "prioritization",
+      "text": "Half your quarter is gone and you're behind. What gets cut and how do you communicate it?"
+    },
+    {
+      "id": "mock.prioritization.04",
+      "competency": "prioritization",
+      "text": "How do you handle scope creep once a project is already in flight?"
+    },
+    {
+      "id": "mock.prioritization.05",
+      "competency": "prioritization",
+      "text": "How do you decide between paying down tech debt and shipping a new feature?"
+    },
+    {
+      "id": "mock.execution.02",
+      "competency": "execution",
+      "text": "A launch slips by a month a week before the date. What's your next move?"
+    },
+    {
+      "id": "mock.execution.03",
+      "competency": "execution",
+      "text": "How do you run a launch across engineering, marketing and support?"
+    },
+    {
+      "id": "mock.execution.04",
+      "competency": "execution",
+      "text": "What does your weekly operating rhythm look like with your team?"
+    },
+    {
+      "id": "mock.metrics.01",
+      "competency": "metrics",
+      "text": "What's your north star metric and why that one over the alternatives?"
+    },
+    {
+      "id": "mock.metrics.02",
+      "competency": "metrics",
+      "text": "Activation is up but retention is flat. How do you diagnose it?"
+    },
+    {
+      "id": "mock.metrics.03",
+      "competency": "metrics",
+      "text": "How do you tell a real signal from noise in an A/B test?"
+    },
+    {
+      "id": "mock.metrics.04",
+      "competency": "metrics",
+      "text": "How do you measure success for a feature that ships to only 2% of users?"
+    },
+    {
+      "id": "mock.discovery.02",
+      "competency": "discovery",
+      "text": "How do you run customer interviews without leading the witness?"
+    },
+    {
+      "id": "mock.discovery.03",
+      "competency": "discovery",
+      "text": "How do you decide when you've done enough research to start building?"
+    },
+    {
+      "id": "mock.discovery.04",
+      "competency": "discovery",
+      "text": "Tell me about a time user research changed your mind about a product."
+    },
+    {
+      "id": "mock.strategy.01",
+      "competency": "strategy",
+      "text": "How would you decide which market to enter next?"
+    },
+    {
+      "id": "mock.strategy.02",
+      "competency": "strategy",
+      "text": "What makes a product defensible when competitors can copy features in a month?"
+    },
+    {
+      "id": "mock.strategy.03",
+      "competency": "strategy",
+      "text": "How do you think about build vs. platform risk when your product sits on someone else's API?"
+    },
+    {
+      "id": "mock.pricing.02",
+      "competency": "pricing",
+      "text": "How would you price an AI feature whose unit costs scale with usage?"
+    },
+    {
+      "id": "mock.pricing.03",
+      "competency": "pricing",
+      "text": "When would you raise prices on existing customers, and how?"
+    },
+    {
+      "id": "mock.monetization.02",
+      "competency": "monetization",
+      "text": "Freemium or trial for a B2B tool with a long sales cycle? Argue your case."
+    },
+    {
+      "id": "mock.growth.02",
+      "competency": "growth",
+      "text": "Where would you look first if signups are flat for three months?"
+    },
+    {
+      "id": "mock.growth.03",
+      "competency": "growth",
+      "text": "How do you grow a product in a market where you have no brand?"
+    },
+    {
+      "id": "mock.ai_domain.03",
+      "competency": "ai_domain",
+      "text": "How do you evaluate whether an LLM feature is actually good enough to ship?"
+    },
+    {
+      "id": "mock.ai_domain.04",
+      "competency": "ai_domain",
+      "text": "How would you handle a model that's right 90% of the time in a workflow that needs 99%?"
+    },
+    {
+      "id": "mock.fintech_domain.02",
+      "competency": "fintech_domain",
+      "text": "How would you design a payments flow that has to work with an unreliable provider?"
+    },
+    {
+      "id": "mock.hiring.01",
+      "competency": "hiring",
+      "text": "How do you hire your first two product people as a founder?"
+    },
+    {
+      "id": "mock.hiring.02",
+      "competency": "hiring",
+      "text": "How do you handle an underperformer on a small team?"
+    },
+    {
+      "id": "mock.leadership.01",
+      "competency": "leadership",
+      "text": "How do you keep a team motivated through a quarter with no shipped wins?"
+    },
+    {
+      "id": "mock.leadership.02",
+      "competency": "leadership",
+      "text": "What do you delegate first when you're overloaded, and what never?"
+    },
+    {
+      "id": "mock.incident.01",
+      "competency": "incident",
+      "text": "Production is down and customers are tweeting. Walk me through your first hour."
+    },
+    {
+      "id": "mock.incident.02",
+      "competency": "incident",
+      "text": "A postmortem shows the same root cause as three months ago. What do you change?"
+    },
+    {
+      "id": "mock.tradeoffs.02",
+      "competency": "tradeoffs",
+      "text": "When is it right to ship something you know is not good enough yet?"
+    }
+  ]
+}
