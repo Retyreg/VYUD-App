@@ -26,10 +26,10 @@ def _check_vk_error(result: dict, step: str) -> dict:
         # *user* token (admin of the community) is required for image uploads.
         if code == 27 and step in ("getWallUploadServer", "saveWallPhoto"):
             raise ValueError(
-                "VK API error at {step} 27: для публикации изображений нужен "
-                "пользовательский токен VK — ключ доступа сообщества не может "
-                "загружать фото. Добавьте «Ключ доступа пользователя» в настройках "
-                "VK-аккаунта (см. подсказку в форме подключения).".format(step=step)
+                "VK API error at {step} 27: ключ доступа сообщества не может "
+                "загружать фото через wall upload server — эта ветка ожидает "
+                "пользовательский токен VK («Ключ доступа пользователя» в "
+                "настройках VK-аккаунта).".format(step=step)
             )
         raise ValueError(
             f"VK API error at {step} "
@@ -51,26 +51,48 @@ def _group_id_param(owner_id: Optional[str]) -> Optional[str]:
     return str(abs(oid)) if oid < 0 else None
 
 
-async def _upload_wall_photo(
+async def _upload_photo(
     client: httpx.AsyncClient,
     access_token: str,
     owner_id: Optional[str],
     image_url: str,
+    *,
+    via: str,
 ) -> str:
-    """Run the full VK photo upload flow and return a wall.post attachment
-    string in the form "photo{owner_id}_{media_id}"."""
+    """Run one VK photo upload chain and return a wall.post attachment string
+    in the form "photo{owner_id}_{media_id}".
+
+    ``via="messages"`` — photos.getMessagesUploadServer / saveMessagesPhoto.
+    Works with the *community* token (the one every VK account has), and the
+    saved photo is owned by the community (owner_id = -group), so wall.post
+    from_group=1 attaches it fine. Verified live 2026-09-17 against the VYUD
+    AI community with its community token.
+
+    ``via="wall"`` — photos.getWallUploadServer / saveWallPhoto. Refused for
+    community tokens (VK error 27, VKCOM/vk-api-schema#242); needs a VK
+    *user* token of a community admin. Kept as the fallback for accounts
+    that still carry one.
+    """
     group_id = _group_id_param(owner_id)
+    if via == "wall":
+        server_method, server_step = "photos.getWallUploadServer", "getWallUploadServer"
+        save_method, save_step = "photos.saveWallPhoto", "saveWallPhoto"
+        scope: dict = {"group_id": group_id} if group_id else {}
+    elif via == "messages":
+        server_method, server_step = "photos.getMessagesUploadServer", "getMessagesUploadServer"
+        save_method, save_step = "photos.saveMessagesPhoto", "saveMessagesPhoto"
+        scope = {}
+    else:  # pragma: no cover - programmer error
+        raise ValueError(f"unknown upload path {via!r}")
 
     # 1. Get an upload server URL.
-    params: dict = {"access_token": access_token, "v": _VK_API_VERSION}
-    if group_id:
-        params["group_id"] = group_id
-    resp = await client.post(f"{_VK_API}/photos.getWallUploadServer", data=params)
+    params: dict = {"access_token": access_token, "v": _VK_API_VERSION, **scope}
+    resp = await client.post(f"{_VK_API}/{server_method}", data=params)
     resp.raise_for_status()
-    upload_server = _check_vk_error(resp.json(), "getWallUploadServer")
+    upload_server = _check_vk_error(resp.json(), server_step)
     upload_url = upload_server.get("response", {}).get("upload_url")
     if not upload_url:
-        raise ValueError("VK getWallUploadServer returned no upload_url")
+        raise ValueError(f"VK {server_step} returned no upload_url")
 
     # 2. Download the image and upload it to the VK upload server.
     img_resp = await client.get(image_url, follow_redirects=True)
@@ -83,26 +105,55 @@ async def _upload_wall_photo(
     if not uploaded.get("photo") or uploaded.get("photo") == "[]":
         raise ValueError("VK photo upload returned an empty photo payload")
 
-    # 3. Save the uploaded photo to the wall.
+    # 3. Save the uploaded photo.
     save_params: dict = {
         "access_token": access_token,
         "v": _VK_API_VERSION,
         "server": uploaded.get("server"),
         "photo": uploaded.get("photo"),
         "hash": uploaded.get("hash"),
+        **scope,
     }
-    if group_id:
-        save_params["group_id"] = group_id
-    save_resp = await client.post(f"{_VK_API}/photos.saveWallPhoto", data=save_params)
+    save_resp = await client.post(f"{_VK_API}/{save_method}", data=save_params)
     save_resp.raise_for_status()
-    saved = _check_vk_error(save_resp.json(), "saveWallPhoto")
+    saved = _check_vk_error(save_resp.json(), save_step)
     saved_items = saved.get("response", [])
     if not saved_items:
-        raise ValueError("VK saveWallPhoto returned no photo")
+        raise ValueError(f"VK {save_step} returned no photo")
 
-    # 4. saveWallPhoto already returns owner_id with the correct sign.
+    # 4. Both save methods return owner_id with the correct sign.
     photo = saved_items[0]
     return f"photo{photo.get('owner_id')}_{photo.get('id')}"
+
+
+async def _upload_photo_for_wall(
+    client: httpx.AsyncClient,
+    community_token: str,
+    user_token: Optional[str],
+    owner_id: Optional[str],
+    image_url: str,
+) -> str:
+    """Upload an image for a wall post using whatever credentials the account
+    has, preferring the path that needs no second secret.
+
+    Primary: the community token via the messages upload server. Fallback:
+    the wall upload server with the user token, only when one is configured
+    and the primary path failed — legacy accounts set up before the
+    messages path existed. Both failures are reported together so a log line
+    tells the whole story.
+    """
+    try:
+        return await _upload_photo(client, community_token, owner_id, image_url, via="messages")
+    except (ValueError, httpx.HTTPError) as primary:
+        if not user_token:
+            raise
+        logger.warning(
+            "VK photo upload via community token failed (%s); retrying via user token", primary
+        )
+        try:
+            return await _upload_photo(client, user_token, owner_id, image_url, via="wall")
+        except (ValueError, httpx.HTTPError) as fallback:
+            raise ValueError(f"{primary}; fallback via user token: {fallback}") from fallback
 
 
 class VKProvider(SocialProvider):
@@ -114,11 +165,11 @@ class VKProvider(SocialProvider):
     ) -> None:
         self.access_token = access_token
         self.owner_id = owner_id  # negative numeric ID for groups, e.g. "-123456"
-        # Optional VK *user* token used only for the photo-upload chain. A
-        # community token (self.access_token) can post text and attach photos but
-        # cannot call photos.getWallUploadServer (VK error 27), so image posts
-        # need a user token. Falls back to access_token when not provided (correct
-        # for the OAuth flow, which already mints a user token).
+        # Optional VK *user* token, used only as a fallback for the photo-upload
+        # chain (wall upload server). Since 2026-09-17 the primary path uploads
+        # with the community token via the messages upload server, so a user
+        # token is no longer required for image posts — VK has blocked the
+        # legacy implicit-flow apps that used to mint one (vkhost/Kate Mobile).
         self.upload_token = upload_token
 
     @classmethod
@@ -144,11 +195,11 @@ class VKProvider(SocialProvider):
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             if image_url:
-                # Photo upload requires a VK user token; the community token can
-                # then attach the resulting group-owned photo in wall.post below.
-                upload_token = self.upload_token or self.access_token
-                params["attachments"] = await _upload_wall_photo(
-                    client, upload_token, self.owner_id, image_url
+                # Community token uploads via the messages upload server; the
+                # saved photo is group-owned, so wall.post attaches it as-is.
+                # A configured user token is only a fallback.
+                params["attachments"] = await _upload_photo_for_wall(
+                    client, self.access_token, self.upload_token, self.owner_id, image_url
                 )
 
             resp = await client.post(f"{_VK_API}/wall.post", data=params)
