@@ -24,12 +24,24 @@ def _check_vk_error(result: dict, step: str) -> dict:
         # community tokens cannot call photos.getWallUploadServer / saveWallPhoto
         # even with the Photos permission granted (VKCOM/vk-api-schema#242). A VK
         # *user* token (admin of the community) is required for image uploads.
+        # Error 27 ("method is unavailable with group auth") on the upload chain
+        # is always a token-type problem; say which field is wrong instead of
+        # echoing VK. Diagnose any token with groups.getTokenPermissions
+        # (community → permission list, user → error 5), see
+        # docs/ADMIN_ONBOARDING.md §2.
+        if code == 27 and step in ("getMessagesUploadServer", "saveMessagesPhoto"):
+            raise ValueError(
+                "VK API error at {step} 27: этот путь загрузки рассчитан на ключ "
+                "доступа сообщества, а в поле «Новый токен» VK-аккаунта лежит "
+                "что-то другое (скорее всего пользовательский токен). Проверьте "
+                "тип токена через groups.getTokenPermissions.".format(step=step)
+            )
         if code == 27 and step in ("getWallUploadServer", "saveWallPhoto"):
             raise ValueError(
-                "VK API error at {step} 27: ключ доступа сообщества не может "
-                "загружать фото через wall upload server — эта ветка ожидает "
-                "пользовательский токен VK («Ключ доступа пользователя» в "
-                "настройках VK-аккаунта).".format(step=step)
+                "VK API error at {step} 27: в поле «Ключ доступа пользователя» "
+                "VK-аккаунта лежит токен сообщества, а не пользователя, либо "
+                "пользователь не админ сообщества. Поле необязательное — "
+                "очистите его или вставьте настоящий пользовательский токен.".format(step=step)
             )
         raise ValueError(
             f"VK API error at {step} "
@@ -55,7 +67,7 @@ async def _upload_photo(
     client: httpx.AsyncClient,
     access_token: str,
     owner_id: Optional[str],
-    image_url: str,
+    image_bytes: bytes,
     *,
     via: str,
 ) -> str:
@@ -94,10 +106,8 @@ async def _upload_photo(
     if not upload_url:
         raise ValueError(f"VK {server_step} returned no upload_url")
 
-    # 2. Download the image and upload it to the VK upload server.
-    img_resp = await client.get(image_url, follow_redirects=True)
-    img_resp.raise_for_status()
-    files = {"photo": ("photo.jpg", img_resp.content, "image/jpeg")}
+    # 2. Upload the (already downloaded) image to the VK upload server.
+    files = {"photo": ("photo.jpg", image_bytes, "image/jpeg")}
     up_resp = await client.post(upload_url, files=files)
     up_resp.raise_for_status()
     uploaded = up_resp.json()  # {"server": ..., "photo": ..., "hash": ...}
@@ -141,9 +151,19 @@ async def _upload_photo_for_wall(
     and the primary path failed — legacy accounts set up before the
     messages path existed. Both failures are reported together so a log line
     tells the whole story.
+
+    The source image is downloaded once, up front: a dead CDN URL is a
+    content problem, not a token problem, so it must not trigger (and be
+    re-downloaded by) the fallback.
     """
+    img_resp = await client.get(image_url, follow_redirects=True)
+    img_resp.raise_for_status()
+    image_bytes = img_resp.content
+    if not image_bytes:
+        raise ValueError(f"VK image download returned an empty body: {image_url}")
+
     try:
-        return await _upload_photo(client, community_token, owner_id, image_url, via="messages")
+        return await _upload_photo(client, community_token, owner_id, image_bytes, via="messages")
     except (ValueError, httpx.HTTPError) as primary:
         if not user_token:
             raise
@@ -151,7 +171,7 @@ async def _upload_photo_for_wall(
             "VK photo upload via community token failed (%s); retrying via user token", primary
         )
         try:
-            return await _upload_photo(client, user_token, owner_id, image_url, via="wall")
+            return await _upload_photo(client, user_token, owner_id, image_bytes, via="wall")
         except (ValueError, httpx.HTTPError) as fallback:
             raise ValueError(f"{primary}; fallback via user token: {fallback}") from fallback
 

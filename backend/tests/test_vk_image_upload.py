@@ -35,11 +35,13 @@ class _FakeClient:
     ``fail`` maps a method name to a VK error payload to return instead.
     """
 
-    def __init__(self, fail=None):
+    def __init__(self, fail=None, download_error=None):
         self.tokens_by_method = {}
         self.calls = []
         self.fail = fail or {}
         self.wall_post_data = None
+        self.download_error = download_error
+        self.downloads = 0
 
     async def __aenter__(self):
         return self
@@ -48,6 +50,9 @@ class _FakeClient:
         return False
 
     async def get(self, url, **kwargs):
+        self.downloads += 1
+        if self.download_error:
+            raise self.download_error
         return _FakeResponse(content=b"downloaded-image")
 
     async def post(self, url, **kwargs):
@@ -137,6 +142,27 @@ def test_both_paths_failing_reports_both_errors(monkeypatch):
     assert "wall.post" not in fake.calls
 
 
+def test_image_download_failure_is_not_retried_via_fallback(monkeypatch):
+    """A dead CDN URL is a content problem: no VK call, no second download,
+    and the error is the HTTP one — not a token diagnosis."""
+    import httpx
+
+    req = httpx.Request("GET", "https://cdn/test.jpg")
+    err = httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+    fake = _FakeClient(download_error=err)
+    with pytest.raises(httpx.HTTPStatusError):
+        _publish(monkeypatch, fake, upload_token="USER")
+    assert fake.downloads == 1
+    assert fake.calls == []
+
+
+def test_image_downloaded_once_even_when_fallback_runs(monkeypatch):
+    fake = _FakeClient(fail={"photos.getMessagesUploadServer": _ERR_27})
+    _publish(monkeypatch, fake, upload_token="USER")
+    assert fake.downloads == 1
+    assert fake.tokens_by_method["photos.getWallUploadServer"] == "USER"
+
+
 def test_from_account_decrypts_upload_token(monkeypatch):
     monkeypatch.setattr(
         "services.encryption.decrypt_or_plaintext",
@@ -149,11 +175,24 @@ def test_from_account_decrypts_upload_token(monkeypatch):
     assert provider.upload_token == "USER"
 
 
-def test_error_27_on_wall_upload_names_the_token_type():
+def test_error_27_names_the_wrong_field_per_path():
+    # Primary path: the community-token field holds the wrong kind of token.
     with pytest.raises(ValueError) as exc:
-        _check_vk_error(_ERR_27, "getWallUploadServer")
-    assert "пользовательский токен" in str(exc.value)
-    # Other steps keep the raw VK message (no false attribution to token type).
+        _check_vk_error(_ERR_27, "getMessagesUploadServer")
+    assert "«Новый токен»" in str(exc.value)
+    assert "groups.getTokenPermissions" in str(exc.value)
+    # Fallback path: the user-token field holds a community token (or non-admin).
     with pytest.raises(ValueError) as exc2:
+        _check_vk_error(_ERR_27, "getWallUploadServer")
+    assert "«Ключ доступа пользователя»" in str(exc2.value)
+    # Other steps keep the raw VK message (no false attribution to token type).
+    with pytest.raises(ValueError) as exc3:
         _check_vk_error(_ERR_27, "wall.post")
-    assert "пользовательский токен" not in str(exc2.value)
+    assert "токен" not in str(exc3.value)
+
+
+def test_primary_error_27_message_reaches_caller_without_user_token(monkeypatch):
+    fake = _FakeClient(fail={"photos.getMessagesUploadServer": _ERR_27})
+    with pytest.raises(ValueError) as exc:
+        _publish(monkeypatch, fake, upload_token=None)
+    assert "«Новый токен»" in str(exc.value)
