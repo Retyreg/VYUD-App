@@ -22,7 +22,7 @@
 	let posts: Post[] = [];
 	let accounts: Account[] = [];
 	let loading = true;
-	let filterStatus: 'all' | 'draft' | 'scheduled' | 'published' | 'failed' | 'retrying' = 'all';
+	let filterStatus: 'all' | 'draft' | 'scheduled' | 'published' | 'failed' | 'retrying' | 'archived' = 'all';
 	let filterPlatform: 'all' | 'telegram' | 'linkedin' | 'vk' | 'instagram' | 'x' | 'ok' | 'blog' = 'all';
 	let error = '';
 	let successMsg = '';
@@ -41,17 +41,21 @@
 		retrying:  { label: 'Ретрай',       color: 'bg-amber-900/40 text-amber-300' },
 		published: { label: 'Опубликован',  color: 'bg-green-900/40 text-green-300' },
 		failed:    { label: 'Упал',         color: 'bg-red-900/40 text-red-300' },
+		archived:  { label: 'В архиве',     color: 'bg-gray-800 text-gray-500' },
 	};
 
 	const PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK', instagram: 'IG', x: 'X', ok: 'OK', blog: 'Блог' };
 
+	// Архив скрыт из «Все» намеренно: списанный пост — не очередь.
+	// Он виден только на своей вкладке.
 	$: filteredPosts = posts.filter(p =>
-		(filterStatus === 'all' || p.status === filterStatus) &&
+		(filterStatus === 'all' ? p.status !== 'archived' : p.status === filterStatus) &&
 		(filterPlatform === 'all' || p.platform === filterPlatform)
 	);
 
 	$: counts = {
-		all: posts.length,
+		all: posts.filter(p => p.status !== 'archived').length,
+		archived: posts.filter(p => p.status === 'archived').length,
 		draft: posts.filter(p => p.status === 'draft').length,
 		scheduled: posts.filter(p => p.status === 'scheduled' || p.status === 'retrying').length,
 		published: posts.filter(p => p.status === 'published').length,
@@ -64,6 +68,7 @@
 		{ key: 'scheduled', label: 'Запланированные' },
 		{ key: 'published', label: 'Опубликованные' },
 		{ key: 'failed', label: 'Упавшие' },
+		{ key: 'archived', label: 'Архив' },
 	];
 	$: statusFilters = STATUS_FILTER_DEFS.map(function (f) {
 		return Object.assign({}, f, { count: counts[f.key] || 0 });
@@ -75,11 +80,14 @@
 	async function load() {
 		loading = true;
 		try {
-			const [pRes, aRes] = await Promise.all([
+			// Бэкенд по умолчанию не отдаёт archived — их надо спросить отдельно.
+			const [pRes, arRes, aRes] = await Promise.all([
 				apiFetch('/api/posts/'),
+				apiFetch('/api/posts/?status=archived'),
 				apiFetch('/api/accounts/'),
 			]);
 			if (pRes.ok) posts = await pRes.json();
+			if (arRes.ok) posts = posts.concat(await arRes.json());
 			if (aRes.ok) accounts = await aRes.json();
 		} catch (e: any) { error = e.message || 'Ошибка загрузки'; }
 		loading = false;
@@ -133,7 +141,6 @@
 		const payload: Record<string, any> = { status };
 		if (status === 'scheduled') {
 			payload.scheduled_at = (when ?? new Date(Date.now() + 60_000)).toISOString();
-			payload.retry_count = 0;
 		}
 		try {
 			const res = await apiFetch(`/api/posts/${p.id}`, {
@@ -142,6 +149,35 @@
 			});
 			if (res.ok) {
 				successMsg = status === 'scheduled' ? 'Перепланировано на запуск' : 'Возвращён в черновики';
+				await load();
+			} else {
+				const d = await res.json();
+				error = d.detail || 'Ошибка';
+			}
+		} catch (e: any) { error = e.message; }
+	}
+
+	// failed/archived → draft: бэкенд сам обнуляет scheduled_at и retry-поля.
+	// Обычный PATCH тут не подходит — он отбивает failed с 409.
+	async function toDraft(p: Post) {
+		try {
+			const res = await apiFetch(`/api/posts/${p.id}/draft`, { method: 'POST' });
+			if (res.ok) {
+				successMsg = 'Возвращён в черновики';
+				await load();
+			} else {
+				const d = await res.json();
+				error = d.detail || 'Ошибка';
+			}
+		} catch (e: any) { error = e.message; }
+	}
+
+	// Списать пост: запись остаётся, меняется только статус. Обратимо через toDraft.
+	async function archive(p: Post) {
+		try {
+			const res = await apiFetch(`/api/posts/${p.id}/archive`, { method: 'POST' });
+			if (res.ok) {
+				successMsg = 'Отправлен в архив';
 				await load();
 			} else {
 				const d = await res.json();
@@ -244,14 +280,28 @@
 								<span class="text-green-400">· {formatDate(p.published_at || p.scheduled_at)}</span>
 							{:else if p.status === 'failed'}
 								<span class="text-red-400">· {p.retry_count} ретраев</span>
+							{:else if p.status === 'archived'}
+								<span class="text-gray-500">· слот {formatDate(p.scheduled_at)}</span>
 							{/if}
 						</div>
 						<div class="flex gap-1.5 shrink-0">
 							{#if editingId !== p.id}
-								{#if p.status === 'draft' || p.status === 'failed'}
+								{#if p.status === 'draft'}
 									<button on:click={() => reschedule(p, 'scheduled')}
 										class="text-xs bg-blue-700 hover:bg-blue-600 text-white px-2.5 py-1 rounded-lg transition-colors">
 										🚀 Запустить
+									</button>
+								{/if}
+								{#if p.status === 'failed' || p.status === 'archived'}
+									<button on:click={() => toDraft(p)}
+										class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-2.5 py-1 rounded-lg transition-colors">
+										↩ В черновики
+									</button>
+								{/if}
+								{#if p.status === 'failed' || p.status === 'draft'}
+									<button on:click={() => archive(p)} title="Скрыть из очереди, запись сохранится"
+										class="text-xs bg-gray-800 hover:bg-gray-700 text-gray-400 px-2.5 py-1 rounded-lg transition-colors">
+										🗄 В архив
 									</button>
 								{/if}
 								{#if p.status === 'scheduled' || p.status === 'retrying'}
@@ -260,13 +310,15 @@
 										⏸ В черновики
 									</button>
 								{/if}
-								{#if p.status !== 'published'}
+								{#if p.status === 'draft' || p.status === 'scheduled'}
 									<button on:click={() => startEdit(p)}
 										class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-2.5 py-1 rounded-lg transition-colors">
 										✏️ Редактировать
 									</button>
 								{/if}
-								{#if confirmDeleteId === p.id}
+								{#if p.status !== 'draft' && p.status !== 'scheduled'}
+									<!-- удаление только для draft/scheduled; failed → архив, не корзина -->
+								{:else if confirmDeleteId === p.id}
 									<button on:click={() => deletePost(p.id)}
 										class="text-xs bg-red-700 hover:bg-red-600 text-white px-2.5 py-1 rounded-lg">
 										Удалить?
