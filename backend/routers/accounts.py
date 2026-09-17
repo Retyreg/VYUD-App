@@ -107,10 +107,9 @@ class VKAccount(BaseModel):
     name: str
     access_token: str
     group_id: Optional[str] = None
-    # Optional VK *user* token (admin of the community). Community tokens cannot
-    # call photos.getWallUploadServer (VK error 27), so posting an image needs a
-    # user token; it is used only for the photo-upload chain. Omit it for
-    # text-only communities.
+    # Optional VK *user* token (admin of the community). Since 2026-09-17 image
+    # uploads run on the community token via the messages upload server, so
+    # this is only a fallback for the legacy wall-upload path. Safe to omit.
     user_token: Optional[str] = None
 
 
