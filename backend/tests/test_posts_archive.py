@@ -168,6 +168,42 @@ def test_archived_cannot_be_deleted_edited_or_published(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
+# PATCH /{id} — no back door into archived (or any non-editable status)
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("status", ["archived", "published", "failed", "publishing"])
+def test_patch_cannot_set_foreign_status(client, monkeypatch, status):
+    seen = {"patched": False}
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=[_row(status="scheduled", scheduled_at=FUTURE)])
+        seen["patched"] = True
+        return httpx.Response(200, json=[_row(status=status)])
+
+    _patch_posts(monkeypatch, handler)
+    resp = client.patch("/api/posts/p1", json={"status": status})
+    assert resp.status_code == 400
+    assert "/archive" in resp.json()["detail"]
+    assert seen["patched"] is False
+
+
+def test_patch_still_moves_draft_to_scheduled(client, monkeypatch):
+    captured = {}
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=[_row(status="draft", scheduled_at=None)])
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json=[_row(status="scheduled", scheduled_at=FUTURE)])
+
+    _patch_posts(monkeypatch, handler)
+    resp = client.patch("/api/posts/p1", json={"status": "scheduled", "scheduled_at": FUTURE})
+    assert resp.status_code == 200
+    assert captured["body"]["status"] == "scheduled"
+
+
+# --------------------------------------------------------------------------- #
 # GET / — archived hidden unless asked for
 # --------------------------------------------------------------------------- #
 
@@ -226,6 +262,31 @@ def test_bulk_archive_returns_touched_ids(client, monkeypatch):
     assert q["user_id"] == "eq.test-user"
     assert q["status"] == "eq.failed"
     assert q["scheduled_at"] == "lt.2026-08-13T00:00:00+00:00"
+    assert "created_at" not in q
+
+
+def test_bulk_archive_drafts_cut_off_by_created_at(client, monkeypatch):
+    """Drafts usually have scheduled_at=NULL (revert-to-draft nulls it) and
+    `lt` never matches NULL — so the draft sweep must key on created_at."""
+    captured = {}
+
+    def handler(request):
+        if "publisher_accounts" in request.url.path:
+            return httpx.Response(200, json=[{"id": ACCOUNT}])
+        captured["query"] = _query(request)
+        return httpx.Response(200, json=[{"id": "d1"}])
+
+    _patch_posts(monkeypatch, handler)
+    resp = client.post(
+        "/api/posts/bulk-archive",
+        json={"account_id": ACCOUNT, "before": "2026-08-13", "status": "draft"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["archived"] == ["d1"]
+    q = captured["query"]
+    assert q["status"] == "eq.draft"
+    assert q["created_at"] == "lt.2026-08-13T00:00:00+00:00"
+    assert "scheduled_at" not in q
 
 
 def test_bulk_archive_rejects_non_archivable_status(client, monkeypatch):
@@ -281,6 +342,7 @@ def test_stats_breaks_failed_down_by_account(client, monkeypatch):
 
     def handler(request):
         captured["query"] = _query(request)
+        captured["range"] = request.headers.get("Range")
         return httpx.Response(200, json=rows)
 
     _patch_posts(monkeypatch, handler)
@@ -288,10 +350,34 @@ def test_stats_breaks_failed_down_by_account(client, monkeypatch):
     assert resp.status_code == 200
     body = resp.json()
     assert captured["query"]["user_id"] == "eq.test-user"
+    assert captured["range"] == "0-999"
     assert body["total"] == 32
     assert body["active"] == 27
     assert body["counts"] == {"failed": 23, "archived": 5, "published": 3, "draft": 1}
     assert body["failed_by_account"] == {ACCOUNT: 21, "other": 2}
+
+
+def test_stats_pages_past_postgrest_row_cap(client, monkeypatch):
+    """Supabase caps a response at 1000 rows; a single fetch would silently
+    under-count. The handler must keep paging until a short page."""
+    ranges = []
+
+    def handler(request):
+        rng = request.headers["Range"]
+        ranges.append(rng)
+        start = int(rng.split("-")[0])
+        if start == 0:
+            return httpx.Response(200, json=[{"status": "published", "account_id": ACCOUNT}] * 1000)
+        if start == 1000:
+            return httpx.Response(200, json=[{"status": "failed", "account_id": ACCOUNT}] * 7)
+        raise AssertionError(f"unexpected range {rng}")
+
+    _patch_posts(monkeypatch, handler)
+    body = client.get("/api/posts/stats").json()
+    assert ranges == ["0-999", "1000-1999"]
+    assert body["total"] == 1007
+    assert body["counts"] == {"published": 1000, "failed": 7}
+    assert body["failed_by_account"] == {ACCOUNT: 7}
 
 
 def test_stats_route_is_not_shadowed_by_post_id(client, monkeypatch):

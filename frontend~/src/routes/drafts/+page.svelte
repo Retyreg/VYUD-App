@@ -141,7 +141,6 @@
 		const payload: Record<string, any> = { status };
 		if (status === 'scheduled') {
 			payload.scheduled_at = (when ?? new Date(Date.now() + 60_000)).toISOString();
-			payload.retry_count = 0;
 		}
 		try {
 			const res = await apiFetch(`/api/posts/${p.id}`, {

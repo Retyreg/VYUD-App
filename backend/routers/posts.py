@@ -39,6 +39,10 @@ EDITABLE_STATUSES = {"draft", "scheduled"}
 DRAFTABLE_STATUSES = EDITABLE_STATUSES | {"failed", "archived"}
 ARCHIVABLE_STATUSES = {"failed", "draft"}
 ARCHIVED = "archived"
+# Page size for /stats; must not exceed PostgREST's db-max-rows (1000).
+STATS_PAGE = 1000
+# Which timestamp a bulk-archive cut-off compares against, per status.
+BULK_CUTOFF_COLUMN = {"failed": "scheduled_at", "draft": "created_at"}
 
 # Each attachment is a separate Telegram message; a handful is a follow-up
 # file, a hundred is a flood the channel would rate-limit us for.
@@ -280,14 +284,27 @@ async def post_stats(authorization: Optional[str] = Header(None)):
     """
     user_id = await _get_user_id(authorization)
     try:
+        rows: List[Dict[str, Any]] = []
         async with httpx.AsyncClient() as client:
-            resp = await client.get(
-                f"{SUPABASE_URL}/rest/v1/posts",
-                headers=_service_headers(),
-                params={"select": "status,account_id", "user_id": f"eq.{user_id}"},
-            )
-        resp.raise_for_status()
-        rows = resp.json()
+            # PostgREST silently caps one response at db-max-rows (1000 on
+            # Supabase), which would turn a count into a wrong number with no
+            # error — so page explicitly until a short page comes back.
+            while True:
+                start = len(rows)
+                resp = await client.get(
+                    f"{SUPABASE_URL}/rest/v1/posts",
+                    headers={**_service_headers(), "Range": f"{start}-{start + STATS_PAGE - 1}"},
+                    params={
+                        "select": "status,account_id",
+                        "user_id": f"eq.{user_id}",
+                        "order": "id.asc",
+                    },
+                )
+                resp.raise_for_status()
+                page = resp.json()
+                rows.extend(page)
+                if len(page) < STATS_PAGE:
+                    break
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error fetching post stats: %s", e.response.text)
         raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
@@ -313,7 +330,10 @@ async def post_stats(authorization: Optional[str] = Header(None)):
 
 class BulkArchive(BaseModel):
     account_id: str
-    # ISO timestamp; posts whose scheduled_at is strictly before it qualify.
+    # ISO timestamp. For failed posts the cut-off applies to scheduled_at
+    # (the slot that died); for drafts to created_at — a draft usually has no
+    # scheduled_at at all (revert-to-draft nulls it), and an `lt` filter never
+    # matches NULL, so filtering drafts by slot would silently sweep nothing.
     before: str
     # Only failed posts by default — the use case is writing off the tail of
     # one broken account. Drafts can be swept too, but only when asked.
@@ -352,7 +372,7 @@ async def bulk_archive(body: BulkArchive, authorization: Optional[str] = Header(
                     "user_id": f"eq.{user_id}",
                     "account_id": f"eq.{body.account_id}",
                     "status": f"eq.{body.status}",
-                    "scheduled_at": f"lt.{cutoff.isoformat()}",
+                    BULK_CUTOFF_COLUMN[body.status]: f"lt.{cutoff.isoformat()}",
                     "select": "id",
                 },
                 json={"status": ARCHIVED},
@@ -450,6 +470,16 @@ async def update_post(
 ):
     user_id = await _get_user_id(authorization)
     update_data = post.model_dump(exclude_none=True)
+    # PATCH may only move a post between draft and scheduled. Every other
+    # status has a dedicated endpoint with its own guards (/archive, /draft,
+    # /publish) — a free-form status here would be a back door around them
+    # (e.g. archiving a live scheduled post, or faking "published").
+    if "status" in update_data and update_data["status"] not in EDITABLE_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"status can only be set to {sorted(EDITABLE_STATUSES)} via PATCH; "
+                   "use /archive, /draft or /publish",
+        )
     if update_data.get("account_id"):
         await _assert_account_owned(update_data["account_id"], user_id)
     try:
