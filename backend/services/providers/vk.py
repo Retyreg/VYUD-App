@@ -75,10 +75,11 @@ async def _upload_photo(
     in the form "photo{owner_id}_{media_id}".
 
     ``via="messages"`` — photos.getMessagesUploadServer / saveMessagesPhoto.
-    Works with the *community* token (the one every VK account has), and the
-    saved photo is owned by the community (owner_id = -group), so wall.post
-    from_group=1 attaches it fine. Verified live 2026-09-17 against the VYUD
-    AI community with its community token.
+    The only upload server a *community* token may call, BUT the resulting
+    photo does not render on the wall: wall.post accepts the attachment and
+    returns a post_id, and the published post shows text only (verified
+    live 2026-09-19, post wall-235903023_64). Kept for reference; NOT used
+    for wall posts.
 
     ``via="wall"`` — photos.getWallUploadServer / saveWallPhoto. Refused for
     community tokens (VK error 27, VKCOM/vk-api-schema#242); needs a VK
@@ -143,37 +144,31 @@ async def _upload_photo_for_wall(
     owner_id: Optional[str],
     image_url: str,
 ) -> str:
-    """Upload an image for a wall post using whatever credentials the account
-    has, preferring the path that needs no second secret.
+    """Upload an image for a wall post, or fail loudly.
 
-    Primary: the community token via the messages upload server. Fallback:
-    the wall upload server with the user token, only when one is configured
-    and the primary path failed — legacy accounts set up before the
-    messages path existed. Both failures are reported together so a log line
-    tells the whole story.
+    Only the wall upload server produces a photo that actually renders in a
+    wall post, and only a VK *user* token may call it. A community token has
+    no working path: the messages upload server accepts the file but the
+    photo silently drops out of the published post (see _upload_photo).
+    So without a user token this raises BEFORE wall.post — a loud "failed"
+    with a clear reason beats a published post whose picture is missing.
 
-    The source image is downloaded once, up front: a dead CDN URL is a
-    content problem, not a token problem, so it must not trigger (and be
-    re-downloaded by) the fallback.
+    The source image is downloaded first: a dead CDN URL is a content
+    problem and should be reported as such, not as a token problem.
     """
+    if not user_token:
+        raise ValueError(
+            "VK: для поста с картинкой нужен пользовательский токен («Ключ доступа "
+            "пользователя» в настройках VK-аккаунта). Ключ доступа сообщества не "
+            "может загрузить фото на стену, а фото из messages-альбома в посте не "
+            "отображается. Пока токена нет — публикуйте в VK без картинки."
+        )
     img_resp = await client.get(image_url, follow_redirects=True)
     img_resp.raise_for_status()
     image_bytes = img_resp.content
     if not image_bytes:
         raise ValueError(f"VK image download returned an empty body: {image_url}")
-
-    try:
-        return await _upload_photo(client, community_token, owner_id, image_bytes, via="messages")
-    except (ValueError, httpx.HTTPError) as primary:
-        if not user_token:
-            raise
-        logger.warning(
-            "VK photo upload via community token failed (%s); retrying via user token", primary
-        )
-        try:
-            return await _upload_photo(client, user_token, owner_id, image_bytes, via="wall")
-        except (ValueError, httpx.HTTPError) as fallback:
-            raise ValueError(f"{primary}; fallback via user token: {fallback}") from fallback
+    return await _upload_photo(client, user_token, owner_id, image_bytes, via="wall")
 
 
 class VKProvider(SocialProvider):
@@ -185,11 +180,10 @@ class VKProvider(SocialProvider):
     ) -> None:
         self.access_token = access_token
         self.owner_id = owner_id  # negative numeric ID for groups, e.g. "-123456"
-        # Optional VK *user* token, used only as a fallback for the photo-upload
-        # chain (wall upload server). Since 2026-09-17 the primary path uploads
-        # with the community token via the messages upload server, so a user
-        # token is no longer required for image posts — VK has blocked the
-        # legacy implicit-flow apps that used to mint one (vkhost/Kate Mobile).
+        # Optional VK *user* token, required for image posts: only the wall
+        # upload server yields a photo that renders in a wall post, and only a
+        # user token may call it. Without it, publish() with image_url fails
+        # loudly instead of posting text-only (2026-09-19 finding).
         self.upload_token = upload_token
 
     @classmethod
@@ -215,9 +209,8 @@ class VKProvider(SocialProvider):
 
         async with httpx.AsyncClient(timeout=60.0) as client:
             if image_url:
-                # Community token uploads via the messages upload server; the
-                # saved photo is group-owned, so wall.post attaches it as-is.
-                # A configured user token is only a fallback.
+                # Needs the user token; raises before wall.post when absent so
+                # the post lands in "failed" with a reason, not text-only.
                 params["attachments"] = await _upload_photo_for_wall(
                     client, self.access_token, self.upload_token, self.owner_id, image_url
                 )

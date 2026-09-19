@@ -107,9 +107,11 @@ class VKAccount(BaseModel):
     name: str
     access_token: str
     group_id: Optional[str] = None
-    # Optional VK *user* token (admin of the community). Since 2026-09-17 image
-    # uploads run on the community token via the messages upload server, so
-    # this is only a fallback for the legacy wall-upload path. Safe to omit.
+    # Optional VK *user* token (admin of the community). REQUIRED for image
+    # posts: only the wall upload server yields a photo that renders in a
+    # wall post, and only a user token may call it (a community token's
+    # messages-upload photo silently drops out of the post, 2026-09-19).
+    # Text-only communities can omit it.
     user_token: Optional[str] = None
 
 
