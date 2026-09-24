@@ -122,6 +122,185 @@ async def get_summary(authorization: Optional[str] = Header(None)):
     return totals
 
 
+# ─── Собственная TG-статистика (сборщик collectors/tg_stats, MTProto) ────────
+#
+# Таблицы tg_channel_snapshots / tg_post_stats глобальные (публичные метрики
+# каналов, без user_id) — авторизация требуется, но выдача не скоупится по
+# пользователю. Отдаётся в MCP-инструменты vyud_channel_stats / vyud_post_stats.
+
+_TG_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+
+
+async def _tg_fetch_all(table: str, params: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Полная выборка с Range-пагинацией: PostgREST молча режет ответ на 1000 строк."""
+    rows: List[Dict[str, Any]] = []
+    page, start = 1000, 0
+    async with httpx.AsyncClient(timeout=_TG_TIMEOUT) as client:
+        while True:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/{table}",
+                headers={
+                    **_service_headers(),
+                    "Range-Unit": "items",
+                    "Range": f"{start}-{start + page - 1}",
+                },
+                params=params,
+            )
+            resp.raise_for_status()
+            batch = resp.json()
+            rows.extend(batch)
+            if len(batch) < page:
+                return rows
+            start += page
+
+
+def _parse_since_or_400(since: Optional[str]):
+    from services.tg_stats import parse_since
+
+    try:
+        return parse_since(since)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Bad 'since' date: {since!r} (want YYYY-MM-DD or ISO-8601)")
+
+
+@router.get("/tg/status")
+async def tg_stats_status(authorization: Optional[str] = Header(None)):
+    """Жив ли сборщик TG-статистики: последний замер по каналам, stale при >24 ч."""
+    await _get_user_id(authorization)
+    from services.tg_stats import freshness
+
+    try:
+        snapshots = await _tg_fetch_all(
+            "tg_channel_snapshots",
+            {"select": "channel,captured_at", "order": "captured_at.desc", "limit": "300"},
+        )
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    return freshness(snapshots)
+
+
+@router.get("/tg/channels")
+async def tg_channel_stats(
+    since: Optional[str] = None,
+    channels: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+):
+    """Сводка по каналам за период: подписчики начало/конец/Δ, посты и просмотры.
+
+    ``since`` — YYYY-MM-DD или ISO-8601, по умолчанию 7 дней назад.
+    ``channels`` — список username'ов через запятую (без @), по умолчанию все.
+    """
+    await _get_user_id(authorization)
+    from collectors.tg_stats.parse import parse_channels
+    from services.tg_stats import aggregate_channels
+
+    since_dt = _parse_since_or_400(since)
+    snap_params = {
+        "select": "channel,captured_at,subscribers",
+        "captured_at": f"gte.{since_dt.isoformat()}",
+        "order": "captured_at.asc",
+    }
+    post_params = {
+        "select": "channel,message_id,posted_at,captured_at,views,forwards,replies,reactions",
+        "posted_at": f"gte.{since_dt.isoformat()}",
+    }
+    wanted = parse_channels(channels, "") if channels else []
+    if wanted:
+        chan_filter = f"in.({','.join(wanted)})"
+        snap_params["channel"] = chan_filter
+        post_params["channel"] = chan_filter
+
+    try:
+        snapshots = await _tg_fetch_all("tg_channel_snapshots", snap_params)
+        post_rows = await _tg_fetch_all("tg_post_stats", post_params)
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+
+    return {
+        "since": since_dt.isoformat(),
+        "channels": aggregate_channels(snapshots, post_rows, since_dt),
+    }
+
+
+@router.get("/tg/posts")
+async def tg_post_stats(
+    since: Optional[str] = None,
+    channel: Optional[str] = None,
+    post_ids: Optional[str] = None,
+    limit: int = 200,
+    authorization: Optional[str] = Header(None),
+):
+    """Посты каналов со свежими views/forwards/replies/reactions.
+
+    Если пост опубликован через Publisher, к нему приложен его ``post_id``
+    (связь: publisher_accounts.channel_id + posts.platform_post_id).
+    ``post_ids`` — id постов Publisher через запятую: вернуть только их.
+    """
+    await _get_user_id(authorization)
+    from collectors.tg_stats.parse import normalize_channel
+    from services.tg_stats import latest_per_post
+
+    since_dt = _parse_since_or_400(since)
+    params = {
+        "select": "channel,message_id,posted_at,captured_at,views,forwards,replies,reactions",
+        "posted_at": f"gte.{since_dt.isoformat()}",
+    }
+    if channel:
+        params["channel"] = f"eq.{normalize_channel(channel)}"
+
+    try:
+        rows = latest_per_post(await _tg_fetch_all("tg_post_stats", params))
+
+        # Привязка к постам Publisher: channel -> account_id -> platform_post_id.
+        accounts = await _tg_fetch_all(
+            "publisher_accounts",
+            {"select": "id,channel_id", "platform": "eq.telegram"},
+        )
+        accounts_by_channel: Dict[str, List[str]] = {}
+        for acc in accounts:
+            key = normalize_channel(acc.get("channel_id") or "")
+            if key:
+                accounts_by_channel.setdefault(key, []).append(acc["id"])
+
+        account_ids = [a["id"] for a in accounts]
+        post_by_account_msg: Dict[tuple, str] = {}
+        if account_ids and rows:
+            pub_posts = await _tg_fetch_all(
+                "posts",
+                {
+                    "select": "id,account_id,platform_post_id",
+                    "platform": "eq.telegram",
+                    "account_id": f"in.({','.join(account_ids)})",
+                    "platform_post_id": "not.is.null",
+                },
+            )
+            for p in pub_posts:
+                post_by_account_msg[(p["account_id"], str(p["platform_post_id"]))] = p["id"]
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+
+    result = []
+    for row in rows:
+        linked = None
+        for acc_id in accounts_by_channel.get(row["channel"], []):
+            linked = post_by_account_msg.get((acc_id, str(row["message_id"])))
+            if linked:
+                break
+        result.append({
+            **row,
+            "post_id": linked,
+            "link": f"https://t.me/{row['channel']}/{row['message_id']}",
+        })
+
+    # Фильтр по post_ids — до limit, чтобы limit не срезал запрошенные посты.
+    if post_ids:
+        wanted_ids = {p.strip() for p in post_ids.split(",") if p.strip()}
+        result = [r for r in result if r["post_id"] in wanted_ids]
+    result = result[: max(1, min(limit, 1000))]
+
+    return {"since": since_dt.isoformat(), "count": len(result), "posts": result}
+
+
 @router.get("/tgstat/{channel_id}")
 async def get_tgstat_stats(channel_id: str, authorization: Optional[str] = Header(None)):
     """Fetch channel stats directly from TGStat API (requires TGSTAT_API_KEY)."""

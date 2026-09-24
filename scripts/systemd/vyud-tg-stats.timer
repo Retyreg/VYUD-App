@@ -1,0 +1,14 @@
+[Unit]
+Description=Запуск сборщика TG-статистики каждые 6 часов
+
+[Timer]
+# Не сразу после загрузки: даём сети и DNS подняться.
+OnBootSec=10min
+OnUnitActiveSec=6h
+AccuracySec=5min
+# После простоя сервера навёрстывает пропущенный тик.
+Persistent=true
+Unit=vyud-tg-stats.service
+
+[Install]
+WantedBy=timers.target
