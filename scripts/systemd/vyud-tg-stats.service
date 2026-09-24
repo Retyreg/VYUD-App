@@ -1,0 +1,28 @@
+# Сборщик статистики Telegram-каналов (MTProto/Telethon, только чтение).
+# Oneshot: запускается таймером vyud-tg-stats.timer раз в 6 часов, снимает
+# подписчиков и метрики последних постов, пишет в tg_channel_snapshots /
+# tg_post_stats и завершается. Первичная настройка (my.telegram.org, логин):
+# docs/tg-stats-collector.md. До настройки выходит с кодом 0 и предупреждением.
+[Unit]
+Description=VYUD Publisher Telegram stats collector (MTProto)
+Documentation=https://github.com/Retyreg/VYUD-AI-Scheduler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/apps/publisher_app/backend
+# Два env-файла: общий backend/.env (SUPABASE_*) + секреты Telethon, которые
+# живут только на VPS в /etc/vyud/tg-stats/ ('-' — не падать, пока файла нет).
+EnvironmentFile=/home/deploy/apps/publisher_app/backend/.env
+EnvironmentFile=-/etc/vyud/tg-stats/tg-stats.env
+ExecStart=/home/deploy/apps/publisher_app/backend/venv/bin/python -m collectors.tg_stats
+# 7 каналов * (~2 запроса + пауза 1.1с) + максимум ОДИН пересиженный FloodWait
+# до 900с (второй подряд обрывает прогон — см. collector.py). Потолок обязателен:
+# зависший запуск не должен блокировать следующие тики.
+TimeoutStartSec=1500
+Nice=10
+MemoryHigh=256M
+MemoryMax=384M

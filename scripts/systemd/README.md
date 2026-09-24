@@ -10,6 +10,8 @@
 | `publisher-watchdog.service` | Разовая проверка `/health` + рестарт API при зависании |
 | `publisher-watchdog.timer` | Запускает watchdog каждые 5 минут |
 | `vyud-reels-worker.service` | Reels Studio: транскрипция (faster-whisper) + рендер (ffmpeg) |
+| `vyud-tg-stats.service` | Сборщик TG-статистики (MTProto/Telethon), oneshot; настройка — `docs/tg-stats-collector.md` |
+| `vyud-tg-stats.timer` | Запускает сборщик каждые 6 часов |
 
 Правило простое: **юнит, которого нет в этом каталоге, теряется при переезде.**
 Ровно так пропал watchdog при миграции на `38.180.108.141` — он жил только
@@ -56,8 +58,9 @@ ssh aistack-root '
   cd /home/deploy/apps/publisher_app/scripts/systemd && \
   install -m 644 publisher-watchdog.service publisher-watchdog.timer /etc/systemd/system/ && \
   install -m 644 publisher-api.service publisher-frontend.service vyud-reels-worker.service /etc/systemd/system/ && \
+  install -m 644 vyud-tg-stats.service vyud-tg-stats.timer /etc/systemd/system/ && \
   systemctl daemon-reload && \
-  systemctl enable --now publisher-watchdog.timer && \
+  systemctl enable --now publisher-watchdog.timer vyud-tg-stats.timer && \
   systemctl list-timers publisher-watchdog.timer --no-pager
 '
 ```
