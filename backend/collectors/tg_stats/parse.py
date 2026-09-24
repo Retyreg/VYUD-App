@@ -7,7 +7,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
+
+# Username Telegram: латиница/цифры/подчёркивание. Официальный минимум — 5
+# символов, но валидатор чуть мягче (3..64): его задача — отсечь мусор и
+# спецсимволы PostgREST-фильтров (скобки, запятые), а не повторить правила TG.
+_VALID_CHANNEL = re.compile(r"^[a-z0-9_]{3,64}$")
+
+
+def is_valid_channel(name: str) -> bool:
+    return bool(_VALID_CHANNEL.match(name))
 
 
 def normalize_channel(raw: str) -> str:
@@ -31,7 +41,8 @@ def parse_channels(raw: Optional[str], default: str) -> list[str]:
     seen: list[str] = []
     for part in source.replace(";", ",").split(","):
         name = normalize_channel(part)
-        if name and name not in seen:
+        # Невалидные имена молча не пропускаем в PostgREST-фильтры и Telethon.
+        if name and is_valid_channel(name) and name not in seen:
             seen.append(name)
     return seen
 

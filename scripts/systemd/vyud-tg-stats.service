@@ -19,8 +19,9 @@ WorkingDirectory=/home/deploy/apps/publisher_app/backend
 EnvironmentFile=/home/deploy/apps/publisher_app/backend/.env
 EnvironmentFile=-/etc/vyud/tg-stats/tg-stats.env
 ExecStart=/home/deploy/apps/publisher_app/backend/venv/bin/python -m collectors.tg_stats
-# 7 каналов * (~2 запроса + пауза 1.1с) + возможный FloodWait до 900с — щедрый
-# запас, но с потолком: зависший запуск не должен блокировать следующие тики.
+# 7 каналов * (~2 запроса + пауза 1.1с) + максимум ОДИН пересиженный FloodWait
+# до 900с (второй подряд обрывает прогон — см. collector.py). Потолок обязателен:
+# зависший запуск не должен блокировать следующие тики.
 TimeoutStartSec=1500
 Nice=10
 MemoryHigh=256M

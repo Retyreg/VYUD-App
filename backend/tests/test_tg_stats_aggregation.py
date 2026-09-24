@@ -55,9 +55,14 @@ def test_normalize_channel_variants():
 
 
 def test_parse_channels_default_and_dedup():
-    assert parse_channels(None, "a,b") == ["a", "b"]
-    assert parse_channels("  ", "a,b") == ["a", "b"]
-    assert parse_channels("@X, x; Y", "a") == ["x", "y"]
+    assert parse_channels(None, "abc,bcd") == ["abc", "bcd"]
+    assert parse_channels("  ", "abc,bcd") == ["abc", "bcd"]
+    assert parse_channels("@Xxx, xxx; Yyy", "abc") == ["xxx", "yyy"]
+
+
+def test_parse_channels_drops_invalid_names():
+    # Символы PostgREST-фильтров и мусор не проходят валидацию.
+    assert parse_channels("vyud_ai, bad)name, (x, кириллица, ab", "") == ["vyud_ai"]
 
 
 # ─── message_row / sum_reactions ─────────────────────────────────────────────

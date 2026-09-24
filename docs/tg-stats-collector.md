@@ -112,9 +112,14 @@ ssh aistack-root 'systemctl start vyud-tg-stats.service && journalctl -u vyud-tg
 - **Умершая сессия** (`AuthKeyUnregistered` и родня): сборщик выходит с кодом 1
   с текстом «нужен новый логин», таймер показывает `Result=failure`,
   `vyud_health.tg_stats` через сутки станет stale. Лечение — повторить шаг 4.
-- **FloodWait**: сборщик пересиживает паузу один раз и пропускает канал до
-  следующего тика; повторов в цикле нет. Тише 1 запроса в секунду он и так
-  не выходит.
+- **FloodWait**: одну паузу (до 900 с) сборщик пересиживает и пропускает канал;
+  второй FloodWait подряд или слишком длинный обрывает прогон целиком —
+  добор следующим тиком. Повторов в цикле нет, тише 1 запроса в секунду
+  сборщик и так не выходит.
+- **Нюанс freshness**: `tg/status` смотрит на снапшоты подписчиков. Если
+  снапшот записался, а upsert метрик постов упал, канал в этом тике считается
+  неуспешным (`failed` в журнале), но общий freshness может остаться зелёным
+  за счёт снапшота — при подозрении смотри журнал юнита.
 - **Деплой**: `scripts/deploy.sh` ставит только `requirements.txt`; telethon
   ставится вручную один раз:
   `sudo -u deploy /home/deploy/apps/publisher_app/backend/venv/bin/pip install -r /home/deploy/apps/publisher_app/backend/requirements-tgstats.txt`.

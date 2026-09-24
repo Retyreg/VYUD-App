@@ -6,8 +6,6 @@ Description=Запуск сборщика TG-статистики каждые 6
 OnBootSec=10min
 OnUnitActiveSec=6h
 AccuracySec=5min
-# После простоя сервера навёрстывает пропущенный тик.
-Persistent=true
 Unit=vyud-tg-stats.service
 
 [Install]

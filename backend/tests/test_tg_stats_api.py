@@ -102,3 +102,36 @@ def test_tg_posts_links_publisher_post(client, authed, monkeypatch):
     resp = client.get("/api/analytics/tg/posts", params={"post_ids": "post-uuid-1"})
     ids = [p["message_id"] for p in resp.json()["posts"]]
     assert ids == [214]
+
+
+def test_tg_posts_linkage_scoped_to_caller(client, authed, monkeypatch):
+    """publisher_accounts и posts читаются только по user_id вызывающего."""
+    calls = _mock_tables(monkeypatch, {
+        "tg_post_stats": [
+            {"channel": "vyud_ai", "message_id": 1,
+             "posted_at": NOW.isoformat(), "captured_at": NOW.isoformat(),
+             "views": 1, "forwards": 0, "replies": 0, "reactions": 0},
+        ],
+        "publisher_accounts": [{"id": "acc-1", "channel_id": "@vyud_ai"}],
+        "posts": [],
+    })
+    assert client.get("/api/analytics/tg/posts").status_code == 200
+    acc_call = next(p for t, p in calls if t == "publisher_accounts")
+    assert acc_call["user_id"] == "eq.user-1"
+    posts_call = next(p for t, p in calls if t == "posts")
+    assert posts_call["user_id"] == "eq.user-1"
+
+
+def test_tg_posts_bad_channel_is_400(client, authed, monkeypatch):
+    _mock_tables(monkeypatch, {})
+    resp = client.get("/api/analytics/tg/posts", params={"channel": "x)‚drop"})
+    assert resp.status_code == 400
+
+
+def test_tg_posts_post_ids_widen_since(client, authed, monkeypatch):
+    """post_ids без since ищет по всей истории, а не по последним 7 дням."""
+    calls = _mock_tables(monkeypatch, {"tg_post_stats": [], "publisher_accounts": []})
+    client.get("/api/analytics/tg/posts", params={"post_ids": "p1"})
+    stats_call = next(p for t, p in calls if t == "tg_post_stats")
+    since_value = stats_call["posted_at"].removeprefix("gte.")
+    assert since_value < (NOW - timedelta(days=3000)).isoformat()

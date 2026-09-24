@@ -61,6 +61,7 @@ _DB_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 _DEAD_SESSION_ERRORS = (
     "AuthKeyUnregistered",
     "AuthKeyInvalid",
+    "AuthKeyDuplicated",
     "SessionRevoked",
     "SessionExpired",
     "UserDeactivated",
@@ -191,17 +192,26 @@ async def run_collect(dry_run: bool = False) -> int:
             )
             return 1
 
-        ok, failed = 0, 0
+        ok, failed, flood_hits = 0, 0, 0
         for channel in cfg.channels:
             try:
                 snapshot, rows = await _collect_channel(client, cfg, channel)
             except FloodWaitError as e:
-                # Без повторов: пересиживаем паузу один раз и идём дальше,
-                # пропущенный канал доберёт следующий тик таймера.
+                # Без повторов: одну паузу пересиживаем и идём дальше,
+                # пропущенный канал доберёт следующий тик таймера. FloodWait
+                # обычно общий на метод для всего аккаунта, поэтому второй
+                # подряд (или слишком длинный) — сигнал прекратить прогон
+                # целиком, а не пересиживать час внутри oneshot-юнита.
                 failed += 1
-                wait = min(int(e.seconds), FLOOD_WAIT_MAX_SEC)
-                logger.warning("@%s: FloodWait %ss — sleep %ss, канал пропущен", channel, e.seconds, wait)
-                await asyncio.sleep(wait)
+                flood_hits += 1
+                if int(e.seconds) > FLOOD_WAIT_MAX_SEC or flood_hits >= 2:
+                    logger.error(
+                        "@%s: FloodWait %ss (hit #%d) — прекращаем прогон, "
+                        "добор следующим тиком таймера", channel, e.seconds, flood_hits,
+                    )
+                    break
+                logger.warning("@%s: FloodWait %ss — sleep и канал пропущен", channel, e.seconds)
+                await asyncio.sleep(int(e.seconds))
                 continue
             except Exception as e:  # noqa: BLE001 — один канал не валит остальные
                 if _is_dead_session(e):
@@ -215,19 +225,25 @@ async def run_collect(dry_run: bool = False) -> int:
                 await asyncio.sleep(REQUEST_DELAY_SEC)
                 continue
 
-            if dry_run:
-                logger.info(
-                    "[dry-run] @%s: subscribers=%s, posts=%d (не пишем в БД)",
-                    channel, snapshot["subscribers"], len(rows),
-                )
-                for row in rows[:5]:
-                    logger.info("[dry-run]   msg %s: views=%s fw=%s re=%s reactions=%s",
-                                row["message_id"], row["views"], row["forwards"],
-                                row["replies"], row["reactions"])
-            else:
-                await _store_channel(cfg, snapshot, rows)
-                logger.info("@%s: subscribers=%s, posts=%d — записано",
-                            channel, snapshot["subscribers"], len(rows))
+            try:
+                if dry_run:
+                    logger.info(
+                        "[dry-run] @%s: subscribers=%s, posts=%d (не пишем в БД)",
+                        channel, snapshot["subscribers"], len(rows),
+                    )
+                    for row in rows[:5]:
+                        logger.info("[dry-run]   msg %s: views=%s fw=%s re=%s reactions=%s",
+                                    row["message_id"], row["views"], row["forwards"],
+                                    row["replies"], row["reactions"])
+                else:
+                    await _store_channel(cfg, snapshot, rows)
+                    logger.info("@%s: subscribers=%s, posts=%d — записано",
+                                channel, snapshot["subscribers"], len(rows))
+            except Exception as e:  # noqa: BLE001 — сбой записи тоже не валит остальные
+                failed += 1
+                logger.error("@%s: запись в БД не удалась: %s", channel, e)
+                await asyncio.sleep(REQUEST_DELAY_SEC)
+                continue
             ok += 1
             await asyncio.sleep(REQUEST_DELAY_SEC)
 

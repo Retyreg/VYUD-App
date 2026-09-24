@@ -154,13 +154,19 @@ async def _tg_fetch_all(table: str, params: Dict[str, str]) -> List[Dict[str, An
             start += page
 
 
-def _parse_since_or_400(since: Optional[str]):
+def _parse_since_or_400(since: Optional[str], default_days: int = 7):
     from services.tg_stats import parse_since
 
     try:
-        return parse_since(since)
+        return parse_since(since, default_days=default_days)
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Bad 'since' date: {since!r} (want YYYY-MM-DD or ISO-8601)")
+
+
+def _tg_upstream_502(e: Exception) -> HTTPException:
+    # Полный текст ошибки Supabase — только в лог, наружу не отдаём (P1 из аудита).
+    logger.error("TG stats: Supabase fetch failed: %s", e)
+    return HTTPException(status_code=502, detail="Upstream error fetching TG stats")
 
 
 @router.get("/tg/status")
@@ -170,12 +176,14 @@ async def tg_stats_status(authorization: Optional[str] = Header(None)):
     from services.tg_stats import freshness
 
     try:
+        # Одна страница PostgREST (1000) — при 7 каналах и шаге 6 часов это
+        # больше месяца истории; свежий замер каждого канала точно внутри.
         snapshots = await _tg_fetch_all(
             "tg_channel_snapshots",
-            {"select": "channel,captured_at", "order": "captured_at.desc", "limit": "300"},
+            {"select": "channel,captured_at", "order": "captured_at.desc,id.desc", "limit": "1000"},
         )
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except httpx.HTTPError as e:
+        raise _tg_upstream_502(e)
     return freshness(snapshots)
 
 
@@ -195,15 +203,20 @@ async def tg_channel_stats(
     from services.tg_stats import aggregate_channels
 
     since_dt = _parse_since_or_400(since)
+    # Стабильный ORDER BY обязателен: _tg_fetch_all листает Range-страницами,
+    # без него Postgres может отдать строку дважды или пропустить на границе.
     snap_params = {
         "select": "channel,captured_at,subscribers",
         "captured_at": f"gte.{since_dt.isoformat()}",
-        "order": "captured_at.asc",
+        "order": "captured_at.asc,id.asc",
     }
     post_params = {
         "select": "channel,message_id,posted_at,captured_at,views,forwards,replies,reactions",
         "posted_at": f"gte.{since_dt.isoformat()}",
+        "order": "id.asc",
     }
+    # parse_channels валидирует username'ы ([a-z0-9_]) — мусор и символы
+    # PostgREST-синтаксиса в in.() не попадают.
     wanted = parse_channels(channels, "") if channels else []
     if wanted:
         chan_filter = f"in.({','.join(wanted)})"
@@ -213,8 +226,8 @@ async def tg_channel_stats(
     try:
         snapshots = await _tg_fetch_all("tg_channel_snapshots", snap_params)
         post_rows = await _tg_fetch_all("tg_post_stats", post_params)
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except httpx.HTTPError as e:
+        raise _tg_upstream_502(e)
 
     return {
         "since": since_dt.isoformat(),
@@ -233,28 +246,42 @@ async def tg_post_stats(
     """Посты каналов со свежими views/forwards/replies/reactions.
 
     Если пост опубликован через Publisher, к нему приложен его ``post_id``
-    (связь: publisher_accounts.channel_id + posts.platform_post_id).
-    ``post_ids`` — id постов Publisher через запятую: вернуть только их.
+    (связь: publisher_accounts.channel_id + posts.platform_post_id) — привязка
+    строится только по аккаунтам и постам самого вызывающего.
+    ``post_ids`` — id постов Publisher через запятую: вернуть только их; в этом
+    случае ``since`` по умолчанию расширяется на всю историю, а не 7 дней.
     """
-    await _get_user_id(authorization)
-    from collectors.tg_stats.parse import normalize_channel
+    user_id = await _get_user_id(authorization)
+    from collectors.tg_stats.parse import is_valid_channel, normalize_channel
     from services.tg_stats import latest_per_post
 
-    since_dt = _parse_since_or_400(since)
+    # post_ids без since означает «найди вот эти посты», а не «за неделю».
+    since_dt = _parse_since_or_400(since, default_days=3650 if post_ids else 7)
     params = {
         "select": "channel,message_id,posted_at,captured_at,views,forwards,replies,reactions",
         "posted_at": f"gte.{since_dt.isoformat()}",
+        "order": "id.asc",  # стабильная Range-пагинация
     }
     if channel:
-        params["channel"] = f"eq.{normalize_channel(channel)}"
+        chan = normalize_channel(channel)
+        if not is_valid_channel(chan):
+            raise HTTPException(status_code=400, detail=f"Bad channel name: {channel!r}")
+        params["channel"] = f"eq.{chan}"
 
     try:
         rows = latest_per_post(await _tg_fetch_all("tg_post_stats", params))
 
         # Привязка к постам Publisher: channel -> account_id -> platform_post_id.
+        # Оба запроса скоуплены по user_id: чужие аккаунты/посты в связку не
+        # попадают и наружу не утекают (метрики каналов глобальные, id — нет).
         accounts = await _tg_fetch_all(
             "publisher_accounts",
-            {"select": "id,channel_id", "platform": "eq.telegram"},
+            {
+                "select": "id,channel_id",
+                "platform": "eq.telegram",
+                "user_id": f"eq.{user_id}",
+                "order": "id.asc",
+            },
         )
         accounts_by_channel: Dict[str, List[str]] = {}
         for acc in accounts:
@@ -270,14 +297,16 @@ async def tg_post_stats(
                 {
                     "select": "id,account_id,platform_post_id",
                     "platform": "eq.telegram",
+                    "user_id": f"eq.{user_id}",
                     "account_id": f"in.({','.join(account_ids)})",
                     "platform_post_id": "not.is.null",
+                    "order": "id.asc",
                 },
             )
             for p in pub_posts:
                 post_by_account_msg[(p["account_id"], str(p["platform_post_id"]))] = p["id"]
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+    except httpx.HTTPError as e:
+        raise _tg_upstream_502(e)
 
     result = []
     for row in rows:
