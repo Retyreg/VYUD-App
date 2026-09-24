@@ -1,0 +1,4 @@
+# Зависимости сборщика TG-статистики (collectors/tg_stats). Ставятся вручную
+# в тот же venv, что и API — scripts/deploy.sh ставит только requirements.txt:
+#   sudo -u deploy venv/bin/pip install -r requirements-tgstats.txt
+telethon>=1.36,<2
