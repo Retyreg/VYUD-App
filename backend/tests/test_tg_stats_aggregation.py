@@ -10,6 +10,7 @@ from collectors.tg_stats.parse import (
     parse_channels,
     sum_reactions,
 )
+import services.tg_stats as tg_stats
 from services.tg_stats import (
     aggregate_channels,
     freshness,
@@ -176,24 +177,21 @@ def test_aggregate_channels_posts_without_snapshots():
 
 # ─── freshness ───────────────────────────────────────────────────────────────
 
-def test_freshness_fresh_and_stale():
-    # freshness() measures age against the REAL clock, so these snapshots must
-    # be built from datetime.now() — the fixed NOW above turns into a time bomb
-    # (a "fresh" snapshot pinned to NOW goes stale 24h after that date).
-    real_now = datetime.now(timezone.utc)
+def test_freshness_fresh_and_stale(monkeypatch):
+    # freshness() сравнивает captured_at с реальным now(); без заморозки времени
+    # тест протухает через 24 часа после NOW (снимок "0 дней назад" становится stale).
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
 
-    def real_snap(days_ago):
-        return {
-            "channel": "vyud_ai",
-            "captured_at": _iso(real_now - timedelta(days=days_ago)),
-            "subscribers": 1,
-        }
+    monkeypatch.setattr(tg_stats, "datetime", _FrozenDatetime)
 
-    fresh = freshness([real_snap(0)])
+    fresh = freshness([snap("vyud_ai", 0, 1)])
     assert fresh["ok"] is True and fresh["stale"] is False
-    assert fresh["channels"]["vyud_ai"] == _iso(real_now)
+    assert fresh["channels"]["vyud_ai"] == _iso(NOW)
 
-    stale = freshness([real_snap(2)])
+    stale = freshness([snap("vyud_ai", 2, 1)])
     assert stale["ok"] is False and stale["stale"] is True
     assert "vyud-tg-stats" in stale["warning"]
 
