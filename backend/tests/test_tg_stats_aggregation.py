@@ -10,6 +10,7 @@ from collectors.tg_stats.parse import (
     parse_channels,
     sum_reactions,
 )
+import services.tg_stats as tg_stats
 from services.tg_stats import (
     aggregate_channels,
     freshness,
@@ -176,7 +177,16 @@ def test_aggregate_channels_posts_without_snapshots():
 
 # ─── freshness ───────────────────────────────────────────────────────────────
 
-def test_freshness_fresh_and_stale():
+def test_freshness_fresh_and_stale(monkeypatch):
+    # freshness() сравнивает captured_at с реальным now(); без заморозки времени
+    # тест протухает через 24 часа после NOW (снимок "0 дней назад" становится stale).
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(tg_stats, "datetime", _FrozenDatetime)
+
     fresh = freshness([snap("vyud_ai", 0, 1)])
     assert fresh["ok"] is True and fresh["stale"] is False
     assert fresh["channels"]["vyud_ai"] == _iso(NOW)
