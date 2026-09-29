@@ -72,6 +72,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="VYUD Publisher API", version="2.1.0", lifespan=lifespan)
 
+# Backstop so any unhandled exception returns a generic body (not a raw
+# str(e)/traceback) while the full error is logged server-side.
+from errors import register_exception_handlers  # noqa: E402
+
+register_exception_handlers(app)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
