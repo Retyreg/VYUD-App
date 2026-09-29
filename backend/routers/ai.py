@@ -624,6 +624,9 @@ async def generate_image_endpoint(
         await _refund(request, charge)
         raise
     except ValueError as e:
+        # Client-safe by contract: every ValueError generate_image raises
+        # carries a fixed, curated message (OpenRouterImageError for upstream/
+        # response failures); diagnostic detail stays in the server log only.
         await _refund(request, charge)
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
