@@ -16,6 +16,8 @@ from payments.auth import get_current_user_id
 from payments.credits_config import CREDIT_COSTS, monetization_enabled
 from payments.deps import _packages_payload
 
+from errors import INTERNAL_ERROR_DETAIL
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -401,15 +403,16 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
             **meta,
         }
     except AllProvidersFailedError as e:
+        logger.error("All AI providers failed: %s", e)
         raise HTTPException(
             status_code=503,
-            detail=f"Все AI провайдеры недоступны. Проверьте баланс и ключи. Детали: {str(e)[:300]}"
+            detail="Все AI провайдеры недоступны. Проверьте баланс и ключи.",
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("AI generation error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 async def _fetch_content_plan_prompt() -> str:
@@ -541,15 +544,16 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
             **plan_meta,
         }
     except AllProvidersFailedError as e:
+        logger.error("All AI providers failed: %s", e)
         raise HTTPException(
             status_code=503,
-            detail=f"Все AI провайдеры недоступны. Проверьте баланс и ключи. Детали: {str(e)[:300]}"
+            detail="Все AI провайдеры недоступны. Проверьте баланс и ключи.",
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("Content plan generation error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 class GenerateImageRequest(BaseModel):
@@ -670,15 +674,16 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
             **meta,
         }
     except AllProvidersFailedError as e:
+        logger.error("All AI providers failed: %s", e)
         raise HTTPException(
             status_code=503,
-            detail=f"Все AI провайдеры недоступны: {str(e)[:300]}"
+            detail="Все AI провайдеры недоступны. Попробуйте позже.",
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("Refine error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/expand-plan-item")
@@ -746,15 +751,16 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
             **meta,
         }
     except AllProvidersFailedError as e:
+        logger.error("All AI providers failed: %s", e)
         raise HTTPException(
             status_code=503,
-            detail=f"Все AI провайдеры недоступны: {str(e)[:300]}"
+            detail="Все AI провайдеры недоступны. Попробуйте позже.",
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error("Expand plan item error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 async def _fetch_system_post_prompt(platform: str, goal: str) -> str:

@@ -18,6 +18,8 @@ from services.media_urls import is_own_media_url
 # при публикации должны быть одной и той же, иначе они разъедутся.
 from services.providers.blog import SLUG_RE as BLOG_SLUG_RE
 
+from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -194,10 +196,10 @@ async def list_posts(
         return resp.json()
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error listing posts: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error listing posts: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 async def _assert_account_owned(account_id: str, user_id: str) -> None:
@@ -265,10 +267,10 @@ async def create_post(
         return data[0] if isinstance(data, list) else data
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error creating post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error creating post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.get("/stats", response_model=Dict[str, Any])
@@ -307,10 +309,10 @@ async def post_stats(authorization: Optional[str] = Header(None)):
                     break
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error fetching post stats: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error fetching post stats: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
     counts: Dict[str, int] = {}
     failed_by_account: Dict[str, int] = {}
@@ -388,10 +390,10 @@ async def bulk_archive(body: BulkArchive, authorization: Optional[str] = Header(
         raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error bulk-archiving posts: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error bulk-archiving posts: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/{post_id}/publish", response_model=Dict[str, Any])
@@ -428,10 +430,10 @@ async def publish_post(post_id: str, authorization: Optional[str] = Header(None)
         raise HTTPException(status_code=404, detail=str(e))
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error publishing post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error publishing post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.get("/{post_id}", response_model=Dict[str, Any])
@@ -456,10 +458,10 @@ async def get_post(
         raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error fetching post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error fetching post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.patch("/{post_id}", response_model=Dict[str, Any])
@@ -529,10 +531,10 @@ async def update_post(
         raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error updating post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error updating post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/{post_id}/draft", response_model=Dict[str, Any])
@@ -583,10 +585,10 @@ async def revert_to_draft(
         raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error reverting post to draft: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error reverting post to draft: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/{post_id}/archive", response_model=Dict[str, Any])
@@ -630,10 +632,10 @@ async def archive_post(
         raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error archiving post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error archiving post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.delete("/{post_id}", status_code=204)
@@ -673,7 +675,7 @@ async def delete_post(
         raise
     except httpx.HTTPStatusError as e:
         logger.error("Supabase error deleting post: %s", e.response.text)
-        raise HTTPException(status_code=e.response.status_code, detail=e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
     except Exception as e:
         logger.error("Error deleting post: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)

@@ -13,6 +13,8 @@ from fastapi import APIRouter, Header, HTTPException, UploadFile, File
 from routers.api_keys import _get_user_id
 from services.media_urls import MEDIA_BUCKET
 
+from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -62,7 +64,7 @@ async def _store(data: bytes, filename: str, content_type: str) -> str:
 
     if not resp.is_success:
         logger.error("Storage upload failed: %s %s", resp.status_code, resp.text)
-        raise HTTPException(status_code=502, detail=f"Storage error: {resp.text}")
+        raise HTTPException(status_code=502, detail=UPSTREAM_ERROR_DETAIL)
 
     return f"{SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{filename}"
 
@@ -93,7 +95,7 @@ async def upload_media(
         raise
     except Exception as e:
         logger.error("Media upload error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/upload-document")
@@ -134,4 +136,4 @@ async def upload_document(
         raise
     except Exception as e:
         logger.error("Document upload error: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
