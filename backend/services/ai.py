@@ -8,6 +8,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from errors import (
+    IMAGE_CONTENT_POLICY_DETAIL,
+    IMAGE_GENERATION_ERROR_DETAIL,
+    IMAGE_PROVIDER_QUOTA_DETAIL,
+)
+
 logger = logging.getLogger(__name__)
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
@@ -489,8 +495,12 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
                 detail = resp.json().get("error", {}).get("message") or detail
             except Exception:
                 pass
+            # The full upstream body goes to the log ONLY. The ValueError text
+            # becomes the HTTP 400 detail in routers/ai.py, so it must be one
+            # of the client-safe messages (PR #84: raw provider errors can
+            # carry key fragments, URLs and internals).
             logger.error("OpenRouter image generation failed: HTTP %s — %s", resp.status_code, detail)
-            raise ValueError(f"OpenRouter error ({resp.status_code}): {detail}")
+            raise ValueError(_image_error_client_detail(resp.status_code, detail))
 
         body = resp.json()
         data = body.get("data")
@@ -513,6 +523,24 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
         # actual bytes instead of guessing from the request.
         content_type = item.get("media_type") or _sniff_image_content_type(image_bytes)
         return image_bytes, content_type
+
+
+def _image_error_client_detail(status_code: int, detail: str) -> str:
+    """Map an OpenRouter image failure to a client-safe message.
+
+    402 / "insufficient credits" is our OpenRouter balance running dry;
+    403 / moderation wording is the model rejecting the prompt. Both are
+    worth telling the user apart. Everything else — including anything
+    unrecognized — collapses to the generic message.
+    """
+    lowered = (detail or "").lower()
+    if status_code == 402 or "insufficient credits" in lowered:
+        return IMAGE_PROVIDER_QUOTA_DETAIL
+    if status_code == 403 or any(
+        kw in lowered for kw in ("moderation", "flagged", "content policy", "safety")
+    ):
+        return IMAGE_CONTENT_POLICY_DETAIL
+    return IMAGE_GENERATION_ERROR_DETAIL
 
 
 def _sniff_image_content_type(data: bytes) -> str:

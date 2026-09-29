@@ -17,6 +17,11 @@ import base64
 import pytest
 
 import services.ai as ai
+from errors import (
+    IMAGE_CONTENT_POLICY_DETAIL,
+    IMAGE_GENERATION_ERROR_DETAIL,
+    IMAGE_PROVIDER_QUOTA_DETAIL,
+)
 
 
 class _FakeResponse:
@@ -143,13 +148,53 @@ def test_generate_image_no_key_raises(monkeypatch):
         _run(ai.generate_image("prompt"))
 
 
-def test_generate_image_http_error_raises_with_detail(monkeypatch):
+def test_generate_image_http_error_is_client_safe_but_logged(monkeypatch, caplog):
+    """The raw OpenRouter error body must reach the LOG, never the ValueError
+    (its text becomes the HTTP 400 detail in routers/ai.py — PR #84)."""
     monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
-    fake = _FakeClient(_FakeResponse(402, {"error": {"message": "insufficient credits"}}))
+    leaky = "Provider returned error: key sk-or-v1-abc123 rejected at https://openrouter.ai/api/v1/images"
+    fake = _FakeClient(_FakeResponse(500, {"error": {"message": leaky}}))
     monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
 
-    with pytest.raises(ValueError, match="insufficient credits"):
+    with caplog.at_level("ERROR"):
+        with pytest.raises(ValueError) as excinfo:
+            _run(ai.generate_image("prompt"))
+
+    assert str(excinfo.value) == IMAGE_GENERATION_ERROR_DETAIL
+    assert "sk-or-v1" not in str(excinfo.value)
+    assert "openrouter.ai" not in str(excinfo.value)
+    # Full upstream detail is preserved server-side for debugging.
+    assert leaky in caplog.text
+    assert "500" in caplog.text
+
+
+def test_generate_image_insufficient_credits_stays_distinguishable(monkeypatch):
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    fake = _FakeClient(
+        _FakeResponse(402, {"error": {"message": "Insufficient credits: account balance $0.00"}})
+    )
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    with pytest.raises(ValueError) as excinfo:
         _run(ai.generate_image("prompt"))
+
+    assert str(excinfo.value) == IMAGE_PROVIDER_QUOTA_DETAIL
+    assert "$0.00" not in str(excinfo.value)
+
+
+def test_generate_image_moderation_stays_distinguishable(monkeypatch):
+    # OpenRouter moderation rejections come back as 403 with a "flagged"
+    # message; either signal alone must map to the content-policy detail.
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    fake = _FakeClient(
+        _FakeResponse(403, {"error": {"message": "Your input was flagged by moderation"}})
+    )
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    with pytest.raises(ValueError) as excinfo:
+        _run(ai.generate_image("prompt"))
+
+    assert str(excinfo.value) == IMAGE_CONTENT_POLICY_DETAIL
 
 
 def test_generate_image_empty_data_raises(monkeypatch):

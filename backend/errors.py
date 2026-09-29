@@ -28,6 +28,17 @@ logger = logging.getLogger(__name__)
 INTERNAL_ERROR_DETAIL = "Внутренняя ошибка сервера. Попробуйте позже."
 UPSTREAM_ERROR_DETAIL = "Сервис временно недоступен. Попробуйте позже."
 
+# Image generation (OpenRouter). Only the two user-actionable upstream
+# failures stay distinguishable; every other upstream error collapses into
+# the generic message so no raw provider text reaches the client.
+IMAGE_GENERATION_ERROR_DETAIL = "Не удалось сгенерировать изображение. Попробуйте позже."
+IMAGE_CONTENT_POLICY_DETAIL = (
+    "Модель отклонила запрос по политике контента. Переформулируйте промт."
+)
+IMAGE_PROVIDER_QUOTA_DETAIL = (
+    "Генерация изображений временно недоступна: исчерпан лимит провайдера. Попробуйте позже."
+)
+
 
 def register_exception_handlers(app: FastAPI) -> None:
     """Install a catch-all handler for exceptions that escape a route.
