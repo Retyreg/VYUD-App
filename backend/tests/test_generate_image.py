@@ -175,6 +175,7 @@ def test_generate_image_moderation_error_stays_actionable(monkeypatch):
     with pytest.raises(ai.OpenRouterImageError, match="модерацией") as ei:
         _run(ai.generate_image("prompt"))
     assert "flagged" not in str(ei.value)
+    assert "graphic-violence" not in str(ei.value)
 
 
 def test_generate_image_provider_credits_exhausted_stays_actionable(monkeypatch):
@@ -190,7 +191,6 @@ def test_generate_image_provider_credits_exhausted_stays_actionable(monkeypatch)
         _run(ai.generate_image("prompt"))
     assert "sk-or-v1" not in str(ei.value)
     assert "$0.00" not in str(ei.value)
-    assert "graphic-violence" not in str(ei.value)
 
 
 def test_generate_image_empty_data_raises(monkeypatch):
