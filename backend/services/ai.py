@@ -476,10 +476,15 @@ def _image_error_message(status: int, detail: str) -> str:
     """Curated, client-safe message for an OpenRouter image API failure.
 
     Fixed strings only — never interpolate ``detail`` (the raw upstream text)
-    into the result. The moderation case stays distinguishable because it's the
-    one failure the user can fix themselves (by rewording the prompt).
+    into the result. Moderation stays distinguishable because it's the one
+    failure the user can fix themselves (by rewording the prompt); exhausted
+    OpenRouter credits stay distinguishable because "try again later" is a lie
+    there — it needs the operator to top up, and the message should say the
+    outage is on our side.
     """
     d = str(detail or "").lower()
+    if status == 402 or "insufficient credits" in d:
+        return "Генерация изображений временно недоступна: исчерпан лимит провайдера."
     # Moderation refusals come back as 4xx; don't let a 5xx that merely
     # mentions "safety" send the user off to reword a fine prompt.
     if status in (400, 403, 422) and any(
