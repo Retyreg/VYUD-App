@@ -462,6 +462,35 @@ _MODEL_SUPPORTED_PARAMS: Dict[str, set] = {
 }
 
 
+class OpenRouterImageError(ValueError):
+    """Image-generation failure whose ``str()`` is client-safe.
+
+    The route maps ``ValueError`` → HTTP 400 ``detail=str(e)``, so whatever is
+    raised here reaches the client verbatim. Raw upstream bodies (OpenRouter's
+    error text) must stay in the server log only — this type carries a curated
+    message while keeping the route's ValueError contract unchanged.
+    """
+
+
+def _image_error_message(status: int, detail: str) -> str:
+    """Curated, client-safe message for an OpenRouter image API failure.
+
+    Fixed strings only — never interpolate ``detail`` (the raw upstream text)
+    into the result. The moderation case stays distinguishable because it's the
+    one failure the user can fix themselves (by rewording the prompt).
+    """
+    d = str(detail or "").lower()
+    # Moderation refusals come back as 4xx; don't let a 5xx that merely
+    # mentions "safety" send the user off to reword a fine prompt.
+    if status in (400, 403, 422) and any(
+        k in d for k in ("moderation", "flagged", "content policy", "safety")
+    ):
+        return "Запрос отклонён модерацией провайдера — переформулируйте промт."
+    if status == 429:
+        return "Провайдер генерации изображений перегружен. Попробуйте позже."
+    return "Генерация изображения не удалась. Попробуйте позже."
+
+
 async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes, str]:
     """Generate an image via OpenRouter and return (image_bytes, content_type)."""
     if not OPENROUTER_API_KEY:
@@ -473,8 +502,9 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
     }
     payload: Dict[str, Any] = {"model": OPENROUTER_IMAGE_MODEL, "prompt": prompt, "n": 1}
     # Unrecognized OPENROUTER_IMAGE_MODEL overrides: send both and let
-    # OpenRouter's error message say which one it didn't like, rather than
-    # silently dropping a param the operator may be relying on.
+    # OpenRouter's error message say which one it didn't like (the operator
+    # reads it in the server log), rather than silently dropping a param the
+    # operator may be relying on.
     supported = _MODEL_SUPPORTED_PARAMS.get(OPENROUTER_IMAGE_MODEL, {"aspect_ratio", "output_format"})
     if "aspect_ratio" in supported:
         payload["aspect_ratio"] = aspect_ratio
@@ -490,21 +520,31 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
             except Exception:
                 pass
             logger.error("OpenRouter image generation failed: HTTP %s — %s", resp.status_code, detail)
-            raise ValueError(f"OpenRouter error ({resp.status_code}): {detail}")
+            raise OpenRouterImageError(_image_error_message(resp.status_code, detail))
 
-        body = resp.json()
+        # Every failure below raises OpenRouterImageError with a fixed string:
+        # str(e) of anything raised here reaches the client (route contract),
+        # so the diagnostic detail goes to the log, never the message.
+        try:
+            body = resp.json()
+        except ValueError:
+            logger.error("OpenRouter image response is not JSON: %.500s", resp.text)
+            raise OpenRouterImageError(_image_error_message(200, ""))
         data = body.get("data")
         if not data or not isinstance(data, list):
-            raise ValueError("OpenRouter error: empty output")
+            logger.error("OpenRouter image response had empty output: %.500s", resp.text)
+            raise OpenRouterImageError(_image_error_message(200, ""))
 
         item = data[0]
         b64 = item.get("b64_json")
         if not b64:
-            raise ValueError("OpenRouter error: no b64_json in response")
+            logger.error("OpenRouter image response has no b64_json: keys=%s", sorted(item))
+            raise OpenRouterImageError(_image_error_message(200, ""))
         try:
             image_bytes = base64.b64decode(b64, validate=True)
         except Exception as exc:
-            raise ValueError(f"OpenRouter error: malformed base64 image data ({exc})")
+            logger.error("OpenRouter image b64_json is malformed base64: %s", exc)
+            raise OpenRouterImageError(_image_error_message(200, ""))
 
         # `media_type` is only included for non-default/vector output (e.g.
         # SVG); default raster output omits it — and since output_format
