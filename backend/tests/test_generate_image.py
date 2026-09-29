@@ -143,13 +143,42 @@ def test_generate_image_no_key_raises(monkeypatch):
         _run(ai.generate_image("prompt"))
 
 
-def test_generate_image_http_error_raises_with_detail(monkeypatch):
+def test_generate_image_http_error_is_sanitized(monkeypatch, caplog):
+    """The route returns str(e) of this ValueError to the client, so the raw
+    OpenRouter error body must NOT be in it — it goes to the server log only."""
+    import logging
+
     monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
-    fake = _FakeClient(_FakeResponse(402, {"error": {"message": "insufficient credits"}}))
+    leaky = "insufficient credits on key sk-or-v1-abc123 (org acme-internal)"
+    fake = _FakeClient(_FakeResponse(402, {"error": {"message": leaky}}))
     monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
 
-    with pytest.raises(ValueError, match="insufficient credits"):
+    with caplog.at_level(logging.ERROR, logger="services.ai"):
+        with pytest.raises(ai.OpenRouterImageError) as ei:
+            _run(ai.generate_image("prompt"))
+
+    msg = str(ei.value)
+    for fragment in ("insufficient credits", "sk-or-v1-abc123", "acme-internal", "402"):
+        assert fragment not in msg, f"leaked {fragment!r} into client message: {msg}"
+    assert leaky in caplog.text  # full upstream detail still reaches the log
+
+
+def test_generate_image_moderation_error_stays_actionable(monkeypatch):
+    """Moderation refusals are the one upstream failure the user can fix
+    (reword the prompt) — the client message says so, still without echoing
+    the provider's own text."""
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    upstream = "Your input was flagged by moderation (category: graphic-violence)"
+    fake = _FakeClient(_FakeResponse(403, {"error": {"message": upstream}}))
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    with pytest.raises(ai.OpenRouterImageError, match="модерацией"):
         _run(ai.generate_image("prompt"))
+
+    with pytest.raises(ai.OpenRouterImageError) as ei:
+        _run(ai.generate_image("prompt"))
+    assert "flagged" not in str(ei.value)
+    assert "graphic-violence" not in str(ei.value)
 
 
 def test_generate_image_empty_data_raises(monkeypatch):

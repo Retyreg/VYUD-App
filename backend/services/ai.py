@@ -462,6 +462,31 @@ _MODEL_SUPPORTED_PARAMS: Dict[str, set] = {
 }
 
 
+class OpenRouterImageError(ValueError):
+    """Image-generation failure whose ``str()`` is client-safe.
+
+    The route maps ``ValueError`` → HTTP 400 ``detail=str(e)``, so whatever is
+    raised here reaches the client verbatim. Raw upstream bodies (OpenRouter's
+    error text) must stay in the server log only — this type carries a curated
+    message while keeping the route's ValueError contract unchanged.
+    """
+
+
+def _image_error_message(status: int, detail: str) -> str:
+    """Curated, client-safe message for an OpenRouter image API failure.
+
+    Fixed strings only — never interpolate ``detail`` (the raw upstream text)
+    into the result. The moderation case stays distinguishable because it's the
+    one failure the user can fix themselves (by rewording the prompt).
+    """
+    d = (detail or "").lower()
+    if any(k in d for k in ("moderation", "flagged", "content policy", "safety")):
+        return "Запрос отклонён модерацией провайдера — переформулируйте промт."
+    if status == 429:
+        return "Провайдер генерации изображений перегружен. Попробуйте позже."
+    return "Генерация изображения не удалась. Попробуйте позже."
+
+
 async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes, str]:
     """Generate an image via OpenRouter and return (image_bytes, content_type)."""
     if not OPENROUTER_API_KEY:
@@ -473,8 +498,9 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
     }
     payload: Dict[str, Any] = {"model": OPENROUTER_IMAGE_MODEL, "prompt": prompt, "n": 1}
     # Unrecognized OPENROUTER_IMAGE_MODEL overrides: send both and let
-    # OpenRouter's error message say which one it didn't like, rather than
-    # silently dropping a param the operator may be relying on.
+    # OpenRouter's error message say which one it didn't like (the operator
+    # reads it in the server log), rather than silently dropping a param the
+    # operator may be relying on.
     supported = _MODEL_SUPPORTED_PARAMS.get(OPENROUTER_IMAGE_MODEL, {"aspect_ratio", "output_format"})
     if "aspect_ratio" in supported:
         payload["aspect_ratio"] = aspect_ratio
@@ -490,7 +516,7 @@ async def generate_image(prompt: str, aspect_ratio: str = "1:1") -> Tuple[bytes,
             except Exception:
                 pass
             logger.error("OpenRouter image generation failed: HTTP %s — %s", resp.status_code, detail)
-            raise ValueError(f"OpenRouter error ({resp.status_code}): {detail}")
+            raise OpenRouterImageError(_image_error_message(resp.status_code, detail))
 
         body = resp.json()
         data = body.get("data")
