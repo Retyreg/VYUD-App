@@ -221,3 +221,86 @@ def test_tgstat_error_logs_no_token(monkeypatch, caplog):
     assert token not in resp.text
     assert token not in caplog.text
     assert "RuntimeError" in caplog.text  # the class name IS logged
+
+
+def test_domain_404_passes_backstop_on_real_app(monkeypatch):
+    """A domain 404 ('Post not found') raised inside a route reaches the
+    client intact through the real `main.app` with the backstop installed."""
+    import routers.posts as posts
+
+    async def _fake_user(_auth):
+        return "test-user"
+
+    class _EmptyRows:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, *args, **kwargs):
+            return httpx.Response(
+                status_code=200,
+                json=[],
+                request=httpx.Request("GET", "http://supabase.local/rest/v1/posts"),
+            )
+
+    monkeypatch.setattr(posts, "_get_user_id", _fake_user)
+    monkeypatch.setattr(posts.httpx, "AsyncClient", lambda *a, **k: _EmptyRows())
+
+    from main import app
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/api/posts/nonexistent-id", headers={"Authorization": "Bearer x"})
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Post not found"
+
+
+def test_generate_image_upstream_failure_end_to_end(client, credits, monkeypatch):
+    """The full leak sink on the real app: a leaky OpenRouter 500 must come
+    out of POST /api/ai/generate-image as a 400 with the curated generic
+    detail — and the up-front credit charge must be refunded."""
+    import services.ai as ai_service
+    from payments.credits_config import CREDIT_COSTS
+
+    monkeypatch.setenv("MONETIZATION_ENABLED", "1")
+
+    async def _uid(_auth):
+        return "test-user"
+
+    async def _keys(_auth):
+        return {}
+
+    monkeypatch.setattr("routers.ai.get_current_user_id", _uid)
+    monkeypatch.setattr("routers.ai.get_user_keys_for_request", _keys)
+    monkeypatch.setattr(ai_service, "OPENROUTER_API_KEY", "sk-or-test")
+
+    class _LeakyOpenRouter:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return httpx.Response(
+                status_code=500,
+                json={"error": {"message": "key sk-or-v1-abc123 rejected at https://openrouter.ai"}},
+                request=httpx.Request("POST", "https://openrouter.ai/api/v1/images"),
+            )
+
+    monkeypatch.setattr(ai_service.httpx, "AsyncClient", lambda *a, **k: _LeakyOpenRouter())
+
+    cost = CREDIT_COSTS["image"]
+    credits.balance = cost
+    resp = client.post("/api/ai/generate-image", json={"prompt": "a cat"})
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == ai_service._image_error_message(500, "")
+    assert "sk-or-v1" not in resp.text
+    assert "openrouter.ai" not in resp.text
+    # Charged up front, refunded on failure.
+    assert ("consume", "test-user", cost, "image") in credits.calls
+    assert ("add", "test-user", cost, "refund:image") in credits.calls
+    assert credits.balance == cost
