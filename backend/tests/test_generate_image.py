@@ -133,7 +133,7 @@ def test_generate_image_malformed_base64_raises(monkeypatch):
     fake = _FakeClient(_FakeResponse(200, {"data": [{"b64_json": "not!!valid**base64=="}]}))
     monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
 
-    with pytest.raises(ValueError, match="malformed base64"):
+    with pytest.raises(ai.OpenRouterImageError, match="не удалась"):
         _run(ai.generate_image("prompt"))
 
 
@@ -172,10 +172,7 @@ def test_generate_image_moderation_error_stays_actionable(monkeypatch):
     fake = _FakeClient(_FakeResponse(403, {"error": {"message": upstream}}))
     monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
 
-    with pytest.raises(ai.OpenRouterImageError, match="модерацией"):
-        _run(ai.generate_image("prompt"))
-
-    with pytest.raises(ai.OpenRouterImageError) as ei:
+    with pytest.raises(ai.OpenRouterImageError, match="модерацией") as ei:
         _run(ai.generate_image("prompt"))
     assert "flagged" not in str(ei.value)
     assert "graphic-violence" not in str(ei.value)
@@ -186,7 +183,7 @@ def test_generate_image_empty_data_raises(monkeypatch):
     fake = _FakeClient(_FakeResponse(200, {"data": []}))
     monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
 
-    with pytest.raises(ValueError, match="empty output"):
+    with pytest.raises(ai.OpenRouterImageError, match="не удалась"):
         _run(ai.generate_image("prompt"))
 
 
