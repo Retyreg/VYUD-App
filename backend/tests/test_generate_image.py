@@ -175,6 +175,21 @@ def test_generate_image_moderation_error_stays_actionable(monkeypatch):
     with pytest.raises(ai.OpenRouterImageError, match="модерацией") as ei:
         _run(ai.generate_image("prompt"))
     assert "flagged" not in str(ei.value)
+
+
+def test_generate_image_provider_credits_exhausted_stays_actionable(monkeypatch):
+    """Exhausted OpenRouter credits (402) are the other actionable case: the
+    outage is on our side and retrying won't help, so the message must be
+    distinguishable from the generic one — still without upstream text."""
+    monkeypatch.setattr(ai, "OPENROUTER_API_KEY", "sk-or-test")
+    upstream = "Insufficient credits: key sk-or-v1-abc123 balance $0.00"
+    fake = _FakeClient(_FakeResponse(402, {"error": {"message": upstream}}))
+    monkeypatch.setattr(ai.httpx, "AsyncClient", lambda *a, **k: fake)
+
+    with pytest.raises(ai.OpenRouterImageError, match="исчерпан лимит") as ei:
+        _run(ai.generate_image("prompt"))
+    assert "sk-or-v1" not in str(ei.value)
+    assert "$0.00" not in str(ei.value)
     assert "graphic-violence" not in str(ei.value)
 
 

@@ -16,7 +16,7 @@ from payments.auth import get_current_user_id
 from payments.credits_config import CREDIT_COSTS, monetization_enabled
 from payments.deps import _packages_payload
 
-from errors import INTERNAL_ERROR_DETAIL
+from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -614,7 +614,7 @@ async def generate_image_endpoint(
             )
         if not up_resp.is_success:
             logger.error("OpenRouter image storage upload failed: %s %s", up_resp.status_code, up_resp.text)
-            raise HTTPException(status_code=502, detail="Image storage failed")
+            raise HTTPException(status_code=502, detail=UPSTREAM_ERROR_DETAIL)
 
         permanent_url = f"{SUPABASE_URL}/storage/v1/object/public/{bucket}/{filename}"
         logger.info("OpenRouter image persisted: %s (%d bytes)", filename, len(img_bytes))
@@ -632,7 +632,7 @@ async def generate_image_endpoint(
     except Exception as e:
         await _refund(request, charge)
         logger.error("Image generation error: %s", e)
-        raise HTTPException(status_code=500, detail="Image generation failed")
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
 @router.post("/refine-post")
