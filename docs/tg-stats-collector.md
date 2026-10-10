@@ -100,8 +100,15 @@ ssh aistack-root 'sudo -u deploy bash -c "set -a; . /home/deploy/apps/publisher_
 ssh aistack-root 'systemctl start vyud-tg-stats.service && journalctl -u vyud-tg-stats -n 20 --no-pager && systemctl list-timers vyud-tg-stats.timer --no-pager'
 ```
 
-До шагов 1–4 таймер можно держать включённым: без `TG_API_ID`/сессии сборщик
-выходит с кодом 0 и предупреждением «ещё не настроен», алертов не сыплет.
+Без `TG_API_ID`/`TG_API_HASH` или файла сессии сборщик выходит с кодом **78**
+и ошибкой «Сборщик не настроен» — юнит получает `Result=exit-code`, и
+`scheduled_jobs_status` поднимает алерт. Не включай таймер, пока не пройдены
+шаги 1–4.
+
+> Раньше в этом случае был код 0 «чтобы не сыпать алертами». Итог (октябрь
+> 2026): таймер две недели «успешно» отрабатывал, а в `tg_channel_snapshots` и
+> `tg_post_stats` не было ни одной строки — сборщик просто ни разу не был
+> настроен. Тихий успех без записей хуже громкого падения.
 
 ## Эксплуатация
 
@@ -109,6 +116,10 @@ ssh aistack-root 'systemctl start vyud-tg-stats.service && journalctl -u vyud-tg
   последнего успешного замера; при паузе больше 24 часов там warning.
   То же руками: `GET /api/analytics/tg/status`.
 - **Журнал**: `ssh aistack-root 'journalctl -u vyud-tg-stats -n 50 --no-pager'`.
+- **Коды выхода**: `0` — записан хотя бы один канал; `1` — настроено, но сбор
+  не удался (сессия, все каналы с ошибками, FloodWait); `78` — не настроено
+  (нет ключей или `.session`). Код виден в `systemctl status vyud-tg-stats`
+  и в `scheduled_jobs_status`.
 - **Умершая сессия** (`AuthKeyUnregistered` и родня): сборщик выходит с кодом 1
   с текстом «нужен новый логин», таймер показывает `Result=failure`,
   `vyud_health.tg_stats` через сутки станет stale. Лечение — повторить шаг 4.

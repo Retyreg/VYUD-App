@@ -133,7 +133,16 @@ def test_long_floodwait_aborts_immediately(fake_telethon, configured_env, monkey
     assert time.monotonic() - start < 5  # не пересиживали 100000 секунд
 
 
-def test_not_configured_exits_zero(monkeypatch):
+def test_not_configured_is_loud_failure(monkeypatch):
     monkeypatch.delenv("TG_API_ID", raising=False)
     monkeypatch.delenv("TG_API_HASH", raising=False)
-    assert collector.main(["--dry-run"]) == 0
+    # Не 0: иначе юнит «успешен», а в БД ни одной записи (инцидент 2026-10).
+    assert collector.main([]) == collector.EXIT_NOT_CONFIGURED
+    assert collector.main(["--dry-run"]) == collector.EXIT_NOT_CONFIGURED
+
+
+def test_missing_session_file_is_loud_failure(monkeypatch, tmp_path):
+    monkeypatch.setenv("TG_API_ID", "12345")
+    monkeypatch.setenv("TG_API_HASH", "hash")
+    monkeypatch.setenv("TG_STATS_SESSION", str(tmp_path / "absent.session"))
+    assert collector.main([]) == collector.EXIT_NOT_CONFIGURED
