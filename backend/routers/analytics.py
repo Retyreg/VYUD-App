@@ -237,6 +237,42 @@ async def tg_channel_stats(
     }
 
 
+# ─── Статистика каналов Дзена (сборщик collectors/dzen_stats) ────────────────
+#
+# В отличие от TG, выдача скоупится по пользователю: замеры привязаны к
+# publisher_accounts.account_id, и чужие каналы вызывающий не видит.
+
+
+@router.get("/dzen/channels")
+async def dzen_channel_stats(since: Optional[str] = None, authorization: Optional[str] = Header(None)):
+    """Подписчики и просмотры каналов Дзена вызывающего за период (по умолчанию 7 дней)."""
+    user_id = await _get_user_id(authorization)
+    from services.dzen_stats import aggregate
+
+    since_dt = _parse_since_or_400(since)
+    try:
+        accounts = await _tg_fetch_all(
+            "publisher_accounts",
+            {"user_id": f"eq.{user_id}", "platform": "eq.dzen", "select": "id,name,config", "order": "id.asc"},
+        )
+        rows: List[Dict[str, Any]] = []
+        if accounts:
+            ids = ",".join(str(a["id"]) for a in accounts)
+            rows = await _tg_fetch_all(
+                "vyud_dzen_channel_stats",
+                {
+                    "account_id": f"in.({ids})",
+                    "captured_at": f"gte.{since_dt.isoformat()}",
+                    "select": "account_id,captured_at,subscribers,views,publications_seen,source",
+                    "order": "captured_at.asc,id.asc",
+                },
+            )
+    except httpx.HTTPError as e:
+        logger.error("Dzen stats: Supabase fetch failed: %s", e)
+        raise HTTPException(status_code=502, detail="Upstream error fetching Dzen stats")
+    return {"since": since_dt.isoformat(), "channels": aggregate(accounts, rows)}
+
+
 @router.get("/tg/posts")
 async def tg_post_stats(
     since: Optional[str] = None,

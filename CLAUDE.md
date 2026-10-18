@@ -25,6 +25,7 @@
 - ✅ Instagram (Graph API, business-аккаунты) — работает
 - ✅ X / Twitter (OAuth 2.0) — работает
 - ✅ OK.ru (Odnoklassniki) — код в проде, ждёт заполнения `OK_APP_*` в prod `.env`
+- 🟡 Дзен — RSS-лента, которую забирает сам Дзен (без логина в Дзен-Студию) + сборщик статистики канала; ждёт миграции `2026-10-18_dzen.sql` и деплоя, см. [`docs/dzen-integration.md`](docs/dzen-integration.md)
 
 ### Конкурентное преимущество vs Postiz/Buffer
 1. **Мультимодельный AI** — 22 модели, 6 провайдеров (Anthropic, OpenAI, Google, Groq, HuggingFace, OpenRouter)

@@ -1,4 +1,4 @@
-"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X / OK / blog publishing accounts.
+"""Accounts router — manage Telegram / LinkedIn / VK / Instagram / X / OK / blog / dzen publishing accounts.
 
 IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 """
@@ -6,6 +6,7 @@ IMPORTANT: Uses SUPABASE_SERVICE_KEY (not anon key) to bypass RLS.
 import asyncio
 import logging
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +35,10 @@ SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
 # Ре-экспорт из провайдера: список локалей блога должен жить в одном месте,
 # иначе валидация в API и валидация при публикации разъедутся.
 from services.providers.blog import SUPPORTED_LOCALES as SUPPORTED_BLOG_LOCALES  # noqa: E402
+from collectors.dzen_stats.parse import normalize_channel_url as normalize_dzen_channel_url  # noqa: E402
+from routers.dzen import token_hash as dzen_token_hash  # noqa: E402
+from services.encryption import decrypt_or_plaintext  # noqa: E402
+from services.providers.dzen import feed_url as dzen_feed_url  # noqa: E402
 
 _VK_API = "https://api.vk.com/method"
 _VK_API_VERSION = "5.199"
@@ -151,6 +156,18 @@ class BlogAccount(BaseModel):
     site_url: str
     revalidate_secret: str
     default_locale: str = "en"
+
+
+class DzenAccount(BaseModel):
+    """Канал `dzen` — публикация через RSS-ленту, которую забирает Дзен.
+
+    Учётных данных Дзена у нас нет и не будет: «секрет» — это токен в URL
+    ленты, его выпускает сам Publisher. channel_url — публичный адрес канала
+    (https://dzen.ru/...), по нему сборщик снимает подписчиков и просмотры.
+    """
+
+    name: str
+    channel_url: str
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -727,6 +744,127 @@ async def add_blog_account(account: BlogAccount, authorization: Optional[str] = 
         raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
 
 
+def _new_dzen_feed_token() -> Dict[str, str]:
+    """Новый токен ленты: сам токен шифруется в `token`, хэш — для поиска.
+
+    Хэш, а не шифротекст, потому что ленту ищем по токену из URL, а Fernet
+    недетерминирован — одинаковый токен каждый раз шифруется по-разному.
+    """
+    token = secrets.token_urlsafe(32)
+    return {"token": token, "token_enc": encrypt(token), "hash": dzen_token_hash(token)}
+
+
+def _dzen_public(row: Dict[str, Any], token: str) -> Dict[str, Any]:
+    """Что отдаём наружу про Дзен-аккаунт: без шифротекста и хэша."""
+    return {
+        "id": row.get("id"),
+        "name": row.get("name"),
+        "platform": "dzen",
+        "channel_id": row.get("channel_id"),
+        "config": row.get("config"),
+        "feed_url": dzen_feed_url(token),
+    }
+
+
+@router.post("/dzen", response_model=Dict[str, Any], status_code=201)
+async def add_dzen_account(account: DzenAccount, authorization: Optional[str] = Header(None)):
+    """Подключить канал Дзена и выпустить для него RSS-ленту.
+
+    feed_url из ответа владелец вставляет в Дзен-Студии (Настройки →
+    импорт RSS) — это единственный ручной шаг, см. docs/dzen-integration.md.
+    """
+    channel_url = normalize_dzen_channel_url(account.channel_url)
+    if not channel_url:
+        raise HTTPException(
+            status_code=400,
+            detail="channel_url должен быть адресом канала Дзена: https://dzen.ru/<канал> или https://dzen.ru/id/<id>",
+        )
+    issued = _new_dzen_feed_token()
+    payload = {
+        "platform": "dzen",
+        "name": account.name,
+        "token": issued["token_enc"],
+        "feed_token_hash": issued["hash"],
+        "channel_id": channel_url,
+        "config": {"channel_url": channel_url},
+        "user_id": await _get_user_id(authorization),
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                json=payload,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        created = data[0] if isinstance(data, list) else data
+        await _check_one_account(created)
+        return _dzen_public(created, issued["token"])
+    except httpx.HTTPStatusError as e:
+        logger.error("Supabase error adding dzen account: %s", e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail=UPSTREAM_ERROR_DETAIL)
+    except Exception as e:
+        logger.error("Error adding dzen account: %s", e)
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL)
+
+
+async def _get_owned_dzen_account(account_id: str, user_id: str) -> Dict[str, Any]:
+    """Дзен-аккаунт вызывающего. Чужой, несуществующий и не-Дзен — один 404."""
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={
+                "id": f"eq.{account_id}",
+                "user_id": f"eq.{user_id}",
+                "platform": "eq.dzen",
+                "limit": "1",
+            },
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return rows[0]
+
+
+@router.get("/{account_id}/dzen-feed", response_model=Dict[str, Any])
+async def get_dzen_feed(account_id: str, authorization: Optional[str] = Header(None)):
+    """Показать URL ленты ещё раз (например, чтобы снова вставить в Дзен)."""
+    user_id = await _get_user_id(authorization)
+    row = await _get_owned_dzen_account(account_id, user_id)
+    token = decrypt_or_plaintext(row.get("token") or "")
+    # Токен могли подменить мимо rotate (старые строки, ручная правка в БД):
+    # показывать URL, который отвечает 404, хуже, чем честно сказать об этом.
+    if not token or dzen_token_hash(token) != row.get("feed_token_hash"):
+        raise HTTPException(
+            status_code=409,
+            detail="Лента аккаунта не выпущена или повреждена — выпусти новую: POST /api/accounts/{id}/dzen-feed/rotate",
+        )
+    return _dzen_public(row, token)
+
+
+@router.post("/{account_id}/dzen-feed/rotate", response_model=Dict[str, Any])
+async def rotate_dzen_feed(account_id: str, authorization: Optional[str] = Header(None)):
+    """Выпустить новый токен ленты. Старый URL сразу начинает отвечать 404.
+
+    После ротации новый URL нужно заново вставить в Дзен-Студии.
+    """
+    user_id = await _get_user_id(authorization)
+    row = await _get_owned_dzen_account(account_id, user_id)
+    issued = _new_dzen_feed_token()
+    async with httpx.AsyncClient() as client:
+        resp = await client.patch(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"id": f"eq.{account_id}", "user_id": f"eq.{user_id}", "platform": "eq.dzen"},
+            json={"token": issued["token_enc"], "feed_token_hash": issued["hash"]},
+        )
+    resp.raise_for_status()
+    return _dzen_public(row, issued["token"])
+
+
 @router.delete("/{account_id}", status_code=204)
 async def delete_account(account_id: str, authorization: Optional[str] = Header(None)):
     user_id = await _get_user_id(authorization)
@@ -758,12 +896,34 @@ class AccountUpdate(BaseModel):
     config: Optional[Dict[str, Any]] = None
 
 
+async def _reject_dzen_raw_update(account_id: str, user_id: str) -> None:
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"id": f"eq.{account_id}", "user_id": f"eq.{user_id}", "select": "platform", "limit": "1"},
+        )
+    resp.raise_for_status()
+    rows = resp.json()
+    if rows and rows[0].get("platform") == "dzen":
+        raise HTTPException(
+            status_code=400,
+            detail="У Дзен-аккаунта token и config напрямую не меняются: "
+                   "токен ленты — через /dzen-feed/rotate, адрес канала — пересозданием аккаунта",
+        )
+
+
 @router.patch("/{account_id}", response_model=Dict[str, Any])
 async def update_account(account_id: str, data: AccountUpdate, authorization: Optional[str] = Header(None)):
     user_id = await _get_user_id(authorization)
     payload = {k: v for k, v in data.model_dump().items() if v is not None}
     if not payload:
         raise HTTPException(status_code=400, detail="No fields to update")
+    if payload.get("token") or payload.get("config"):
+        # У Дзена token — это токен ленты в паре с feed_token_hash, а config
+        # хранит адрес канала для сборщика. Свободная правка разорвала бы пару
+        # (лента начнёт отвечать 404) или подсунула бы сборщику чужой хост.
+        await _reject_dzen_raw_update(account_id, user_id)
     # Encrypt a replacement token at rest, same as the connect endpoints.
     if payload.get("token"):
         payload["token"] = encrypt(payload["token"])
