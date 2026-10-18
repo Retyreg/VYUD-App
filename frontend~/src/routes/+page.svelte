@@ -57,6 +57,7 @@
 		x: 'bg-gray-900',
 		ok: 'bg-orange-500',
 		blog: 'bg-emerald-600',
+		dzen: 'bg-neutral-700',
 	};
 	const PLATFORM_LABELS: Record<string, string> = {
 		telegram: 'TG',
@@ -66,6 +67,7 @@
 		x: 'X',
 		ok: 'OK',
 		blog: 'Блог',
+		dzen: 'Дзен',
 	};
 
 	async function loadPosts() {

@@ -49,6 +49,13 @@
 	let igName = ''; let igToken = ''; let igUserId = '';
 	// Канал blog: OAuth нет, «учётные данные» — общий с сайтом секрет /api/revalidate.
 	let blogName = ''; let blogSiteUrl = ''; let blogSecret = ''; let blogLocale = 'ru';
+	// Канал dzen: учётных данных Дзена нет — Publisher сам выпускает RSS-ленту,
+	// её URL вставляется в Дзен-Студии. dzenFeed — карточка с URL на экране.
+	let dzenName = ''; let dzenChannelUrl = '';
+	let dzenFeed: { accountId: string; name: string; url: string } | null = null;
+	let dzenFeedLoadingId: string | null = null;
+	let confirmRotateId: string | null = null;
+	let feedCopied = false;
 	let xName = ''; let xToken = ''; let xUsername = '';
 	let okGid = '';
 	let okName = ''; let okAccessToken = ''; let okRefreshToken = ''; let okManualGid = '';
@@ -136,8 +143,8 @@
 
 	$: if (activeTab === 'aikeys' && apiKeys.length === 0 && !loadingKeys) loadApiKeys();
 
-	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID', x: 'Username', ok: 'Group ID (gid)', blog: 'Адрес сайта' };
-	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500', blog: 'bg-emerald-600' };
+	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID', x: 'Username', ok: 'Group ID (gid)', blog: 'Адрес сайта', dzen: 'Адрес канала' };
+	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500', blog: 'bg-emerald-600', dzen: 'bg-neutral-700' };
 	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram', 'x', 'ok', 'blog'];
 	const GOAL_OPTIONS = [
 		{ value: '', label: '— Не задана —' },
@@ -352,6 +359,59 @@
 		finally { submitting = false; }
 	}
 
+	async function addDzen() {
+		if (!dzenName || !dzenChannelUrl) { error = 'Заполни название и адрес канала'; return; }
+		submitting = true; error = ''; success = '';
+		try {
+			const res = await apiFetch('/api/accounts/dzen', {
+				method: 'POST',
+				body: JSON.stringify({ name: dzenName, channel_url: dzenChannelUrl.trim() })
+			});
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Error'; return; }
+			// URL ленты показываем сразу: это единственное, что дальше нужно
+			// сделать руками — вставить его в Дзен-Студии.
+			dzenFeed = { accountId: d.id, name: d.name, url: d.feed_url };
+			success = 'Дзен подключён — вставь URL ленты в Дзен-Студии';
+			dzenName = ''; dzenChannelUrl = ''; await loadAccounts();
+		} catch (e: any) { error = e.message; }
+		finally { submitting = false; }
+	}
+
+	async function showDzenFeed(acc: Account) {
+		dzenFeedLoadingId = acc.id; error = ''; success = ''; confirmRotateId = null;
+		try {
+			const res = await apiFetch(`/api/accounts/${acc.id}/dzen-feed`);
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Не удалось получить URL ленты'; return; }
+			dzenFeed = { accountId: acc.id, name: acc.name, url: d.feed_url };
+		} catch (e: any) { error = e.message; }
+		finally { dzenFeedLoadingId = null; }
+	}
+
+	async function rotateDzenFeed(acc: Account) {
+		dzenFeedLoadingId = acc.id; error = ''; success = ''; confirmRotateId = null;
+		try {
+			const res = await apiFetch(`/api/accounts/${acc.id}/dzen-feed/rotate`, { method: 'POST' });
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Не удалось выпустить новый URL'; return; }
+			dzenFeed = { accountId: acc.id, name: acc.name, url: d.feed_url };
+			success = 'Новый URL выпущен, старый больше не работает — обнови его в Дзен-Студии';
+		} catch (e: any) { error = e.message; }
+		finally { dzenFeedLoadingId = null; }
+	}
+
+	async function copyFeedUrl() {
+		if (!dzenFeed) return;
+		try {
+			await navigator.clipboard.writeText(dzenFeed.url);
+			feedCopied = true;
+			setTimeout(() => (feedCopied = false), 2000);
+		} catch {
+			error = 'Не удалось скопировать — выдели адрес и скопируй вручную';
+		}
+	}
+
 	async function connectXOAuth() {
 		// OAuth flow: ask the backend for the consent URL (PKCE verifier + our
 		// user id are signed into the state) and navigate there. X redirects
@@ -516,6 +576,26 @@
 	{#if success}
 		<div class="bg-green-900/40 border border-green-700 rounded-xl px-4 py-3 text-sm text-green-300 mb-4">{success}</div>
 	{/if}
+	{#if dzenFeed}
+		<div class="bg-gray-900 border border-gray-700 rounded-2xl p-4 mb-4 flex flex-col gap-3">
+			<div class="flex items-center justify-between gap-3">
+				<p class="text-sm font-semibold text-gray-100">RSS-лента для Дзена — {dzenFeed.name}</p>
+				<button on:click={() => (dzenFeed = null)} class="text-gray-500 hover:text-gray-200 text-sm" aria-label="Скрыть">✕</button>
+			</div>
+			<div class="flex gap-2">
+				<input readonly value={dzenFeed.url} on:focus={(e) => e.currentTarget.select()}
+					class="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-100 font-mono outline-none"/>
+				<button on:click={copyFeedUrl}
+					class="px-4 py-2 text-sm bg-violet-600 hover:bg-violet-500 text-white rounded-xl transition-colors whitespace-nowrap">{feedCopied ? '✓ Скопировано' : 'Копировать'}</button>
+			</div>
+			<ol class="list-decimal ml-5 text-xs text-gray-400 space-y-1">
+				<li>Открой Дзен-Студию своего канала → настройки → импорт по RSS.</li>
+				<li>Вставь этот адрес. Дзен будет сам забирать из него опубликованные посты.</li>
+				<li>Перед подключением опубликуй в Publisher хотя бы 3 поста в этот канал — с пустой лентой Дзен может отказать.</li>
+			</ol>
+			<p class="text-xs text-gray-500">Адрес секретный: кто его знает, читает ленту. Если утёк — «↻ Новый URL» у аккаунта.</p>
+		</div>
+	{/if}
 
 	<!-- ── Accounts list ── -->
 	{#if activeTab === 'accounts'}
@@ -544,8 +624,14 @@
 									<span class="text-xs text-gray-400 capitalize">{acc.platform}</span>
 								</div>
 								<input bind:value={editState.name} placeholder="Название" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
-								<input bind:value={editState.token} placeholder="Новый токен (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
-								<input bind:value={editState.channel_id} placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+								{#if acc.platform === 'dzen'}
+									<!-- Токен ленты меняется только кнопкой «Новый URL», а адрес канала
+									     хранится в config для сборщика статистики — API их правку не примет. -->
+									<p class="text-xs text-gray-500">Для Дзена меняется только название. Новый URL ленты — кнопкой «Новый URL», другой канал — новым подключением.</p>
+								{:else}
+									<input bind:value={editState.token} placeholder="Новый токен (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
+									<input bind:value={editState.channel_id} placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+								{/if}
 								{#if acc.platform === 'vk'}
 									<input bind:value={editState.upload_token} placeholder="Ключ пользователя для картинок (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
 								{/if}
@@ -587,6 +673,23 @@
 									{/if}
 								</div>
 							</div>
+							{#if acc.platform === 'dzen'}
+								<div class="flex gap-2 mt-3 flex-wrap">
+									<button on:click={() => showDzenFeed(acc)} disabled={dzenFeedLoadingId === acc.id}
+										class="px-3 py-1.5 text-xs bg-gray-800 hover:bg-gray-700 disabled:opacity-60 text-gray-200 rounded-lg transition-colors">
+										{dzenFeedLoadingId === acc.id ? '...' : '🔗 URL ленты'}
+									</button>
+									{#if confirmRotateId === acc.id}
+										<button on:click={() => rotateDzenFeed(acc)} disabled={dzenFeedLoadingId === acc.id}
+											class="px-3 py-1.5 text-xs bg-amber-700 hover:bg-amber-600 disabled:opacity-60 text-white rounded-lg">Старый URL перестанет работать. Выпустить?</button>
+										<button on:click={() => (confirmRotateId = null)} class="px-3 py-1.5 text-xs bg-gray-700 text-gray-300 rounded-lg">Нет</button>
+									{:else}
+										<button on:click={() => (confirmRotateId = acc.id)}
+											class="px-3 py-1.5 text-xs bg-gray-800 hover:bg-gray-700 text-gray-400 rounded-lg transition-colors"
+											title="Если URL утёк: старый сразу начнёт отвечать 404">↻ Новый URL</button>
+									{/if}
+								</div>
+							{/if}
 						{/if}
 					</div>
 				{/each}
@@ -722,6 +825,23 @@
 							<li>Это переменная <code>REVALIDATE_SECRET</code> проекта сайта на Vercel — то же самое значение.</li>
 							<li>Сайт по нему пускает сброс кэша: без совпадения статья запишется в базу, но читатель её не увидит.</li>
 							<li>Секрет проверяется сразу при подключении, а потом — кнопкой проверки аккаунтов.</li>
+						</ol>
+					</details>
+				</div>
+			</div>
+			<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+				<h3 class="font-semibold text-gray-100 mb-4">🟡 Дзен</h3>
+				<div class="flex flex-col gap-3">
+					<input bind:value={dzenName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+					<input bind:value={dzenChannelUrl} placeholder="https://dzen.ru/твой_канал" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
+					<p class="text-xs text-gray-500">Пароль от Дзена не нужен: Publisher выпустит RSS-ленту, а Дзен будет сам забирать из неё посты.</p>
+					<button on:click={addDzen} disabled={submitting} class="bg-neutral-700 hover:bg-neutral-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Дзен</button>
+					<details class="text-xs text-gray-500 mt-1">
+						<summary class="cursor-pointer hover:text-gray-300">Как это работает?</summary>
+						<ol class="list-decimal ml-4 mt-2 space-y-1 text-gray-400">
+							<li>Адрес канала — как в браузере: <code>https://dzen.ru/имя</code> или <code>https://dzen.ru/id/…</code>. По нему раз в 3 часа снимаются подписчики и просмотры.</li>
+							<li>После подключения появится URL ленты — его один раз вставляешь в Дзен-Студии.</li>
+							<li>Опубликованные в Publisher посты для этого канала попадают в ленту; Дзен забирает их при следующем обходе (не мгновенно).</li>
 						</ol>
 					</details>
 				</div>
