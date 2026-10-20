@@ -1,0 +1,25 @@
+# Сборщик статистики каналов Дзена: подписчики и просмотры с публичной
+# страницы канала (без логина в Дзен). Oneshot: запускается таймером
+# vyud-dzen-stats.timer раз в 3 часа, пишет в vyud_dzen_channel_stats и
+# завершается. Каналы — все publisher_accounts с platform=dzen.
+# Подробности: docs/dzen-integration.md.
+[Unit]
+Description=VYUD Publisher Dzen channel stats collector
+Documentation=https://github.com/Retyreg/VYUD-AI-Scheduler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/apps/publisher_app/backend
+# Своих секретов у сборщика нет — только SUPABASE_* из общего .env.
+EnvironmentFile=/home/deploy/apps/publisher_app/backend/.env
+ExecStart=/home/deploy/apps/publisher_app/backend/venv/bin/python -m collectors.dzen_stats
+# Один запрос на канал (таймаут 30 с) + пауза 3 с. Потолок обязателен:
+# зависший запуск не должен блокировать следующие тики.
+TimeoutStartSec=300
+Nice=10
+MemoryHigh=128M
+MemoryMax=256M

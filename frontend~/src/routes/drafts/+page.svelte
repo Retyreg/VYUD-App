@@ -23,7 +23,7 @@
 	let accounts: Account[] = [];
 	let loading = true;
 	let filterStatus: 'all' | 'draft' | 'scheduled' | 'published' | 'failed' | 'retrying' | 'archived' = 'all';
-	let filterPlatform: 'all' | 'telegram' | 'linkedin' | 'vk' | 'instagram' | 'x' | 'ok' | 'blog' = 'all';
+	let filterPlatform: 'all' | 'telegram' | 'linkedin' | 'vk' | 'instagram' | 'x' | 'ok' | 'blog' | 'dzen' = 'all';
 	let error = '';
 	let successMsg = '';
 
@@ -44,7 +44,7 @@
 		archived:  { label: 'В архиве',     color: 'bg-gray-800 text-gray-500' },
 	};
 
-	const PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK', instagram: 'IG', x: 'X', ok: 'OK', blog: 'Блог' };
+	const PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK', instagram: 'IG', x: 'X', ok: 'OK', blog: 'Блог', dzen: 'Дзен' };
 
 	// Архив скрыт из «Все» намеренно: списанный пост — не очередь.
 	// Он виден только на своей вкладке.
@@ -235,7 +235,7 @@
 			{/each}
 		</div>
 		<div class="flex gap-1.5">
-			{#each ['all','telegram','linkedin','vk','instagram','x','ok','blog'] as plat}
+			{#each ['all','telegram','linkedin','vk','instagram','x','ok','blog','dzen'] as plat}
 				<button on:click={() => setPlatform(plat)}
 					class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors {filterPlatform === plat ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'}">
 					{plat === 'all' ? 'Все' : (PLATFORM_LABELS[plat] || plat)}

@@ -3,6 +3,8 @@
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
 	import { SLUG_RE, slugify } from '$lib/slug';
+	import DzenMetaFields from '$lib/DzenMetaFields.svelte';
+	import { dzenFieldsFromMeta, dzenProblems, toDzenMeta } from '$lib/dzen';
 
 	type Attachment = { url: string; filename: string; size?: number };
 	type ModalPost = {
@@ -15,6 +17,7 @@
 		image_url?: string | null;
 		attachments?: Attachment[] | null;
 		blog_meta?: Record<string, any> | null;
+		dzen_meta?: Record<string, any> | null;
 	};
 	type Account = { id: string; name: string; platform: string };
 
@@ -33,7 +36,8 @@
 		vk: 'bg-blue-400',
 		ok: 'bg-orange-500',
 		x: 'bg-gray-900',
-		blog: 'bg-emerald-600'
+		blog: 'bg-emerald-600',
+		dzen: 'bg-neutral-700'
 	};
 
 	// Local editable copies — never mutate the prop directly.
@@ -52,6 +56,11 @@
 	let blogLocale = originalMeta.locale ?? 'ru';
 	let blogExcerpt = originalMeta.excerpt ?? '';
 	let announceIds: string[] = [...(originalMeta.announce_account_ids ?? [])];
+
+	// Дзен: поля из dzen_meta. cover_url модалка не правит (обложку задаёт
+	// картинка поста), но PATCH заменяет jsonb целиком — несём его с собой.
+	const originalDzenMeta: Record<string, any> | null = post.dzen_meta ?? null;
+	let dzenFields = dzenFieldsFromMeta(originalDzenMeta);
 
 	let busy = false;
 	let uploadingImage = false;
@@ -107,6 +116,13 @@
 						? $t('blog.badSlug')
 						: ''
 			: '';
+
+	$: isDzen = post.platform === 'dzen';
+	$: editedDzenMeta = toDzenMeta(dzenFields, originalDzenMeta?.cover_url);
+	$: dzenMetaChanged = isDzen && JSON.stringify(editedDzenMeta) !== JSON.stringify(originalDzenMeta ?? {});
+	// Зеркалит backend _require_dzen_meta: в расписании пост должен быть готов.
+	$: dzenIssues = isDzen ? dzenProblems(dzenFields, content, imageUrl, originalDzenMeta?.cover_url) : [];
+	$: dzenBlocksSave = isDzen && resultingStatus === 'scheduled' && dzenIssues.length > 0;
 
 	function toggleAnnounce(id: string) {
 		announceIds = announceIds.includes(id)
@@ -172,6 +188,7 @@
 		if (attachmentsChanged) body.attachments = attachments;
 		// jsonb заменяется целиком, поэтому шлём объект, слитый с исходным.
 		if (blogMetaChanged) body.blog_meta = editedMeta;
+		if (dzenMetaChanged) body.dzen_meta = editedDzenMeta;
 		if (Object.keys(body).length === 0) {
 			dispatch('close');
 			return;
@@ -410,6 +427,19 @@
 				</div>
 			{/if}
 
+			<!-- Publication fields (dzen only) -->
+			{#if isDzen}
+				<div class="border border-gray-800 rounded-lg p-3 mb-3 flex flex-col gap-3 bg-gray-900/60">
+					<p class="text-xs font-semibold text-gray-300">Публикация в Дзене</p>
+					<DzenMetaFields bind:fields={dzenFields} disabled={busy} compact idPrefix="pm-dzen"/>
+					{#if dzenIssues.length && content.trim()}
+						<ul class="text-xs text-amber-400 list-disc ml-4 space-y-0.5">
+							{#each dzenIssues as issue}<li>{issue}</li>{/each}
+						</ul>
+					{/if}
+				</div>
+			{/if}
+
 			<!-- Content -->
 			<label class="block text-xs text-gray-400 mb-1" for="pm-content">{isBlog ? $t('blog.hint') : $t('modal.content')}</label>
 			<textarea
@@ -545,12 +575,12 @@
 					<button
 						class="bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium rounded-lg py-2 transition-colors disabled:opacity-50"
 						on:click={save}
-						disabled={busy || uploadingImage || uploadingDoc || generatingImage || instagramNeedsImage || !!blogFieldsProblem || (!contentChanged && !scheduleChanged && !imageChanged && !attachmentsChanged && !blogMetaChanged)}
+						disabled={busy || uploadingImage || uploadingDoc || generatingImage || instagramNeedsImage || !!blogFieldsProblem || dzenBlocksSave || (!contentChanged && !scheduleChanged && !imageChanged && !attachmentsChanged && !blogMetaChanged && !dzenMetaChanged)}
 					>{$t('modal.save')}</button>
 					<button
 						class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg py-2 transition-colors disabled:opacity-50"
 						on:click={publishNow}
-						disabled={busy || uploadingImage || uploadingDoc || generatingImage || attachmentsChanged || (post.platform === 'instagram' && !imageUrl)}
+						disabled={busy || uploadingImage || uploadingDoc || generatingImage || attachmentsChanged || (post.platform === 'instagram' && !imageUrl) || (isDzen && (dzenMetaChanged || dzenIssues.length > 0))}
 					>{$t('modal.publishNow')}</button>
 					{#if post.status === 'scheduled'}
 						<button

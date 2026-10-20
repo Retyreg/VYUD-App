@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
+	import DzenStats from '$lib/DzenStats.svelte';
 
 	type AnalyticsItem = {
 		id: string;
@@ -85,7 +86,7 @@
 	}
 
 	const PLATFORM_COLORS: Record<string, string> = {
-		telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500', blog: 'bg-emerald-600'
+		telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500', blog: 'bg-emerald-600', dzen: 'bg-neutral-700'
 	};
 </script>
 
@@ -119,6 +120,9 @@
 	{#if refreshMsg}
 		<div class="bg-violet-900/40 border border-violet-700 rounded-xl px-4 py-3 text-sm text-violet-300 mb-6">{refreshMsg}</div>
 	{/if}
+
+	<!-- Дзен: статистика каналов, не постов — своя секция со своим периодом -->
+	<DzenStats/>
 
 	<!-- Summary cards -->
 	{#if summary}

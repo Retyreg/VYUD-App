@@ -3,6 +3,8 @@
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
 	import { SLUG_RE, slugify } from '$lib/slug';
+	import DzenMetaFields from '$lib/DzenMetaFields.svelte';
+	import { dzenProblems, emptyDzenFields, toDzenMeta } from '$lib/dzen';
 
 	type Account = { id: string; name: string; platform: string };
 
@@ -35,8 +37,13 @@
 		{ value: 'instagram', label: 'Instagram' },
 		{ value: 'x', label: 'X (Twitter)' },
 		{ value: 'ok', label: 'Одноклассники' },
-		{ value: 'blog', label: 'Блог' }
+		{ value: 'blog', label: 'Блог' },
+		{ value: 'dzen', label: 'Дзен' }
 	];
+
+	// Дзен: формат, заголовок и флаги публикации — в dzen_meta.
+	let dzenFields = emptyDzenFields();
+	$: dzenIssues = platform === 'dzen' ? dzenProblems(dzenFields, content, imageUrl) : [];
 
 	// Blog channel — поля статьи, которых нет у плоского поста.
 	let blogTitle = '';
@@ -88,6 +95,7 @@
 
 	function resetBlogFields() {
 		blogTitle = ''; blogSlug = ''; blogExcerpt = ''; announceIds = []; slugTouched = false;
+		dzenFields = emptyDzenFields();
 	}
 
 	async function handleFileSelect(e: Event) {
@@ -193,6 +201,11 @@
 				if (!meta) { loading = false; return; }
 				body.blog_meta = meta;
 			}
+			if (platform === 'dzen') {
+				// Черновик можно сохранить недописанным; в расписание — только готовый.
+				if (scheduledAt && dzenIssues.length) { error = dzenIssues.join('. '); loading = false; return; }
+				body.dzen_meta = toDzenMeta(dzenFields);
+			}
 
 			const res = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			const data = await res.json();
@@ -222,6 +235,10 @@
 				const meta = buildBlogMeta();
 				if (!meta) { loading = false; return; }
 				body.blog_meta = meta;
+			}
+			if (platform === 'dzen') {
+				if (dzenIssues.length) { error = dzenIssues.join('. '); loading = false; return; }
+				body.dzen_meta = toDzenMeta(dzenFields);
 			}
 			const createRes = await apiFetch('/api/posts/', { method: 'POST', body: JSON.stringify(body) });
 			const created = await createRes.json();
@@ -260,7 +277,7 @@
 		<!-- Platform -->
 		<div>
 			<label class="block text-sm text-gray-400 mb-2">{$t('create.platform')}</label>
-			<div class="flex gap-2">
+			<div class="flex gap-2 flex-wrap">
 				{#each PLATFORMS as p}
 					<button on:click={() => { platform = p.value; accountId = ''; }}
 						class="px-4 py-2 rounded-xl text-sm font-medium transition-colors {platform === p.value ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}"
@@ -329,20 +346,28 @@
 			</div>
 		{/if}
 
+		<!-- Publication fields (dzen only) -->
+		{#if platform === 'dzen'}
+			<div class="border border-gray-800 rounded-xl p-4 flex flex-col gap-4 bg-gray-900/60">
+				<p class="text-sm font-semibold text-gray-200">Публикация в Дзене</p>
+				<DzenMetaFields bind:fields={dzenFields} disabled={loading}/>
+			</div>
+		{/if}
+
 		<!-- Content -->
 		<div>
 			<label class="block text-sm text-gray-400 mb-2">{$t('create.content')}</label>
 			<textarea bind:value={content} rows="8" placeholder={$t('create.enterContent')}
 				class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
 			<div class="flex justify-between gap-4 mt-1">
-				<p class="text-xs text-gray-600">{platform === 'blog' ? $t('blog.hint') : ''}</p>
+				<p class="text-xs text-gray-600">{platform === 'blog' ? $t('blog.hint') : platform === 'dzen' ? 'Обычный текст: пустая строка — новый абзац. HTML не работает.' : ''}</p>
 				<p class="text-xs text-gray-500 whitespace-nowrap">{content.length} {$t('chars')}</p>
 			</div>
 		</div>
 
 		<!-- Image upload -->
 		<div>
-			<label class="block text-sm text-gray-400 mb-2">{platform === 'blog' ? $t('blog.cover') : 'Изображение (необязательно)'}</label>
+			<label class="block text-sm text-gray-400 mb-2">{platform === 'blog' ? $t('blog.cover') : platform === 'dzen' ? (dzenFields.format === 'article' ? 'Обложка (обязательна для статьи, от 700 px в ширину)' : 'Обложка (необязательно)') : 'Изображение (необязательно)'}</label>
 
 			{#if imagePreview}
 				<div class="relative inline-block">
@@ -424,6 +449,13 @@
 			<input type="datetime-local" bind:value={scheduledAt}
 				class="bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500"/>
 		</div>
+
+		<!-- Подсказки — когда уже есть что проверять, а не с пустой формы. -->
+		{#if dzenIssues.length && content.trim()}
+			<ul class="text-xs text-amber-400 list-disc ml-5 space-y-0.5">
+				{#each dzenIssues as issue}<li>{issue}</li>{/each}
+			</ul>
+		{/if}
 
 		{#if error}
 			<div class="bg-red-900/40 border border-red-700 rounded-xl px-4 py-3 text-sm text-red-300">{error}</div>

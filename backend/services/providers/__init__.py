@@ -4,6 +4,7 @@ from typing import Optional
 
 from services.providers.base import PartialPublishError, PostResult, SocialProvider, StatsResult
 from services.providers.blog import BlogProvider, BlogValidationError
+from services.providers.dzen import DzenProvider, DzenValidationError
 from services.providers.instagram import InstagramProvider
 from services.providers.linkedin import LinkedInProvider
 from services.providers.ok import OKProvider
@@ -22,6 +23,7 @@ _REGISTRY: dict[str, type[SocialProvider]] = {
     "x": XProvider,
     "ok": OKProvider,
     "blog": BlogProvider,
+    "dzen": DzenProvider,
 }
 
 
@@ -32,8 +34,8 @@ def get_provider(
 
     ``post`` is optional because two of the three call sites have no post to
     give: analytics refresh and the account health check build a provider from
-    the account alone. Only the publish path passes it, and only `blog` reads
-    it — see SocialProvider.from_account.
+    the account alone. Only the publish path passes it, and only `blog` and `dzen`
+    read it — see SocialProvider.from_account.
     """
     provider_cls = _REGISTRY.get(platform)
     if not provider_cls:
@@ -54,5 +56,7 @@ __all__ = [
     "OKProvider",
     "BlogProvider",
     "BlogValidationError",
+    "DzenProvider",
+    "DzenValidationError",
     "get_provider",
 ]
