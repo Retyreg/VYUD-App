@@ -201,15 +201,28 @@ _CHANNEL_URL = re.compile(
 )
 
 
+# Адрес канала в Дзен-Студии: /profile/editor/<имя> или /profile/editor/id/<hex>.
+# Его копируют чаще всего, но страница открывается только под логином —
+# сборщик увидел бы там вход, а не подписчиков. Сводим к публичному адресу.
+_STUDIO_PREFIX = re.compile(r"^(?:https?://)?(?:www\.)?dzen\.ru/profile/editor/", re.IGNORECASE)
+
+# Первые сегменты пути, которые у Дзена заняты служебными страницами и
+# каналом быть не могут.
+_RESERVED = frozenset({"profile", "help", "news", "video", "media", "search", "about"})
+
+
 def normalize_channel_url(raw: str) -> Optional[str]:
     """'dzen.ru/granestetica' / 'https://dzen.ru/granestetica/' -> 'https://dzen.ru/granestetica'.
 
-    None — если это не адрес канала Дзена. Строгая проверка, потому что
-    адрес уходит в HTTP-запрос сборщика: никаких чужих хостов.
+    Адрес из Дзен-Студии ('https://dzen.ru/profile/editor/granestetica')
+    сводится к публичному. None — если это не адрес канала Дзена. Строгая
+    проверка, потому что адрес уходит в HTTP-запрос сборщика: никаких чужих
+    хостов.
     """
     value = (raw or "").strip()
     if not value:
         return None
+    value = _STUDIO_PREFIX.sub("dzen.ru/", value)
     for prefix in ("http://", "https://"):
         if value.lower().startswith(prefix):
             value = value[len(prefix):]
@@ -220,8 +233,10 @@ def normalize_channel_url(raw: str) -> Optional[str]:
     if not _CHANNEL_URL.match(value):
         return None
     value = value.rstrip("/")
-    host_len = len("https://dzen.ru/")
-    return "https://dzen.ru/" + value[host_len:].lower()
+    path = value[len("https://dzen.ru/"):].lower()
+    if path in _RESERVED:
+        return None
+    return "https://dzen.ru/" + path
 
 
 def channel_key(channel_url: str) -> str:

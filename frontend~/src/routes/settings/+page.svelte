@@ -839,7 +839,7 @@
 					<details class="text-xs text-gray-500 mt-1">
 						<summary class="cursor-pointer hover:text-gray-300">Как это работает?</summary>
 						<ol class="list-decimal ml-4 mt-2 space-y-1 text-gray-400">
-							<li>Адрес канала — как в браузере: <code>https://dzen.ru/имя</code> или <code>https://dzen.ru/id/…</code>. По нему раз в 3 часа снимаются подписчики и просмотры.</li>
+							<li>Адрес канала — как в браузере: <code>https://dzen.ru/имя</code> или <code>https://dzen.ru/id/…</code>. Подойдёт и адрес из Дзен-Студии (<code>…/profile/editor/имя</code>) — он сам сведётся к публичному. По нему раз в 3 часа снимаются подписчики и просмотры.</li>
 							<li>После подключения появится URL ленты — его один раз вставляешь в Дзен-Студии.</li>
 							<li>Опубликованные в Publisher посты для этого канала попадают в ленту; Дзен забирает их при следующем обходе (не мгновенно).</li>
 						</ol>
