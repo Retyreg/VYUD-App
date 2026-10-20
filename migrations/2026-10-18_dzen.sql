@@ -59,3 +59,17 @@ create index if not exists vyud_dzen_channel_stats_account_captured_idx
 alter table vyud_dzen_channel_stats enable row level security;
 -- Политик нет намеренно: anon/authenticated таблицу не видят, сервис-ключ
 -- (сборщик и backend) RLS обходит. Скоуп по пользователю делает API.
+
+-- Кросспостинг Telegram → Дзен (services/dzen_mirror.py): копия поста в
+-- Дзен помнит, с какого поста снята. Уникальность пары (оригинал, дзен-аккаунт)
+-- — это и есть защита от дублей: повторная попытка скопировать тот же пост
+-- получает 409 и ничего не создаёт. Какие Telegram-аккаунты слушает дзен-аккаунт,
+-- хранится в publisher_accounts.config.mirror_from_account_ids.
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS mirrored_from_post_id TEXT;
+
+COMMENT ON COLUMN posts.mirrored_from_post_id IS
+    'Платформа dzen: id поста-оригинала (Telegram), с которого снята копия. NULL для остальных.';
+
+CREATE UNIQUE INDEX IF NOT EXISTS posts_mirrored_from_account_key
+    ON posts (mirrored_from_post_id, account_id)
+    WHERE mirrored_from_post_id IS NOT NULL;

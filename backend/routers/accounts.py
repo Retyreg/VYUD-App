@@ -865,6 +865,52 @@ async def rotate_dzen_feed(account_id: str, authorization: Optional[str] = Heade
     return _dzen_public(row, issued["token"])
 
 
+class DzenMirror(BaseModel):
+    # Telegram-аккаунты, посты которых копируются в этот Дзен. [] — выключить.
+    source_account_ids: List[str]
+
+
+@router.put("/{account_id}/dzen-mirror", response_model=Dict[str, Any])
+async def set_dzen_mirror(account_id: str, data: DzenMirror, authorization: Optional[str] = Header(None)):
+    """Связать Дзен-аккаунт с Telegram-каналами: их посты будут копироваться в Дзен.
+
+    Источники — только свои Telegram-аккаунты (см. services/dzen_mirror.py).
+    Отдельный эндпоинт, а не PATCH config: config Дзена хранит и адрес канала
+    для сборщика, и PATCH его не принимает.
+    """
+    from services.dzen_mirror import MIRROR_KEY, MIRROR_SOURCES
+
+    user_id = await _get_user_id(authorization)
+    row = await _get_owned_dzen_account(account_id, user_id)
+    wanted = list(dict.fromkeys(i.strip() for i in data.source_account_ids if i and i.strip()))
+    if wanted:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+                headers=_service_headers(),
+                params={"user_id": f"eq.{user_id}", "select": "id,platform"},
+            )
+        resp.raise_for_status()
+        own = {str(a["id"]): a.get("platform") for a in resp.json()}
+        bad = [i for i in wanted if own.get(i) not in MIRROR_SOURCES]
+        if bad:
+            # Чужой и несуществующий аккаунт неотличимы — как и везде здесь.
+            raise HTTPException(
+                status_code=400,
+                detail=f"Копировать в Дзен можно только из своих Telegram-аккаунтов; не подходят: {', '.join(bad)}",
+            )
+    config = {**(row.get("config") or {}), MIRROR_KEY: wanted}
+    async with httpx.AsyncClient() as client:
+        resp = await client.patch(
+            f"{SUPABASE_URL}/rest/v1/publisher_accounts",
+            headers=_service_headers(),
+            params={"id": f"eq.{account_id}", "user_id": f"eq.{user_id}", "platform": "eq.dzen"},
+            json={"config": config},
+        )
+    resp.raise_for_status()
+    return {"id": account_id, MIRROR_KEY: wanted}
+
+
 @router.delete("/{account_id}", status_code=204)
 async def delete_account(account_id: str, authorization: Optional[str] = Header(None)):
     user_id = await _get_user_id(authorization)

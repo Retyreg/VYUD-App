@@ -56,6 +56,11 @@
 	let dzenFeedLoadingId: string | null = null;
 	let confirmRotateId: string | null = null;
 	let feedCopied = false;
+	// Кросспостинг Telegram → Дзен: какие Telegram-каналы копируются в Дзен.
+	let mirrorEditId: string | null = null;
+	let mirrorSelected: string[] = [];
+	let mirrorSaving = false;
+	$: telegramAccounts = accounts.filter((a) => a.platform === 'telegram');
 	let xName = ''; let xToken = ''; let xUsername = '';
 	let okGid = '';
 	let okName = ''; let okAccessToken = ''; let okRefreshToken = ''; let okManualGid = '';
@@ -401,6 +406,41 @@
 		finally { dzenFeedLoadingId = null; }
 	}
 
+	async function openMirror(acc: Account) {
+		if (mirrorEditId === acc.id) { mirrorEditId = null; return; }
+		error = ''; success = '';
+		try {
+			// Текущая связь лежит в config аккаунта — его отдаёт /dzen-feed.
+			const res = await apiFetch(`/api/accounts/${acc.id}/dzen-feed`);
+			const d = await res.json().catch(() => ({}));
+			mirrorSelected = res.ok ? [...(d.config?.mirror_from_account_ids ?? [])] : [];
+			mirrorEditId = acc.id;
+		} catch (e: any) { error = e.message; }
+	}
+
+	function toggleMirror(id: string) {
+		mirrorSelected = mirrorSelected.includes(id)
+			? mirrorSelected.filter((x) => x !== id)
+			: [...mirrorSelected, id];
+	}
+
+	async function saveMirror(acc: Account) {
+		mirrorSaving = true; error = ''; success = '';
+		try {
+			const res = await apiFetch(`/api/accounts/${acc.id}/dzen-mirror`, {
+				method: 'PUT',
+				body: JSON.stringify({ source_account_ids: mirrorSelected })
+			});
+			const d = await res.json();
+			if (!res.ok) { error = d.detail || 'Не удалось сохранить'; return; }
+			success = mirrorSelected.length
+				? 'Готово: новые посты из выбранных Telegram-каналов будут копироваться в Дзен'
+				: 'Кросспостинг в этот Дзен выключен';
+			mirrorEditId = null;
+		} catch (e: any) { error = e.message; }
+		finally { mirrorSaving = false; }
+	}
+
 	async function copyFeedUrl() {
 		if (!dzenFeed) return;
 		try {
@@ -688,7 +728,31 @@
 											class="px-3 py-1.5 text-xs bg-gray-800 hover:bg-gray-700 text-gray-400 rounded-lg transition-colors"
 											title="Если URL утёк: старый сразу начнёт отвечать 404">↻ Новый URL</button>
 									{/if}
+									<button on:click={() => openMirror(acc)}
+										class="px-3 py-1.5 text-xs bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg transition-colors"
+										title="Копировать сюда посты из Telegram-каналов">↔ Telegram</button>
 								</div>
+								{#if mirrorEditId === acc.id}
+									<div class="mt-3 border border-gray-800 rounded-xl p-3 flex flex-col gap-2">
+										<p class="text-xs text-gray-300">Посты, вышедшие через Publisher в эти Telegram-каналы, сразу копируются в этот Дзен:</p>
+										{#if telegramAccounts.length}
+											{#each telegramAccounts as tg}
+												<label class="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+													<input type="checkbox" checked={mirrorSelected.includes(tg.id)} on:change={() => toggleMirror(tg.id)} class="accent-violet-600"/>
+													{tg.name}
+												</label>
+											{/each}
+										{:else}
+											<p class="text-xs text-gray-500">Подключённых Telegram-каналов нет.</p>
+										{/if}
+										<p class="text-xs text-gray-500">Копируется текст и картинка, коротким постом. Посты длиннее 4000 знаков не копируются — Дзену для них нужен заголовок. Уже вышедшие посты не переносятся.</p>
+										<div class="flex gap-2">
+											<button on:click={() => saveMirror(acc)} disabled={mirrorSaving}
+												class="px-3 py-1.5 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg">{mirrorSaving ? '...' : 'Сохранить'}</button>
+											<button on:click={() => (mirrorEditId = null)} class="px-3 py-1.5 text-xs bg-gray-700 text-gray-300 rounded-lg">Отмена</button>
+										</div>
+									</div>
+								{/if}
 							{/if}
 						{/if}
 					</div>

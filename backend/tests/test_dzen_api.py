@@ -316,3 +316,74 @@ def test_dzen_channel_stats_without_accounts_skips_stats_table(client, monkeypat
     assert resp.status_code == 200
     assert resp.json()["channels"] == []
     assert calls == ["publisher_accounts"]
+
+
+# ───────────────────────────── кросспостинг ─────────────────────────────
+
+
+def test_set_dzen_mirror_own_telegram(client, supabase, monkeypatch):
+    _as_user(monkeypatch, "accounts", "owner")
+
+    def accounts_table(params):
+        if params.get("id") == "eq.acc-dzen":
+            return [{**ACCOUNT, "config": {"channel_url": "https://dzen.ru/innovatorfaq"}}]
+        return [{"id": "acc-tg", "platform": "telegram"}, {"id": "acc-vk", "platform": "vk"}]
+
+    supabase["tables"]["publisher_accounts"] = accounts_table
+    resp = client.put("/api/accounts/acc-dzen/dzen-mirror", json={"source_account_ids": ["acc-tg", "acc-tg"]})
+    assert resp.status_code == 200
+    assert resp.json()["mirror_from_account_ids"] == ["acc-tg"]
+    patch = next(b for m, t, p, b in supabase["calls"] if m == "PATCH")
+    # Адрес канала для сборщика не потерян.
+    assert patch["config"] == {"channel_url": "https://dzen.ru/innovatorfaq", "mirror_from_account_ids": ["acc-tg"]}
+
+
+def test_set_dzen_mirror_rejects_non_telegram_and_foreign(client, supabase, monkeypatch):
+    _as_user(monkeypatch, "accounts", "owner")
+
+    def accounts_table(params):
+        if params.get("id") == "eq.acc-dzen":
+            return [{**ACCOUNT}]
+        return [{"id": "acc-vk", "platform": "vk"}]
+
+    supabase["tables"]["publisher_accounts"] = accounts_table
+    for bad in (["acc-vk"], ["someone-elses-tg"]):
+        resp = client.put("/api/accounts/acc-dzen/dzen-mirror", json={"source_account_ids": bad})
+        assert resp.status_code == 400
+    assert all(m == "GET" for m, _, _, _ in supabase["calls"])
+
+
+def test_set_dzen_mirror_foreign_dzen_is_404(client, supabase, monkeypatch):
+    _as_user(monkeypatch, "accounts", "intruder")
+    supabase["tables"]["publisher_accounts"] = _owned_dzen
+    resp = client.put("/api/accounts/acc-dzen/dzen-mirror", json={"source_account_ids": []})
+    assert resp.status_code == 404
+
+
+def test_mirror_to_dzen_creates_copy_once(supabase):
+    import asyncio
+
+    from services.dzen_mirror import mirror_to_dzen
+
+    tg_post = {"id": "p-tg", "platform": "telegram", "account_id": "acc-tg", "user_id": "owner",
+               "content": "Пост из Telegram", "image_url": None}
+    supabase["tables"]["publisher_accounts"] = lambda p: [
+        {"id": "acc-dzen", "config": {"mirror_from_account_ids": ["acc-tg"]}},
+        {"id": "acc-dzen-2", "config": {"mirror_from_account_ids": ["other"]}},
+    ]
+    assert asyncio.run(mirror_to_dzen(tg_post)) == 1
+    inserts = [b for m, t, p, b in supabase["calls"] if m == "POST" and t == "posts"]
+    assert len(inserts) == 1
+    assert inserts[0]["account_id"] == "acc-dzen"
+    assert inserts[0]["mirrored_from_post_id"] == "p-tg"
+    lookup = next(p for m, t, p, b in supabase["calls"] if t == "publisher_accounts")
+    assert lookup["user_id"] == "eq.owner" and lookup["platform"] == "eq.dzen"
+
+
+def test_mirror_to_dzen_ignores_other_platforms(supabase):
+    import asyncio
+
+    from services.dzen_mirror import mirror_to_dzen
+
+    assert asyncio.run(mirror_to_dzen({"id": "p", "platform": "vk", "account_id": "a", "user_id": "u"})) == 0
+    assert supabase["calls"] == []
