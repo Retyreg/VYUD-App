@@ -17,6 +17,7 @@ from services.media_urls import is_own_media_url
 # Правило для slug живёт в провайдере: валидация на входе в API и валидация
 # при публикации должны быть одной и той же, иначе они разъедутся.
 from services.providers.blog import SLUG_RE as BLOG_SLUG_RE
+from services.dzen_meta import DzenMetaError, normalize_dzen_meta
 
 from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
 
@@ -113,6 +114,27 @@ def _require_blog_meta(platform: Optional[str], status: Optional[str], blog_meta
         )
 
 
+def _require_dzen_meta(
+    platform: Optional[str],
+    status: Optional[str],
+    dzen_meta: Optional[Dict[str, Any]],
+    content: Optional[str],
+    image_url: Optional[str],
+) -> None:
+    """Отклонить постановку в расписание поста для Дзена с негодным dzen_meta (400).
+
+    Та же normalize_dzen_meta, что вызывает DzenProvider при публикации, —
+    иначе пост прошёл бы API и упал в шедулере после пропущенного слота.
+    Черновики не проверяем, как и у блога.
+    """
+    if platform != "dzen" or status != "scheduled":
+        return
+    try:
+        normalize_dzen_meta(dzen_meta, content, image_url)
+    except DzenMetaError as e:
+        raise HTTPException(status_code=400, detail=f"Пост для Дзена не готов: {e}")
+
+
 def _require_valid_attachments(platform: Optional[str], attachments: Optional[List[Any]]) -> None:
     """Reject attachments the publisher cannot actually send (400).
 
@@ -151,6 +173,9 @@ class PostCreate(BaseModel):
     # translation_group, announce_account_ids, announce_lead}. У статьи есть
     # поля, которых в плоском content нет.
     blog_meta: Optional[Dict[str, Any]] = None
+    # Платформа dzen: {format, title, cover_url, description, index, comments,
+    # adult, draft, canonical_url} — см. services/dzen_meta.py.
+    dzen_meta: Optional[Dict[str, Any]] = None
 
 
 class PostUpdate(BaseModel):
@@ -163,6 +188,7 @@ class PostUpdate(BaseModel):
     attachments: Optional[List[Dict[str, Any]]] = None
     utm_params: Optional[Dict[str, Any]] = None
     blog_meta: Optional[Dict[str, Any]] = None
+    dzen_meta: Optional[Dict[str, Any]] = None
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -250,6 +276,13 @@ async def create_post(
     user_id = await _get_user_id(authorization)
     _require_instagram_image(payload.get("platform"), payload.get("status"), payload.get("image_url"))
     _require_blog_meta(payload.get("platform"), payload.get("status"), payload.get("blog_meta"))
+    _require_dzen_meta(
+        payload.get("platform"),
+        payload.get("status"),
+        payload.get("dzen_meta"),
+        payload.get("content"),
+        payload.get("image_url"),
+    )
     _require_valid_attachments(payload.get("platform"), payload.get("attachments"))
     payload["user_id"] = user_id
     if payload.get("account_id"):
@@ -502,6 +535,13 @@ async def update_post(
             update_data.get("platform", current.get("platform")),
             update_data.get("status", current.get("status")),
             update_data.get("blog_meta", current.get("blog_meta")),
+        )
+        _require_dzen_meta(
+            update_data.get("platform", current.get("platform")),
+            update_data.get("status", current.get("status")),
+            update_data.get("dzen_meta", current.get("dzen_meta")),
+            update_data.get("content", current.get("content")),
+            update_data.get("image_url", current.get("image_url")),
         )
         # Validate the merged state, not just the changed field: switching an
         # existing post's platform away from telegram has to surface its now

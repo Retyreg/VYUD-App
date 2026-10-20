@@ -467,6 +467,15 @@ async def _publish_post(post: Dict[str, Any]) -> None:
         if platform == "blog" and (result.raw or {}).get("created"):
             await _create_blog_announcements(post, result)
 
+        # Кросспостинг Telegram → Дзен: копия в дзен-аккаунты, которые слушают
+        # этот канал. Сюда приходим один раз на пост — повторная публикация
+        # опубликованного поста отсекается _claim_post, а от дублей при сбое
+        # между записью и выходом страхует уникальный индекс копий.
+        if platform == "telegram":
+            from services.dzen_mirror import mirror_to_dzen
+
+            await mirror_to_dzen(post)
+
     except PartialPublishError as e:
         # A multi-step publish (e.g. a thread) posted some of its content
         # before failing. NEVER route this through the normal retry path —

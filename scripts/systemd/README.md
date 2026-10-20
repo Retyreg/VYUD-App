@@ -12,6 +12,8 @@
 | `vyud-reels-worker.service` | Reels Studio: транскрипция (faster-whisper) + рендер (ffmpeg) |
 | `vyud-tg-stats.service` | Сборщик TG-статистики (MTProto/Telethon), oneshot; настройка — `docs/tg-stats-collector.md` |
 | `vyud-tg-stats.timer` | Запускает сборщик каждые 6 часов |
+| `vyud-dzen-stats.service` | Сборщик статистики каналов Дзена (публичная страница канала), oneshot; см. `docs/dzen-integration.md` |
+| `vyud-dzen-stats.timer` | Запускает сборщик Дзена каждые 3 часа |
 
 Правило простое: **юнит, которого нет в этом каталоге, теряется при переезде.**
 Ровно так пропал watchdog при миграции на `38.180.108.141` — он жил только
@@ -59,8 +61,9 @@ ssh aistack-root '
   install -m 644 publisher-watchdog.service publisher-watchdog.timer /etc/systemd/system/ && \
   install -m 644 publisher-api.service publisher-frontend.service vyud-reels-worker.service /etc/systemd/system/ && \
   install -m 644 vyud-tg-stats.service vyud-tg-stats.timer /etc/systemd/system/ && \
+  install -m 644 vyud-dzen-stats.service vyud-dzen-stats.timer /etc/systemd/system/ && \
   systemctl daemon-reload && \
-  systemctl enable --now publisher-watchdog.timer vyud-tg-stats.timer && \
+  systemctl enable --now publisher-watchdog.timer vyud-tg-stats.timer vyud-dzen-stats.timer && \
   systemctl list-timers publisher-watchdog.timer --no-pager
 '
 ```

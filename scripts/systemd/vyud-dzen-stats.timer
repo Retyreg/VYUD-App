@@ -1,0 +1,14 @@
+[Unit]
+Description=Запуск сборщика статистики Дзена каждые 3 часа
+
+[Timer]
+# Не сразу после загрузки: даём сети и DNS подняться.
+OnBootSec=10min
+# 3 часа, а не 6, как у TG: после выхода публикации замер должен появиться
+# не позже чем через 6 часов, а Дзен ещё сам тратит время на обход ленты.
+OnUnitActiveSec=3h
+AccuracySec=5min
+Unit=vyud-dzen-stats.service
+
+[Install]
+WantedBy=timers.target
