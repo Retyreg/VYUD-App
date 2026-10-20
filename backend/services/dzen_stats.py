@@ -57,6 +57,15 @@ def aggregate(
             "last_capture_at": None,
             "source": None,
             "stale": True,
+            # Ряд замеров за период — для графика в интерфейсе.
+            "points": [
+                {
+                    "captured_at": r["captured_at"],
+                    "subscribers": r.get("subscribers"),
+                    "views": r.get("views"),
+                }
+                for r in acc_rows
+            ],
         }
         if acc_rows:
             first, last = acc_rows[0], acc_rows[-1]

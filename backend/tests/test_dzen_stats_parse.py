@@ -133,6 +133,9 @@ def test_aggregate_deltas_and_stale():
     assert result["a1"]["subscribers_delta"] == 20
     assert result["a1"]["views_delta"] == 400
     assert result["a1"]["stale"] is False
+    # Ряд для графика — по возрастанию времени, независимо от порядка строк.
+    assert [p["subscribers"] for p in result["a1"]["points"]] == [100, 120]
+    assert result["a2"]["points"] == []
     assert "warning" not in result["a1"]
 
     # Аккаунт без замеров виден — с предупреждением, а не пропадает из ответа.

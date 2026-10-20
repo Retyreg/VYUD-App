@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { lang, t } from '$lib/i18n';
+	import DzenStats from '$lib/DzenStats.svelte';
 
 	type AnalyticsItem = {
 		id: string;
@@ -119,6 +120,9 @@
 	{#if refreshMsg}
 		<div class="bg-violet-900/40 border border-violet-700 rounded-xl px-4 py-3 text-sm text-violet-300 mb-6">{refreshMsg}</div>
 	{/if}
+
+	<!-- Дзен: статистика каналов, не постов — своя секция со своим периодом -->
+	<DzenStats/>
 
 	<!-- Summary cards -->
 	{#if summary}

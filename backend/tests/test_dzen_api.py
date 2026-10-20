@@ -255,3 +255,64 @@ def test_draft_dzen_post_is_not_validated(client, supabase, monkeypatch):
     supabase["tables"]["posts"] = lambda p: [{"id": "new"}]
     resp = client.post("/api/posts/", json={"platform": "dzen", "content": "черновик", "status": "draft"})
     assert resp.status_code == 201
+
+
+# ───────────────────────────── аналитика ─────────────────────────────
+
+
+def test_dzen_channel_stats_scoped_to_caller(client, monkeypatch):
+    from routers import analytics
+
+    async def fake_user(_authorization):
+        return "owner"
+
+    calls = []
+
+    async def fake_fetch(table, params):
+        calls.append((table, dict(params)))
+        if table == "publisher_accounts":
+            return [{"id": "acc-dzen", "name": "Грань Эстетика",
+                     "config": {"channel_url": "https://dzen.ru/granestetica"}}]
+        return [
+            {"account_id": "acc-dzen", "captured_at": "2026-10-18T09:00:00+00:00",
+             "subscribers": 100, "views": 500, "publications_seen": 3, "source": "json"},
+            {"account_id": "acc-dzen", "captured_at": "2026-10-18T12:00:00+00:00",
+             "subscribers": 104, "views": 650, "publications_seen": 4, "source": "json"},
+        ]
+
+    monkeypatch.setattr(analytics, "_get_user_id", fake_user)
+    monkeypatch.setattr(analytics, "_tg_fetch_all", fake_fetch)
+
+    resp = client.get("/api/analytics/dzen/channels", params={"since": "2026-10-11"})
+
+    assert resp.status_code == 200
+    (channel,) = resp.json()["channels"]
+    assert channel["subscribers_delta"] == 4
+    assert channel["views_delta"] == 150
+    assert len(channel["points"]) == 2
+    acc_params = next(p for t, p in calls if t == "publisher_accounts")
+    assert acc_params["user_id"] == "eq.owner"
+    assert acc_params["platform"] == "eq.dzen"
+    stats_params = next(p for t, p in calls if t == "vyud_dzen_channel_stats")
+    assert stats_params["account_id"] == "in.(acc-dzen)"
+
+
+def test_dzen_channel_stats_without_accounts_skips_stats_table(client, monkeypatch):
+    from routers import analytics
+
+    async def fake_user(_authorization):
+        return "nobody"
+
+    calls = []
+
+    async def fake_fetch(table, params):
+        calls.append(table)
+        return []
+
+    monkeypatch.setattr(analytics, "_get_user_id", fake_user)
+    monkeypatch.setattr(analytics, "_tg_fetch_all", fake_fetch)
+
+    resp = client.get("/api/analytics/dzen/channels")
+    assert resp.status_code == 200
+    assert resp.json()["channels"] == []
+    assert calls == ["publisher_accounts"]
