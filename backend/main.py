@@ -37,13 +37,15 @@ async def lifespan(app: FastAPI):
     from services.scheduler import start_scheduler, stop_scheduler
     from payments.credits import CreditsService
     from payments.telegram_stars import TelegramStars
+    from services.billing import BillingService
 
-    logger.info("Starting VYUD Publisher API v2.1.0")
+    logger.info("Starting VYUD Publisher API v3.0.0")
     await start_scheduler()
     # Monetization (Telegram Stars credits). Charged only when generating on OUR
     # keys (user has no BYOK key for the model's provider). See routers/ai.py.
     app.state.credits = CreditsService()
     app.state.stars = TelegramStars(app.state.credits)
+    app.state.billing = BillingService(app.state.credits)
 
     # Register the Telegram webhook on startup so a token rotation or redeploy
     # never silently leaves the bot unreachable. No-op when unconfigured; on a
@@ -64,13 +66,14 @@ async def lifespan(app: FastAPI):
         logger.info("Telegram webhook auto-registration skipped (TELEGRAM_WEBHOOK_SECRET unset)")
 
     yield
+    await app.state.billing.close()
     await app.state.stars.close()
     await app.state.credits.close()
     await stop_scheduler()
     logger.info("VYUD Publisher API stopped")
 
 
-app = FastAPI(title="VYUD Publisher API", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="VYUD Publisher API", version="3.0.0", lifespan=lifespan)
 
 # Backstop so any unhandled exception returns a generic body (not a raw
 # str(e)/traceback) while the full error is logged server-side.
@@ -86,7 +89,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import accounts, admin, ai, analytics, api_keys, auth, dzen, media, posts, prompts, reels  # noqa: E402 — env must be loaded first via load_dotenv() above
+from routers import accounts, admin, ai, analytics, api_keys, auth, billing, dzen, media, posts, prompts, reels  # noqa: E402 — env must be loaded first via load_dotenv() above
 from payments.routes_credits import router as credits_router  # noqa: E402
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -102,8 +105,12 @@ app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 # Публичные: RSS-лента для Дзена (доступ по токену в URL) и страница публикации.
 app.include_router(dzen.router, prefix="/api/dzen", tags=["dzen"])
 app.include_router(credits_router)  # /api/credits/* + /api/telegram/webhook
+app.include_router(billing.router)  # /api/billing/*
+from routers.web_billing import router as web_billing_router  # noqa: E402
+app.include_router(web_billing_router)  # /api/billing/web/*, /request-invoice
+
 
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "2.1.0"}
+    return {"status": "ok", "version": "3.0.0"}
