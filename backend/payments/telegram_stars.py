@@ -152,6 +152,9 @@ class TelegramStars:
             await self._show_balance(chat_id, from_id)
         elif text.startswith("/refund"):
             await self._on_refund_command(chat_id, from_id, text)
+        elif text.startswith("/approve_payment"):
+            from services.web_billing import admin_approve_payment
+            await self.send_message(chat_id, await admin_approve_payment(from_id, text))
         else:
             await self.send_message(
                 chat_id,
