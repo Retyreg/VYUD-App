@@ -16,12 +16,12 @@ create table if not exists public.users (
 );
 
 alter table public.users enable row level security;
-drop policy if exists own profile on public.users;
-create policy own profile on public.users for select using (auth.uid() = id);
-drop policy if exists update own profile on public.users;
-create policy update own profile on public.users for update using (auth.uid() = id);
-drop policy if exists insert own profile on public.users;
-create policy insert own profile on public.users for insert with check (auth.uid() = id);
+drop policy if exists "own profile" on public.users;
+create policy "own profile" on public.users for select using (auth.uid() = id);
+drop policy if exists "update own profile" on public.users;
+create policy "update own profile" on public.users for update using (auth.uid() = id);
+drop policy if exists "insert own profile" on public.users;
+create policy "insert own profile" on public.users for insert with check (auth.uid() = id);
 
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -29,7 +29,7 @@ begin
     insert into public.users (id, email) values (new.id, new.email) on conflict (id) do nothing;
     return new;
 end;
-\$\$;
+$$;
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users for each row execute procedure public.handle_new_user();
 
@@ -52,8 +52,8 @@ create index if not exists subscriptions_user_idx on public.subscriptions(user_i
 create index if not exists subscriptions_charge_idx on public.subscriptions(telegram_charge_id);
 
 alter table public.subscriptions enable row level security;
-drop policy if exists own subscriptions on public.subscriptions;
-create policy own subscriptions on public.subscriptions for select using (auth.uid() = user_id);
+drop policy if exists "own subscriptions" on public.subscriptions;
+create policy "own subscriptions" on public.subscriptions for select using (auth.uid() = user_id);
 
 -- 3. Usage Ledger (detailed per-action accounting)
 create table if not exists public.usage_ledger (
@@ -71,8 +71,8 @@ create index if not exists usage_ledger_user_idx on public.usage_ledger(user_id,
 create index if not exists usage_ledger_action_idx on public.usage_ledger(action_type, created_at desc);
 
 alter table public.usage_ledger enable row level security;
-drop policy if exists own usage on public.usage_ledger;
-create policy own usage on public.usage_ledger for select using (auth.uid() = user_id);
+drop policy if exists "own usage" on public.usage_ledger;
+create policy "own usage" on public.usage_ledger for select using (auth.uid() = user_id);
 
 -- 4. Payments (unified log for all Stars payments: subs + one-time packs)
 create table if not exists public.payments (
@@ -91,8 +91,8 @@ create index if not exists payments_user_idx on public.payments(user_id, created
 create index if not exists payments_charge_idx on public.payments(telegram_payment_charge_id);
 
 alter table public.payments enable row level security;
-drop policy if exists own payments on public.payments;
-create policy own payments on public.payments for select using (auth.uid() = user_id);
+drop policy if exists "own payments" on public.payments;
+create policy "own payments" on public.payments for select using (auth.uid() = user_id);
 
 -- 5. Helper functions for v3.0 billing
 
@@ -114,7 +114,7 @@ begin
     end if;
     return rec;
 end;
-\$\$;
+$$;
 
 -- Grant subscription tier (called on successful payment/webhook)
 create or replace function public.grant_subscription(
@@ -145,7 +145,7 @@ begin
     update public.users set tier = p_tier, updated_at = now() where id = p_user_id;
     return rec;
 end;
-\$\$;
+$$;
 
 -- Cancel subscription (disable auto-renew)
 create or replace function public.cancel_subscription(p_user_id uuid)
@@ -166,7 +166,7 @@ begin
     end if;
     return affected > 0;
 end;
-\$\$;
+$$;
 
 -- Record payment (idempotent)
 create or replace function public.record_payment(
@@ -194,7 +194,7 @@ begin
     end if;
     return rec;
 end;
-\$\$;
+$$;
 
 -- Refund payment
 create or replace function public.refund_payment(p_charge_id text)
@@ -210,7 +210,7 @@ begin
     get diagnostics affected = row_count;
     return affected > 0;
 end;
-\$\$;
+$$;
 
 -- Log usage (atomic)
 create or replace function public.log_usage(
@@ -233,7 +233,7 @@ begin
     returning * into rec;
     return rec;
 end;
-\$\$;
+$$;
 
 -- Get usage stats for current period (30 days)
 create or replace function public.get_usage_stats(p_user_id uuid, p_days integer default 30)
@@ -253,7 +253,7 @@ begin
       and ul.created_at >= now() - (p_days || ' days')::interval
     group by ul.action_type;
 end;
-\$\$;
+$$;
 
 -- Generate link_code for Telegram binding
 create or replace function public.generate_link_code(p_user_id uuid)
@@ -269,7 +269,7 @@ begin
     update public.users set link_code = code, updated_at = now() where id = p_user_id;
     return code;
 end;
-\$\$;
+$$;
 
 -- Verify and consume link_code (called by bot on /start link_<code>)
 create or replace function public.consume_link_code(p_code text, p_telegram_id bigint, p_username text default null)
@@ -293,7 +293,7 @@ begin
     update public.users set link_code = null, updated_at = now() where id = v_user_id;
     return v_user_id;
 end;
-\$\$;
+$$;
 
 -- 6. Grants for service_role
 grant usage on schema public to service_role;
