@@ -19,6 +19,7 @@ from pydantic import BaseModel
 # credentials (bot tokens, OAuth tokens) and must be strictly per-user.
 from routers.api_keys import _get_user_id
 from services import linkedin_oauth, ok_oauth, vk_oauth, x_oauth
+from services.limits import check_channel_limit
 from services.encryption import encrypt
 from services.providers import get_provider
 
@@ -236,6 +237,9 @@ async def linkedin_oauth_start(authorization: Optional[str] = Header(None)):
             detail="LinkedIn OAuth not configured (set LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET)",
         )
     user_id = await _get_user_id(authorization)
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
     state = linkedin_oauth.sign_state(user_id)
     return {"authorize_url": linkedin_oauth.build_authorize_url(state)}
 
@@ -537,6 +541,12 @@ async def add_linkedin_account(account: LinkedInAccount, authorization: Optional
 @router.post("/vk", response_model=Dict[str, Any], status_code=201)
 async def add_vk_account(account: VKAccount, authorization: Optional[str] = Header(None)):
     user_id = await _get_user_id(authorization)
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
     # Resolve the group screen name / id to a canonical negative owner_id so the
     # scheduler can post to the group wall without further lookups (gotcha #7).
     owner_id = ""
@@ -833,6 +843,21 @@ async def _get_owned_dzen_account(account_id: str, user_id: str) -> Dict[str, An
 async def get_dzen_feed(account_id: str, authorization: Optional[str] = Header(None)):
     """Показать URL ленты ещё раз (например, чтобы снова вставить в Дзен)."""
     user_id = await _get_user_id(authorization)
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
+    limit_check = await check_channel_limit(user_id)
+    if not limit_check["allowed"]:
+        raise HTTPException(status_code=402, detail=limit_check["error"])
     row = await _get_owned_dzen_account(account_id, user_id)
     token = decrypt_or_plaintext(row.get("token") or "")
     # Токен могли подменить мимо rotate (старые строки, ручная правка в БД):

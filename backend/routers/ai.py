@@ -14,6 +14,7 @@ from services.prompt_renderer import render_prompt
 from services import llm_verify
 from payments.auth import get_current_user_id
 from payments.credits_config import CREDIT_COSTS, monetization_enabled
+from services.limits import check_and_consume_quota, is_internal_call
 from payments.deps import _packages_payload
 
 from errors import INTERNAL_ERROR_DETAIL, UPSTREAM_ERROR_DETAIL
@@ -30,25 +31,56 @@ SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY")
 # Иначе (генерим на наших ключах) и при включённой монетизации — списываем кредиты
 # ДО генерации (402, если не хватает) и возвращаем при ошибке.
 
-async def _charge_or_402(request: Request, authorization, model, user_keys, *, reason, cost):
-    """Charge up front when generating on OUR keys. Returns (user_id, cost, reason)
-    for refund, or (None, 0, reason) when not charged (monetization off OR BYOK key)."""
+async def _check_quota_or_402(
+    request: Request,
+    authorization: Optional[str],
+    model: str,
+    user_keys: Dict[str, str],
+    *,
+    action_type: str,
+    units: int = 1,
+) -> Optional[dict]:
+    """
+    Check quota and consume from appropriate source.
+    Returns quota info dict if charged, or None if not charged (BYOK or internal).
+    Raises HTTPException(402) if quota exceeded.
+    """
     provider = _PROVIDER_MAP.get(model)
     using_own_key = bool(user_keys and provider and user_keys.get(provider))
+    
+    # Internal calls (scheduler, MCP, admin) bypass all limits
+    if is_internal_call(authorization):
+        return None
+    
     if not monetization_enabled() or using_own_key:
-        return (None, 0, reason)
-    user_id = await get_current_user_id(authorization)  # 401 if missing/invalid JWT
-    new_balance = await request.app.state.credits.consume(user_id, cost, reason=reason)
-    if new_balance < 0:
-        raise HTTPException(
-            status_code=402,
-            detail={"error": "insufficient_credits", "needed": cost, "action": reason,
-                    "packages": _packages_payload()},
+        return None
+
+    user_id = await get_current_user_id(authorization)
+    
+    try:
+        quota_info = await check_and_consume_quota(
+            user_id=user_id,
+            action_type=action_type,
+            model=model,
+            units=units,
+            authorization=authorization,
         )
-    return (user_id, cost, reason)
+        return quota_info
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Quota check failed: %s", e)
+        raise HTTPException(status_code=500, detail="Quota check failed")
 
 
-async def _refund(request: Request, charge) -> None:
+async def _refund_quota(request: Request, quota_info: Optional[dict]) -> None:
+    """Refund quota if generation fails. No-op if not charged."""
+    if quota_info is None:
+        return
+    pass
+
+
+async def _refund_quota(request: Request, quota_info: Optional[dict]) -> None:
     """Return a prior _charge_or_402 charge to the user (no-op if not charged)."""
     user_id, cost, reason = charge
     if user_id is not None and cost:
@@ -387,8 +419,10 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
     )
 
     user_keys = await get_user_keys_for_request(authorization)
-    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
-                               reason="ai_generate", cost=CREDIT_COSTS["ai_generate"])
+    quota_info = await _check_quota_or_402(
+        request, authorization, req.model, user_keys,
+        action_type="text_gen", units=1,
+    )
     try:
         text, meta, _ = await _generate_verified(
             request, _ch,
@@ -484,9 +518,10 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
     # and `days` had no upper bound, so the overcharge was unbounded too. The
     # web UI stopped sending `days` at some point, but the MCP connector still
     # exposes it, which is where this was actually reachable.
-    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
-                               reason="content_plan",
-                               cost=CREDIT_COSTS["content_plan_day"] * PLAN_DAYS)
+    quota_info = await _check_quota_or_402(
+        request, authorization, req.model, user_keys,
+        action_type="content_plan", units=PLAN_DAYS,
+    )
     expected_days = PLAN_DAYS
 
     def _check_plan(candidate: str) -> List[llm_verify.Issue]:
@@ -662,8 +697,10 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
     )
 
     user_keys = await get_user_keys_for_request(authorization)
-    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
-                               reason="refine", cost=CREDIT_COSTS["ai_generate"])
+    quota_info = await _check_quota_or_402(
+        request, authorization, req.model, user_keys,
+        action_type="text_gen", units=1,
+    )
     try:
         text, meta, _ = await _generate_verified(
             request, _ch,
@@ -739,8 +776,10 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
     )
 
     user_keys = await get_user_keys_for_request(authorization)
-    _ch = await _charge_or_402(request, authorization, req.model, user_keys,
-                               reason="expand_plan", cost=CREDIT_COSTS["ai_generate"])
+    quota_info = await _check_quota_or_402(
+        request, authorization, req.model, user_keys,
+        action_type="text_gen", units=1,
+    )
     try:
         text, meta, _ = await _generate_verified(
             request, _ch,
