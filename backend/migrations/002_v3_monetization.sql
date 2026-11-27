@@ -218,7 +218,7 @@ create or replace function public.log_usage(
     p_action_type text,
     p_model text default null,
     p_units integer default 1,
-    p_source text,
+    p_source text default null,
     p_metadata jsonb default null
 ) returns public.usage_ledger
 language plpgsql
