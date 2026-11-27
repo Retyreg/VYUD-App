@@ -45,3 +45,8 @@ where provider = 'telegram_stars' and currency is null;
 -- 4. Helpful index for admin queue of pending manual invoices
 create index if not exists payments_status_idx on public.payments (status);
 
+
+-- amount_stars/payload compatibility for web payments
+alter table public.payments alter column amount_stars drop not null;
+alter table public.payments alter column amount_stars set default 0;
+alter table public.payments alter column payload set default {};
