@@ -67,6 +67,7 @@ class WebProduct:
     # non-subscription grants (credits)
     credits_text: int = 0
     credits_image: int = 0
+    credits_plan: int = 0
 
 
 WEB_PRODUCTS: dict[str, WebProduct] = {
@@ -79,8 +80,8 @@ WEB_PRODUCTS: dict[str, WebProduct] = {
         price_usd_cents=4900, price_kzt=24900, price_uzs=620000, stars=1500,
     ),
     "pack_plan_30": WebProduct(
-        id="pack_plan_30", title="Quick Start Pack — контент-план на месяц + 15 постов",
-        is_subscription=False, credits_text=15,
+        id="pack_plan_30", title="Quick Start Pack — контент-план на месяц + 30 AI-постов",
+        is_subscription=False, credits_text=30, credits_plan=3,
         price_usd_cents=900, price_kzt=4700, price_uzs=115000, stars=200,
     ),
     "credits_text_100": WebProduct(
@@ -338,19 +339,27 @@ async def grant_product(user_id: str, product: WebProduct) -> bool:
                 )
                 return got.status_code < 400
             # Credit packs → update extra_*_credits on the users row.
-            field_name = "extra_text_credits" if product.credits_text else "extra_image_credits"
-            add = product.credits_text or product.credits_image
-            got = await client.get("/users", params={"id": f"eq.{user_id}", "select": field_name})
-            got.raise_for_status()
-            rows = got.json()
-            if not rows:
-                await client.post("/users", json={"id": user_id, field_name: add})
-                return True
-            current = rows[0].get(field_name) or 0
-            upd = await client.patch(
-                "/users", params={"id": f"eq.{user_id}"}, json={field_name: current + add}
-            )
-            return upd.status_code < 400
+            grants = [
+                ("extra_text_credits", product.credits_text),
+                ("extra_image_credits", product.credits_image),
+                ("extra_plan_credits", product.credits_plan),
+            ]
+            ok = True
+            for field_name, add in grants:
+                if not add:
+                    continue
+                got = await client.get("/users", params={"id": f"eq.{user_id}", "select": field_name})
+                got.raise_for_status()
+                rows = got.json()
+                if not rows:
+                    await client.post("/users", json={"id": user_id, field_name: add})
+                    continue
+                current = rows[0].get(field_name) or 0
+                upd = await client.patch(
+                    "/users", params={"id": f"eq.{user_id}"}, json={field_name: current + add}
+                )
+                ok = ok and upd.status_code < 400
+            return ok
     except Exception:
         logger.exception("grant_product failed for %s", user_id)
         return False
