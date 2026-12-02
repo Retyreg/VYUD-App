@@ -47,8 +47,8 @@ router = Router()
 
 PRODUCTS = {
     "sub_pro": {
-        "title": "Pro (500 ⭐/мес)",
-        "description": "7 каналов, 500 текстов/мес, 30 картинок/мес, все 11 LLM",
+        "title": "Expert / Pro (500 ⭐/мес)",
+        "description": "5 каналов, 300 AI-постов/мес, безлимит контент-планов, все LLM",
         "stars": 500,
         "is_subscription": True,
     },
@@ -59,8 +59,8 @@ PRODUCTS = {
         "is_subscription": True,
     },
     "pack_plan_30": {
-        "title": "Контент-план на месяц (200 ⭐)",
-        "description": "+30 генераций контент-плана/постов со всеми моделями",
+        "title": "Quick Start Pack — контент-план на месяц + 30 AI-постов (200 ⭐)",
+        "description": "30 AI-постов + 3 контент-плана, все модели",
         "stars": 200,
         "is_subscription": False,
     },
@@ -135,9 +135,9 @@ def main_keyboard() -> InlineKeyboardMarkup:
 
 def pricing_keyboard() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="💎 Pro — 500 ⭐/мес", callback_data="buy:sub_pro")
+    builder.button(text="💎 Expert / Pro — 500 ⭐/мес", callback_data="buy:sub_pro")
     builder.button(text="🚀 Business — 1500 ⭐/мес", callback_data="buy:sub_business")
-    builder.button(text="📅 Контент-план на месяц — 200 ⭐", callback_data="buy:pack_plan_30")
+    builder.button(text="📅 Контент-план на месяц + 30 AI-постов — 200 ⭐", callback_data="buy:pack_plan_30")
     builder.button(text="📝 +100 AI-текстов — 120 ⭐", callback_data="buy:credits_text_100")
     builder.button(text="🖼 +50 AI-картинок — 250 ⭐", callback_data="buy:credits_img_50")
     builder.button(text="◀️ Назад", callback_data="main_menu")
