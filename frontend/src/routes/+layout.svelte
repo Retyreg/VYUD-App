@@ -11,13 +11,18 @@
 	import { openBot } from '$lib/credits';
 
 	const PUBLIC_ROUTES = ['/', '/login', '/register'];
+	// '/' is the public landing and must match EXACTLY — startsWith('/') would
+	// make every route (including /calendar) public and drop the workspace UI.
+	function isPublicPath(p: string): boolean {
+		return p === '/' || PUBLIC_ROUTES.filter((r) => r !== '/').some((r) => p.startsWith(r));
+	}
 
 	let topupError: string | null = null;
 
 	onMount(() => {
 		if (browser) {
 			const token = localStorage.getItem('access_token');
-			const isPublic = PUBLIC_ROUTES.some((r) => $page.url.pathname.startsWith(r));
+			const isPublic = isPublicPath($page.url.pathname);
 			if (!token || isTokenExpired(token)) {
 				localStorage.removeItem('access_token');
 				if (!isPublic) goto('/login');
@@ -40,7 +45,7 @@
 		lang.update((l) => (l === 'ru' ? 'en' : 'ru'));
 	}
 
-	$: isPublicPage = PUBLIC_ROUTES.some((r) => $page.url.pathname.startsWith(r));
+	$: isPublicPage = isPublicPath($page.url.pathname);
 	$: isAuthPage = $page.url.pathname.startsWith('/login') || $page.url.pathname.startsWith('/register');
 
 	$: navItems = [
