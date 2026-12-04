@@ -10,7 +10,7 @@
 	import { creditBalance, refreshBalance } from '$lib/stores/credits';
 	import { openBot } from '$lib/credits';
 
-	const PUBLIC_ROUTES = ['/login', '/register'];
+	const PUBLIC_ROUTES = ['/', '/login', '/register'];
 
 	let topupError: string | null = null;
 
@@ -43,7 +43,7 @@
 	$: isPublicPage = PUBLIC_ROUTES.some((r) => $page.url.pathname.startsWith(r));
 
 	$: navItems = [
-		{ href: '/', label: $t('nav.calendar'), icon: '📅' },
+		{ href: '/calendar', label: $t('nav.calendar'), icon: '📅' },
 		{ href: '/create', label: $t('nav.create'), icon: '✏️' },
 		{ href: '/generate', label: $t('nav.generate'), icon: '🤖' },
 		{ href: '/drafts', label: $t('nav.drafts'), icon: '📝' },

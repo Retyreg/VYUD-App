@@ -10,7 +10,7 @@
 
 	onMount(() => {
 		if (typeof localStorage !== 'undefined' && localStorage.getItem('access_token')) {
-			goto('/');
+			goto('/calendar');
 		}
 	});
 
@@ -38,7 +38,7 @@
 			}
 			if (data.access_token) {
 				localStorage.setItem('access_token', data.access_token);
-				goto('/');
+				goto('/calendar');
 			} else {
 				// Email confirmation enabled: no session returned.
 				error = 'Аккаунт создан. Проверьте почту для подтверждения, затем войдите.';
