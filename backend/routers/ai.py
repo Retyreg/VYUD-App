@@ -73,22 +73,87 @@ async def _check_quota_or_402(
         raise HTTPException(status_code=500, detail="Quota check failed")
 
 
-async def _refund_quota(request: Request, quota_info: Optional[dict]) -> None:
-    """Refund quota if generation fails. No-op if not charged."""
+_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
+_REST_AI = (SUPABASE_URL or "").rstrip("/") + "/rest/v1"
+
+_CREDIT_FIELD_BY_ACTION = {
+    "text_gen": "extra_text_credits",
+    "image_gen": "extra_image_credits",
+    "content_plan": "extra_plan_credits",
+}
+
+
+async def _charge_from_quota(
+    request: Request, authorization, user_keys, *, model: str, action_type: str, units: int
+):
+    """Charge through the tier-quota system and build a refund tuple.
+
+    Returns (charge, quota_info): charge is None when nothing was charged
+    (BYOK key / monetization off); otherwise
+    (user_id, units, action_type, model, quota_info) for _refund().
+    """
+    quota_info = await _check_quota_or_402(
+        request, authorization, model, user_keys,
+        action_type=action_type, units=units,
+    )
     if quota_info is None:
+        return None, None
+    user_id = await get_current_user_id(authorization)
+    return (user_id, units, action_type, model, quota_info), quota_info
+
+
+async def _refund(request: Request, charge) -> None:
+    """Refund a prior charge. Handles both charge formats:
+
+    5-tuple (user_id, units, action_type, model, quota_info) — tier-quota
+      system (_charge_from_quota): restore extra_*_credits when the charge
+      came from purchased credits, or offset the 30-day subscription usage
+      window with a negative ledger row.
+    3-tuple (user_id, cost, reason) — legacy credits wallet (_charge_or_402).
+    None — nothing was charged.
+    """
+    if not charge:
         return
-    pass
-
-
-async def _refund_quota(request: Request, quota_info: Optional[dict]) -> None:
-    """Return a prior _charge_or_402 charge to the user (no-op if not charged)."""
+    if len(charge) == 5:
+        user_id, units, action_type, model, quota_info = charge
+        try:
+            source = (quota_info or {}).get("source")
+            if source == "credits":
+                field = _CREDIT_FIELD_BY_ACTION[action_type]
+                import httpx
+                async with httpx.AsyncClient(timeout=15) as client:
+                    cur = await client.get(
+                        _REST_AI + "/users",
+                        params={"id": f"eq.{user_id}", "select": field},
+                        headers={"apikey": _SERVICE_KEY, "Authorization": f"Bearer {_SERVICE_KEY}"},
+                    )
+                    cur.raise_for_status()
+                    rows = cur.json()
+                    current = (rows[0].get(field) or 0) if rows else 0
+                    upd = await client.patch(
+                        _REST_AI + "/users",
+                        params={"id": f"eq.{user_id}"},
+                        headers={"apikey": _SERVICE_KEY, "Authorization": f"Bearer {_SERVICE_KEY}",
+                                 "Content-Type": "application/json"},
+                        json={field: current + units},
+                    )
+                    upd.raise_for_status()
+            else:
+                from services.limits import _log_usage
+                await _log_usage(user_id, action_type, model, -units, "subscription")
+        except Exception as refund_err:
+            # Never swallow a failed refund — the user paid but got nothing.
+            logger.critical(
+                "Refund FAILED for user %s (%s units, action=%s) — quota lost: %s",
+                user_id, units, action_type, refund_err,
+            )
+        return
+    # Legacy credits-wallet tuple from _charge_or_402 (image path).
     user_id, cost, reason = charge
     if user_id is not None and cost:
         try:
             await request.app.state.credits.add(user_id, cost, reason=f"refund:{reason}")
         except Exception as refund_err:
-            # Never swallow a failed refund — the user paid but got nothing.
-            # Log loudly so it can be reconciled manually.
             logger.critical(
                 "Refund FAILED for user %s (%s credits, action=%s) — credits lost: %s",
                 user_id, cost, reason, refund_err,
@@ -419,13 +484,13 @@ async def generate_post(req: GeneratePostRequest, request: Request, authorizatio
     )
 
     user_keys = await get_user_keys_for_request(authorization)
-    quota_info = await _check_quota_or_402(
-        request, authorization, req.model, user_keys,
+    charge, quota_info = await _charge_from_quota(
+        request, authorization, user_keys, model=req.model,
         action_type="text_gen", units=1,
     )
     try:
         text, meta, _ = await _generate_verified(
-            request, _ch,
+            request, charge,
             lambda t: llm_verify.check_post(t, req.platform, length_guide),
             prompt=prompt, model=req.model, system=system, user_keys=user_keys,
         )
@@ -518,8 +583,8 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
     # and `days` had no upper bound, so the overcharge was unbounded too. The
     # web UI stopped sending `days` at some point, but the MCP connector still
     # exposes it, which is where this was actually reachable.
-    quota_info = await _check_quota_or_402(
-        request, authorization, req.model, user_keys,
+    charge, quota_info = await _charge_from_quota(
+        request, authorization, user_keys, model=req.model,
         action_type="content_plan", units=PLAN_DAYS,
     )
     expected_days = PLAN_DAYS
@@ -532,7 +597,7 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
 
     try:
         text, plan_meta, _ = await _generate_verified(
-            request, _ch, _check_plan,
+            request, charge, _check_plan,
             prompt=prompt, model=req.model, system=system, user_keys=user_keys,
             json_mode=True,
         )
@@ -697,13 +762,13 @@ async def refine_post(req: RefineRequest, request: Request, authorization: str |
     )
 
     user_keys = await get_user_keys_for_request(authorization)
-    quota_info = await _check_quota_or_402(
-        request, authorization, req.model, user_keys,
+    charge, quota_info = await _charge_from_quota(
+        request, authorization, user_keys, model=req.model,
         action_type="text_gen", units=1,
     )
     try:
         text, meta, _ = await _generate_verified(
-            request, _ch,
+            request, charge,
             lambda t: llm_verify.check_post(t, req.platform),
             prompt=prompt, model=req.model, system=system, user_keys=user_keys,
         )
@@ -776,13 +841,13 @@ async def expand_plan_item(req: ExpandPlanItemRequest, request: Request, authori
     )
 
     user_keys = await get_user_keys_for_request(authorization)
-    quota_info = await _check_quota_or_402(
-        request, authorization, req.model, user_keys,
+    charge, quota_info = await _charge_from_quota(
+        request, authorization, user_keys, model=req.model,
         action_type="text_gen", units=1,
     )
     try:
         text, meta, _ = await _generate_verified(
-            request, _ch,
+            request, charge,
             lambda t: llm_verify.check_post(t, req.platform),
             prompt=prompt, model=req.model, system=system, user_keys=user_keys,
         )

@@ -117,7 +117,9 @@ _RETRY_STATUSES = (429, 500, 502, 503, 504, 529)
 
 
 def _is_recoverable(status_code: int, body: str) -> bool:
-    if status_code in (401, 402, 403, 429):
+    if status_code in (401, 402, 403, 404, 429):
+        # 404 = model decommissioned / unknown slug on this provider — fall
+        # back to the next provider instead of surfacing a raw error.
         return True
     # 5xx are transient server-side errors (Anthropic 500/529 overloaded,
     # gateway 502/503/504). Treat as recoverable so we fall back to the next
