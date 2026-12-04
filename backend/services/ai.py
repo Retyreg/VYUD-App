@@ -10,6 +10,8 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+from services.model_catalog import catalog_entry as _or_catalog_entry
+
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 GOOGLE_AI_API_KEY = os.getenv("GOOGLE_AI_API_KEY")
@@ -148,6 +150,44 @@ def _has_key_for(provider: str, user_keys: Optional[Dict[str, str]]) -> bool:
     return _has_key(provider)
 
 
+async def _model_chain(model: str, user_keys: Optional[Dict[str, str]]) -> List[Tuple[str, str]]:
+    """Build the (model, provider) chain for a request.
+
+    OpenRouter-native first: any id present in the live catalog (or carrying
+    the legacy 'openrouter/' prefix) routes through OpenRouter. Legacy ids
+    from the old hardcoded list keep their direct provider (BYOW-friendly).
+    Fallbacks: OpenRouter mini -> OpenAI direct mini.
+    """
+    chain: List[Tuple[str, str]] = []
+    seen = set()
+
+    def push(m: str, p: str) -> None:
+        if p and p not in seen and _has_key_for(p, user_keys):
+            chain.append((m, p))
+            seen.add(p)
+
+    if model.startswith("openrouter/"):
+        push(model[len("openrouter/"):], "openrouter")
+    else:
+        entry = await _or_catalog_entry(model)
+        if entry:
+            push(model, "openrouter")
+    if model in _PROVIDER_MAP and not chain:
+        # Legacy id with a direct provider — keep it first (BYOK per provider).
+        push(model, _PROVIDER_MAP[model])
+    if not chain:
+        # Unknown id — try OpenRouter passthrough anyway (catalog may have
+        # been briefly unavailable; OR rejects unknown slugs with 404 and the
+        # fallback chain below takes over).
+        push(model, "openrouter")
+
+    # Fallbacks, cheapest first.
+    push("openai/gpt-4o-mini", "openrouter")
+    if "openai" not in seen:
+        push("gpt-4o-mini", "openai")
+    return chain
+
+
 async def generate_text_with_meta(
     prompt: str, model: str, system: str = "",
     user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False,
@@ -160,19 +200,12 @@ async def generate_text_with_meta(
       still parse defensively — this narrows the failure rate, it doesn't
       remove the need to validate.
     """
-    primary_provider = _PROVIDER_MAP.get(model)
-    if primary_provider is None:
-        raise ValueError(f"Unknown model: {model}")
-
     errors: List[ProviderError] = []
 
-    chain: List[Tuple[str, str]] = [(model, primary_provider)]
-    seen_providers = {primary_provider}
-    for fb_model in _FALLBACK_MODELS:
-        fb_provider = _PROVIDER_MAP.get(fb_model)
-        if fb_provider and fb_provider not in seen_providers and _has_key_for(fb_provider, user_keys):
-            chain.append((fb_model, fb_provider))
-            seen_providers.add(fb_provider)
+    chain = await _model_chain(model, user_keys)
+    if not chain:
+        raise ValueError(f"Unknown model: {model}")
+    seen_providers = {provider for _, provider in chain}
 
     for idx, (try_model, try_provider) in enumerate(chain):
         try:
@@ -412,7 +445,7 @@ async def _huggingface(prompt: str, model: str, system: str, user_keys: Optional
 
 
 async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
-    """OpenRouter — OpenAI-compatible API, ~200 models behind one key."""
+    """OpenRouter — OpenAI-compatible API, 600+ models behind one key."""
     key = _key_for("openrouter", OPENROUTER_API_KEY, user_keys)
     if not key:
         raise ValueError("OPENROUTER_API_KEY not configured")

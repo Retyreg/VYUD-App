@@ -87,9 +87,17 @@ def get_tier_quota(tier: str) -> TierQuota:
     return TIER_QUOTAS.get(tier, TIER_QUOTAS["free"])
 
 
-def is_model_allowed(tier: str, model: str) -> bool:
-    quota = get_tier_quota(tier)
-    return model in quota.models_allowed
+async def is_model_allowed(tier: str, model: str) -> bool:
+    """Free tier → only zero-priced models (':free' on OpenRouter); paid
+    tiers → any model from the 600+ catalog. Falls back to the legacy
+    whitelist while the catalog is unavailable."""
+    if tier in ("pro", "business"):
+        return True
+    from services.model_catalog import is_model_free
+    free = await is_model_free(model)
+    if free is None:
+        return model in get_tier_quota(tier).models_allowed
+    return bool(free)
 
 
 async def _get_user_profile(user_id: str) -> dict:
@@ -187,7 +195,7 @@ async def check_and_consume_quota(
     lead_claimed = profile.get("lead_magnet_claimed", False)
     quota = get_tier_quota(tier)
 
-    if not is_model_allowed(tier, model):
+    if not await is_model_allowed(tier, model):
         allowed = ", ".join(quota.models_allowed)
         raise HTTPException(
             status_code=402,
