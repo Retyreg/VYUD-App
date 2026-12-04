@@ -24,6 +24,16 @@ import httpx
 
 from .credits_config import PACKAGES, package_or_none, WELCOME_CREDITS
 from .credits import CreditsService
+from .bot_lead import (
+    welcome,
+    _help,
+    _demo,
+    _start_flow,
+    _menu_keyboard,
+    handle_callback,
+    handle_message_text,
+    handle_voice,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -140,12 +150,33 @@ class TelegramStars:
             await self._on_successful_payment(from_id, message["successful_payment"])
             return
 
+        # Lead-magnet flows first: voice notes inside an active idea session.
+        if message.get("voice") or message.get("audio"):
+            if await handle_voice(self, message):
+                return
+
         text = (message.get("text") or "").strip()
+        low = text.lower()
 
         if text.startswith("/start"):
             parts = text.split(maxsplit=1)
             token = parts[1].strip() if len(parts) > 1 else ""
             await self._on_start(chat_id, from_id, username, token)
+        elif low.startswith(("/voice", "/idea")):
+            await _start_flow(self, chat_id, "awaiting_voice")
+        elif low.startswith("/draft") or low.startswith("/text"):
+            await _start_flow(self, chat_id, "awaiting_text")
+        elif low.startswith("/demo"):
+            await _demo(self, chat_id)
+        elif low.startswith("/help"):
+            await _help(self, chat_id, from_id)
+        elif low.startswith("/workspace"):
+            from bot_lead import WEB_URL, _kb
+            await self.send_message(
+                chat_id,
+                "↗ Кабинет VYUD Publisher — календарь, черновики и автопостинг:",
+                reply_markup=_kb([[( "Открыть кабинет", None, WEB_URL)]]),
+            )
         elif text.startswith("/buy") or text.startswith("/credits"):
             await self._show_buy(chat_id, from_id)
         elif text.startswith("/balance"):
@@ -156,48 +187,56 @@ class TelegramStars:
             from services.web_billing import admin_approve_payment
             await self.send_message(chat_id, await admin_approve_payment(from_id, text))
         else:
-            await self.send_message(
-                chat_id,
-                "Commands:\n/start &lt;token&gt; — link your VYUD account\n"
-                "/buy — buy credits\n/balance — check balance",
-            )
+            # Free-form text may belong to an active idea session.
+            if await handle_message_text(self, chat_id, from_id, text):
+                return
+            await welcome(self, chat_id, from_id, username)
 
     async def _on_start(self, chat_id: int, telegram_id: int, username: str | None, token: str) -> None:
         if not token:
-            await self.send_message(
-                chat_id,
-                "To link your account open the bot from VYUD Publisher "
-                "(Settings → Connect Telegram). Then use /buy.",
-            )
+            await welcome(self, chat_id, telegram_id, username)
             return
         user_id = await self.credits.redeem_link_token(token, telegram_id, username)
         if not user_id:
-            await self.send_message(chat_id, "This link is invalid or expired. Generate a new one in VYUD Publisher.")
+            await self.send_message(
+                chat_id,
+                "❌ Ссылка недействительна или устарела. Сгенерируйте новую в кабинете VYUD Publisher (Настройки → Connect Telegram).",
+            )
             return
         if WELCOME_CREDITS > 0:
             # Idempotent: a web-signup user already got their welcome credits,
             # so linking Telegram must not grant a second batch.
             await self.credits.grant_welcome(user_id, WELCOME_CREDITS)
-        await self.send_message(chat_id, "✅ Account linked. Use /buy to get credits or /balance to check.")
+        await self.send_message(
+            chat_id,
+            "✅ Аккаунт привязан! Теперь можно покупать кредиты и создавать посты прямо здесь.",
+            reply_markup=_menu_keyboard(),
+        )
 
     async def _show_buy(self, chat_id: int, telegram_id: int) -> None:
         user_id = await self.credits.user_for_telegram(telegram_id)
         if not user_id:
             await self.send_message(
                 chat_id,
-                "Link your VYUD account first: open the bot from VYUD Publisher "
-                "(Settings → Connect Telegram).",
+                "Сначала привяжите аккаунт VYUD Publisher: кабинет → Настройки → Connect Telegram.",
             )
             return
-        await self.send_message(chat_id, "Choose a credit pack:", reply_markup=self._packages_keyboard())
+        await self.send_message(
+            chat_id,
+            "Выберите пакет кредитов:",
+            reply_markup=self._packages_keyboard(),
+        )
 
     async def _show_balance(self, chat_id: int, telegram_id: int) -> None:
         user_id = await self.credits.user_for_telegram(telegram_id)
         if not user_id:
-            await self.send_message(chat_id, "Link your VYUD account first (Settings → Connect Telegram).")
+            await self.send_message(
+                chat_id,
+                "Сначала привяжите аккаунт VYUD Publisher (Настройки → Connect Telegram).",
+            )
             return
         balance = await self.credits.balance(user_id)
-        await self.send_message(chat_id, f"Your balance: <b>{balance}</b> credits.")
+        await self.send_message(chat_id, f"📊 Баланс: <b>{balance}</b> кредитов.")
 
     async def _on_refund_command(self, chat_id: int, telegram_id: int, text: str) -> None:
         # Admin-only. Gated by env ADMIN_TELEGRAM_IDS (comma-separated Telegram
@@ -205,12 +244,12 @@ class TelegramStars:
         # buyer's telegram_id is resolved from star_purchases.
         admins = {int(x) for x in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()}
         if telegram_id not in admins:
-            await self.send_message(chat_id, "Not authorized.")
+            await self.send_message(chat_id, "Нет доступа.")
             return
         parts = text.split(maxsplit=1)
         charge_id = parts[1].strip() if len(parts) > 1 else ""
         if not charge_id:
-            await self.send_message(chat_id, "Usage: /refund <charge_id>")
+            await self.send_message(chat_id, "Формат: /refund <charge_id>")
             return
         buyer_id = await self.credits.telegram_id_for_charge(charge_id)
         if buyer_id is None:
@@ -219,9 +258,9 @@ class TelegramStars:
         result = await self.refund(buyer_id, charge_id)
         await self.send_message(
             chat_id,
-            f"Refunded. Credits reversed (new balance {result})."
+            f"Возврат выполнен, новый баланс: {result}."
             if result is not None
-            else "Already refunded — no change.",
+            else "Уже возвращено — без изменений.",
         )
 
     async def _on_callback(self, query: dict) -> None:
@@ -229,6 +268,8 @@ class TelegramStars:
         chat_id = query["message"]["chat"]["id"]
         from_id = query["from"]["id"]
         await self._call("answerCallbackQuery", callback_query_id=query["id"])
+        if await handle_callback(self, data, chat_id, from_id):
+            return
         if data.startswith("buy:"):
             package_id = data.split(":", 1)[1]
             user_id = await self.credits.user_for_telegram(from_id)
@@ -246,7 +287,7 @@ class TelegramStars:
         ok = bool(package_or_none(package_id)) and bool(await self.credits.user_for_telegram(telegram_id))
         await self.answer_pre_checkout(
             query["id"], ok,
-            error_message=None if ok else "Account not linked or package unavailable.",
+            error_message=None if ok else "Аккаунт не привязан или пакет недоступен.",
         )
 
     async def _on_successful_payment(self, telegram_id: int, payment: dict) -> None:
@@ -268,8 +309,8 @@ class TelegramStars:
         if new_balance is not None:
             await self.send_message(
                 telegram_id,
-                f"✅ Payment received. +{pkg.credits} credits.\n"
-                f"Your balance: <b>{new_balance}</b> credits.",
+                f"✅ Оплата получена: +{pkg.credits} кредитов.\n"
+                f"Баланс: <b>{new_balance}</b> кредитов.",
             )
         elif await self.credits.user_for_telegram(telegram_id) is None:
             # None can mean an idempotent webhook retry (fine) OR the account is
@@ -282,6 +323,6 @@ class TelegramStars:
             )
             await self.send_message(
                 telegram_id,
-                "⚠️ Payment received but your account isn't linked. "
-                "Link it in VYUD Publisher (Settings → Connect Telegram) and contact support.",
+                "⚠️ Оплата получена, но аккаунт не привязан. "
+                "Привяжите аккаунт в VYUD Publisher (Настройки → Connect Telegram) и напишите в поддержку.",
             )
