@@ -267,7 +267,12 @@ class TelegramStars:
         data = query.get("data", "")
         chat_id = query["message"]["chat"]["id"]
         from_id = query["from"]["id"]
-        await self._call("answerCallbackQuery", callback_query_id=query["id"])
+        try:
+            await self._call("answerCallbackQuery", callback_query_id=query["id"])
+        except Exception as e:
+            # Expired/unknown query id (e.g. Telegram retries) — the callback
+            # payload itself is still valid, so keep processing the flow.
+            logger.warning("answerCallbackQuery failed: %s", e)
         if await handle_callback(self, data, chat_id, from_id):
             return
         if data.startswith("buy:"):

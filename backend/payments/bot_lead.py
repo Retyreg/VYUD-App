@@ -34,7 +34,7 @@ WEB_URL = os.environ.get("PUBLIC_WEB_URL", "https://publisher.vyud.tech")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 WHISPER_MODEL = os.environ.get("BOT_WHISPER_MODEL", "whisper-large-v3-turbo")
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "gpt-4o-mini"
 
 PLATFORMS = {
     "tg": {"id": "telegram", "label": "✈️ Telegram"},
@@ -85,8 +85,9 @@ _durable_ok = True
 
 
 async def _rest(method: str, path: str, **kw):
+    headers = kw.pop("headers", None) or _RH
     async with httpx.AsyncClient(timeout=10) as c:
-        return await c.request(method, _REST + path, headers=_RH, **kw)
+        return await c.request(method, _REST + path, headers=headers, **kw)
 
 
 async def _get_session(chat_id: int) -> dict | None:
@@ -160,6 +161,10 @@ async def _clear_session(chat_id: int) -> None:
             _durable_ok = False
     except Exception as e:
         logger.warning("bot session clear failed: %s", e)
+
+
+def _touch(state: dict) -> None:
+    state["ts"] = time.time()
 
 
 def _kb(rows: list) -> dict:
@@ -328,9 +333,9 @@ async def handle_message_text(stars, chat_id: int, telegram_id: int, text: str) 
     s = await _get_session(chat_id)
     if not s or s.get("step") != "awaiting_text":
         return False
-    await _save_session(chat_id, s)
     s["idea"] = text.strip()
     s["step"] = "platform"
+    await _save_session(chat_id, s)
     await stars.send_message(
         chat_id,
         "📝 Принял идею:\n\n<i>" + text.strip()[:1000] + "</i>\n\nДля какой площадки готовим пост?",
