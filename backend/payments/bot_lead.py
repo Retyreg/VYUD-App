@@ -18,6 +18,7 @@ Everything is RU-first: this bot is the top-of-funnel for publisher.vyud.tech.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import tempfile
@@ -72,12 +73,93 @@ _sessions: dict[int, dict] = {}
 _free_used: dict[int, float] = {}
 
 
-def _session(chat_id: int) -> dict | None:
+_REST = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1"
+_RH = {
+    "apikey": os.environ["SUPABASE_SERVICE_ROLE_KEY"],
+    "Authorization": f"Bearer {os.environ['SUPABASE_SERVICE_ROLE_KEY']}",
+    "Content-Type": "application/json",
+}
+# Durable layer availability: flipped off permanently after a 404 (tables not
+# migrated yet) so we degrade to in-memory instead of failing every request.
+_durable_ok = True
+
+
+async def _rest(method: str, path: str, **kw):
+    async with httpx.AsyncClient(timeout=10) as c:
+        return await c.request(method, _REST + path, headers=_RH, **kw)
+
+
+async def _get_session(chat_id: int) -> dict | None:
+    """Load session state from bot_sessions; fall back to in-memory."""
+    global _durable_ok
     s = _sessions.get(chat_id)
     if s and time.time() - s.get("ts", 0) > SESSION_TTL:
         _sessions.pop(chat_id, None)
-        return None
-    return s
+        s = None
+    if not _durable_ok:
+        return s
+    try:
+        r = await _rest(
+            "GET", "/bot_sessions",
+            params={"chat_id": f"eq.{chat_id}", "select": "state,updated_at"},
+        )
+        if r.status_code == 404:
+            _durable_ok = False
+            logger.warning("bot_sessions table missing (run 004_bot_lead.sql) — using in-memory state")
+            return s
+        r.raise_for_status()
+        rows = r.json()
+    except Exception as e:
+        logger.warning("bot session load failed: %s", e)
+        return s
+    if not rows:
+        return s  # in-memory may still hold it (e.g. pre-migration session)
+    try:
+        from datetime import datetime, timezone
+        upd = rows[0]["updated_at"].replace("Z", "+00:00")
+        age = time.time() - datetime.fromisoformat(upd).timestamp()
+        if age > SESSION_TTL:
+            asyncio.create_task(_clear_session(chat_id))
+            return None
+        state = rows[0]["state"] or {}
+        state.setdefault("ts", time.time())
+        return state
+    except Exception as e:
+        logger.warning("bad bot session payload: %s", e)
+        return s
+
+
+async def _save_session(chat_id: int, state: dict) -> None:
+    global _durable_ok
+    _touch(state)
+    _sessions[chat_id] = state
+    if not _durable_ok:
+        return
+    try:
+        r = await _rest(
+            "POST", "/bot_sessions",
+            params={"on_conflict": "chat_id"},
+            json={"chat_id": chat_id, "state": state},
+            headers={**_RH, "Prefer": "resolution=merge-duplicates"},
+        )
+        if r.status_code == 404:
+            _durable_ok = False
+            logger.warning("bot_sessions table missing (run 004_bot_lead.sql) — using in-memory state")
+    except Exception as e:
+        logger.warning("bot session save failed: %s", e)
+
+
+async def _clear_session(chat_id: int) -> None:
+    global _durable_ok
+    _sessions.pop(chat_id, None)
+    if not _durable_ok:
+        return
+    try:
+        r = await _rest("DELETE", "/bot_sessions", params={"chat_id": f"eq.{chat_id}"})
+        if r.status_code == 404:
+            _durable_ok = False
+    except Exception as e:
+        logger.warning("bot session clear failed: %s", e)
 
 
 def _kb(rows: list) -> dict:
@@ -212,10 +294,10 @@ async def _transcribe_voice(file_id: str) -> str:
 
 async def handle_voice(stars, message: dict) -> bool:
     chat_id = message["chat"]["id"]
-    s = _session(chat_id)
+    s = await _get_session(chat_id)
     if not s or s.get("step") not in ("awaiting_voice",):
         return False  # voice outside the flow — ignore
-    _touch(s)
+    await _save_session(chat_id, s)
     await stars.send_message(chat_id, "🎙 Расшифровываю голосовое…")
     try:
         transcript = await _transcribe_voice(message["voice"]["file_id"])
@@ -232,7 +314,7 @@ async def handle_voice(stars, message: dict) -> bool:
         return True
     s["idea"] = transcript
     s["step"] = "confirm"
-    _touch(s)
+    await _save_session(chat_id, s)
     await stars.send_message(
         chat_id,
         "<b>🎙 Расшифровка:</b>\n\n" + transcript[:2000] +
@@ -243,10 +325,10 @@ async def handle_voice(stars, message: dict) -> bool:
 
 
 async def handle_message_text(stars, chat_id: int, telegram_id: int, text: str) -> bool:
-    s = _session(chat_id)
+    s = await _get_session(chat_id)
     if not s or s.get("step") != "awaiting_text":
         return False
-    _touch(s)
+    await _save_session(chat_id, s)
     s["idea"] = text.strip()
     s["step"] = "platform"
     await stars.send_message(
@@ -258,7 +340,8 @@ async def handle_message_text(stars, chat_id: int, telegram_id: int, text: str) 
 
 
 async def _start_flow(stars, chat_id: int, step: str) -> None:
-    _sessions[chat_id] = {"step": step, "idea": "", "platform": "", "ts": time.time()}
+    state = {"step": step, "idea": "", "platform": "", "ts": time.time()}
+    await _save_session(chat_id, state)
     if step == "awaiting_voice":
         prompt = (
             "🎙 Надиктуйте голосовое (до 60 секунд) — расскажите идею, наблюдение "
@@ -274,6 +357,7 @@ async def _start_flow(stars, chat_id: int, step: str) -> None:
     await stars.send_message(chat_id, prompt)
 async def _gate(stars, chat_id: int, telegram_id: int) -> tuple[str | None, str]:
     """Charge/quota gate. Returns (user_id, error_message). user_id None = free use."""
+    global _durable_ok
     user_id = await stars.credits.user_for_telegram(telegram_id)
     if user_id:
         new_balance = await stars.credits.consume(user_id, 1, reason="bot_draft")
@@ -285,6 +369,24 @@ async def _gate(stars, chat_id: int, telegram_id: int) -> tuple[str | None, str]
         return user_id, ""
     now = time.time()
     last = _free_used.get(chat_id, 0)
+    if _durable_ok:
+        try:
+            r = await _rest(
+                "GET", "/bot_free_drafts",
+                params={"telegram_id": f"eq.{telegram_id}", "select": "last_used_at"},
+            )
+            if r.status_code == 404:
+                _durable_ok = False
+                logger.warning("bot_free_drafts table missing (run 004_bot_lead.sql) — using in-memory gate")
+            else:
+                r.raise_for_status()
+                rows = r.json()
+                if rows:
+                    from datetime import datetime
+                    lu = rows[0]["last_used_at"].replace("Z", "+00:00")
+                    last = datetime.fromisoformat(lu).timestamp()
+        except Exception as e:
+            logger.warning("bot free-gate load failed: %s", e)
     if now - last < FREE_COOLDOWN:
         left = int((FREE_COOLDOWN - (now - last)) / 3600) + 1
         return None, (
@@ -293,15 +395,27 @@ async def _gate(stars, chat_id: int, telegram_id: int) -> tuple[str | None, str]
             "генерировать без ограничений и сохранять черновики в кабинете."
         )
     _free_used[chat_id] = now
+    if _durable_ok:
+        try:
+            from datetime import datetime, timezone
+            await _rest(
+                "POST", "/bot_free_drafts",
+                params={"on_conflict": "telegram_id"},
+                json={"telegram_id": telegram_id,
+                      "last_used_at": datetime.now(timezone.utc).isoformat()},
+                headers={**_RH, "Prefer": "resolution=merge-duplicates"},
+            )
+        except Exception as e:
+            logger.warning("bot free-gate save failed: %s", e)
     return None, ""
 
 
 async def _generate(stars, chat_id: int, telegram_id: int, platform: str) -> None:
-    s = _session(chat_id)
+    s = await _get_session(chat_id)
     if not s or not s.get("idea"):
         await stars.send_message(chat_id, "Сессия истекла — отправьте идею заново 👇", reply_markup=_menu_keyboard())
         return
-    _touch(s)
+    await _save_session(chat_id, s)
     s["platform"] = platform
     await stars.send_message(chat_id, "⏳ Собираю пост…")
     user_id, gate_err = await _gate(stars, chat_id, telegram_id)
@@ -327,7 +441,7 @@ async def _generate(stars, chat_id: int, telegram_id: int, platform: str) -> Non
         await stars.send_message(chat_id, "😔 Генерация не удалась, кредит вернул. Попробуйте ещё раз чуть позже.")
         return
     s["step"] = "draft_ready"
-    _touch(s)
+    await _save_session(chat_id, s)
     note = "" if user_id else "\n\n<i>Бесплатный черновик. Привяжите аккаунт, чтобы сохранять его в кабинете.</i>"
     await stars.send_message(
         chat_id,
@@ -335,7 +449,7 @@ async def _generate(stars, chat_id: int, telegram_id: int, platform: str) -> Non
         reply_markup=_draft_keyboard(),
     )
 async def _save_draft(stars, chat_id: int, telegram_id: int) -> None:
-    s = _session(chat_id)
+    s = await _get_session(chat_id)
     if not s or not s.get("idea"):
         await stars.send_message(chat_id, "Сессия истекла — начните заново 👇", reply_markup=_menu_keyboard())
         return
@@ -371,7 +485,7 @@ async def _save_draft(stars, chat_id: int, telegram_id: int) -> None:
         logger.error("bot draft save failed: %s %s", resp.status_code, resp.text[:200])
         await stars.send_message(chat_id, "😔 Не удалось сохранить черновик. Попробуйте позже.")
         return
-    _sessions.pop(chat_id, None)
+    await _clear_session(chat_id)
     await stars.send_message(
         chat_id,
         "💾 Черновик сохранён — он уже в разделе «Черновики» кабинета. "
