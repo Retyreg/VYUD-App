@@ -41,6 +41,7 @@
 	}
 
 	$: isPublicPage = PUBLIC_ROUTES.some((r) => $page.url.pathname.startsWith(r));
+	$: isAuthPage = $page.url.pathname.startsWith('/login') || $page.url.pathname.startsWith('/register');
 
 	$: navItems = [
 		{ href: '/calendar', label: $t('nav.calendar'), icon: '📅' },
@@ -55,13 +56,15 @@
 </script>
 
 {#if isPublicPage}
-	<button
-		on:click={toggleLang}
-		class="fixed top-4 right-4 z-50 text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-gray-100 transition-colors border border-gray-700"
-		title="Switch language"
-	>
-		{$lang === 'ru' ? 'EN' : 'RU'}
-	</button>
+	{#if isAuthPage}
+		<button
+			on:click={toggleLang}
+			class="fixed top-4 right-4 z-50 text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-gray-100 transition-colors border border-gray-700"
+			title="Switch language"
+		>
+			{$lang === 'ru' ? 'EN' : 'RU'}
+		</button>
+	{/if}
 	<slot />
 {:else}
 	<div class="flex flex-col min-h-screen">
