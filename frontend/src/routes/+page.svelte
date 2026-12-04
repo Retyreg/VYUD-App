@@ -52,9 +52,9 @@
 		}
 	});
 	const T_RU = {
-		heroBadge: '11 LLM · Автопостинг · MCP-готово',
+		heroBadge: '600+ LLM · Автопостинг · MCP-готово',
 		h1: 'AI-фабрика контента, которая пишет в вашем стиле и публикует по расписанию',
-		sub: 'Соберите контент-план на месяц, прогоните черновики через 11 топовых нейросетей (GPT-4o, Claude, Gemini, Llama) и поставьте публикации в Telegram, LinkedIn и Instagram за 10 минут.',
+		sub: 'Соберите контент-план на месяц, прогоните черновики через 600+ моделей OpenRouter (GPT-4o, Claude, Gemini, Llama) и поставьте публикации в Telegram, LinkedIn и Instagram за 10 минут.',
 		ctaPrimary: 'Попробовать бесплатно',
 		ctaTelegram: 'Открыть в Telegram',
 		trust: 'Без привязки карты · 1 канал, 1 контент-план и 7 AI-постов бесплатно',
@@ -66,19 +66,19 @@
 		chLinkedIn: 'LinkedIn · личные профили и страницы компаний',
 		chInstagram: 'Instagram · автопостинг и подготовка публикаций',
 		bentoTitle: 'Возможности', bentoSub: 'Всё, что нужно для системного контента — в одном окне',
-		b1: '11 LLM в одном окне', b1sub: 'Переключайтесь между моделями под задачу — без отдельных VPN и подписок.',
+		b1: '600+ LLM в одном окне', b1sub: 'OpenRouter даёт 600+ моделей — переключайтесь под задачу без VPN и подписок.',
 		b2: 'Human-in-the-loop', b2sub: 'Черновик → правка за 5 минут → очередь. Ваш стиль и стоп-слова сохраняются — без «запаха нейросети».',
 		b3: 'Календарь и автопостинг 24/7', b3sub: 'Визуальная сетка, пиковые слоты, автоматическая публикация по расписанию.',
 		b4: 'MCP & API-ready', b4sub: 'Нативная совместимость с AI-агентами (Cline, Cursor, Claude) через vyud-publisher-mcp — контент-фабрика по одной команде.',
 		b5: 'Оплата без барьеров', b5sub: 'Visa/Mastercard, Kaspi / Payme / Click (KZT/UZS) и Telegram Stars в 2 тапа.',
-		models: 'GPT-4o · Claude 3.5 · Gemini · Llama · Qwen · +6',
+		models: 'GPT-4o · Claude · Gemini · Llama · DeepSeek · ещё 600+ через OpenRouter',
 		pricingTitle: 'Тарифы', pricingSub: 'Начните бесплатно, растите тогда, когда станет тесно',
 		popular: 'Популярный',
 		take: 'Взять пакет', choosePro: 'Выбрать Pro', chooseBiz: 'Выбрать Business', startFree2: 'Начать бесплатно',
 		month: '/мес', oneTime: 'разово',
 		freeTitle: 'Free', freeFeatures: '1 канал · 1 контент-план · 7 AI-постов',
 		packTitle: 'Quick Start Pack', packFeatures: 'Контент-план на месяц + 30 AI-постов',
-		proTitle: 'Expert / Pro', proFeatures: '5 каналов · 300 AI-постов/мес · все 11 LLM',
+		proTitle: 'Expert / Pro', proFeatures: '5 каналов · 300 AI-постов/мес · все 600+ моделей',
 		bizTitle: 'Business', bizFeatures: 'До 20 каналов · для команд и агентств',
 		payLine: 'Visa / Mastercard · Kaspi · Payme · Click · Telegram Stars',
 		faqTitle: 'Частые вопросы',
@@ -90,13 +90,13 @@
 			{ q: 'Какие площадки можно подключить?', a: 'Сейчас работают Telegram (каналы, уведомления и оплата через @VyudPublisherBot), LinkedIn (личные профили и страницы компаний) и Instagram (автопостинг и подготовка публикаций). Threads, Reels, Дзен, VK и OK — в ближайших релизах.' },
 			{ q: 'Как платить из Казахстана или Узбекистана?', a: 'Мы поддерживаем локальные способы оплаты: Kaspi (KZT), Payme и Click (UZS), а также международные Visa/Mastercard и Telegram Stars. Счёт и перевод — в 2 тапа прямо в боте.' },
 			{ q: 'Можно ли попробовать бесплатно, без карты?', a: 'Да. Бесплатный план не требует привязки карты: 1 канал, 1 контент-план и 7 AI-постов. Этого достаточно, чтобы собрать первый месяц контента и оценить качество генерации.' },
-			{ q: 'Чем Quick Start Pack отличается от подписки?', a: 'Quick Start Pack ($9) — разовый пакет: контент-план на месяц + 30 AI-постов, без автосписаний. Подписка Expert / Pro ($19/мес) даёт 5 каналов, 300 AI-постов в месяц и доступ ко всем 11 LLM на постоянной основе.' }
+			{ q: 'Чем Quick Start Pack отличается от подписки?', a: 'Quick Start Pack ($9) — разовый пакет: контент-план на месяц + 30 AI-постов, без автосписаний. Подписка Expert / Pro ($19/мес) даёт 5 каналов, 300 AI-постов в месяц и доступ ко всем 600+ моделям OpenRouter на постоянной основе.' }
 		]
 	};
 	const T_EN = {
-		heroBadge: '11 LLM · Multi-Channel Auto-Publishing · MCP Ready',
+		heroBadge: '600+ LLM · Multi-Channel Auto-Publishing · MCP Ready',
 		h1: 'The AI Content Engine That Writes in Your Voice and Publishes on Schedule',
-		sub: 'Generate a monthly content plan, draft with 11 frontier LLMs (GPT-4o, Claude, Gemini, Llama), and auto-publish to Telegram, LinkedIn, and Instagram in 10 minutes.',
+		sub: 'Generate a monthly content plan, draft with 600+ OpenRouter models (GPT-4o, Claude, Gemini, Llama), and auto-publish to Telegram, LinkedIn, and Instagram in 10 minutes.',
 		ctaPrimary: 'Start Free',
 		ctaTelegram: 'Open in Telegram',
 		trust: 'No credit card required · 1 channel, 1 content plan & 7 AI posts free',
@@ -108,19 +108,19 @@
 		chLinkedIn: 'LinkedIn · personal profiles and company pages',
 		chInstagram: 'Instagram · auto-publishing and post preparation',
 		bentoTitle: 'Capabilities', bentoSub: 'Everything you need for systematic content — in one window',
-		b1: '11 LLMs in one window', b1sub: 'Switch models per task — no separate VPNs or subscriptions.',
+		b1: '600+ LLMs in one window', b1sub: 'OpenRouter brings 600+ models — switch per task, no VPNs or subscriptions.',
 		b2: 'Human-in-the-loop', b2sub: 'Draft → 5-minute edit → queue. Your voice and stop-words are preserved — no "AI smell".',
 		b3: 'Calendar & 24/7 auto-publishing', b3sub: 'Visual grid, peak slots, automatic scheduled publishing.',
 		b4: 'MCP & API-ready', b4sub: 'Native compatibility with AI agents (Cline, Cursor, Claude) via vyud-publisher-mcp — a content factory in one command.',
 		b5: 'Frictionless payments', b5sub: 'Visa/Mastercard, Kaspi / Payme / Click (KZT/UZS) and Telegram Stars in two taps.',
-		models: 'GPT-4o · Claude 3.5 · Gemini · Llama · Qwen · +6',
+		models: 'GPT-4o · Claude · Gemini · Llama · DeepSeek · 600+ more via OpenRouter',
 		pricingTitle: 'Pricing', pricingSub: 'Start free, upgrade when you outgrow it',
 		popular: 'Popular',
 		take: 'Get the pack', choosePro: 'Choose Pro', chooseBiz: 'Choose Business', startFree2: 'Start Free',
 		month: '/mo', oneTime: 'one-time',
 		freeTitle: 'Free', freeFeatures: '1 channel · 1 content plan · 7 AI posts',
 		packTitle: 'Quick Start Pack', packFeatures: 'Monthly content plan + 30 AI posts',
-		proTitle: 'Expert / Pro', proFeatures: '5 channels · 300 AI posts/mo · all 11 LLMs',
+		proTitle: 'Expert / Pro', proFeatures: '5 channels · 300 AI posts/mo · all 600+ models',
 		bizTitle: 'Business', bizFeatures: 'Up to 20 channels · for teams and agencies',
 		payLine: 'Visa / Mastercard · Kaspi · Payme · Click · Telegram Stars',
 		faqTitle: 'FAQ',
@@ -132,7 +132,7 @@
 			{ q: 'Which channels can I connect?', a: 'Telegram (channels, notifications and payments via @VyudPublisherBot), LinkedIn (personal profiles and company pages) and Instagram (auto-publishing and post preparation) are live today. Threads, Reels, Dzen, VK and OK are shipping soon.' },
 			{ q: 'How do I pay from Kazakhstan or Uzbekistan?', a: 'We support local methods: Kaspi (KZT), Payme and Click (UZS), plus international Visa/Mastercard and Telegram Stars. Payment takes two taps right in the bot.' },
 			{ q: 'Can I try it for free without a card?', a: 'Yes. The free plan requires no credit card: 1 channel, 1 content plan and 7 AI posts — enough to build your first month of content and judge generation quality.' },
-			{ q: 'Quick Start Pack vs subscription?', a: 'Quick Start Pack ($9) is a one-time pack: a monthly content plan + 30 AI posts, no auto-charges. The Expert / Pro subscription ($19/mo) gives 5 channels, 300 AI posts per month and access to all 11 LLMs on a rolling basis.' }
+			{ q: 'Quick Start Pack vs subscription?', a: 'Quick Start Pack ($9) is a one-time pack: a monthly content plan + 30 AI posts, no auto-charges. The Expert / Pro subscription ($19/mo) gives 5 channels, 300 AI posts per month and access to all 600+ OpenRouter models on a rolling basis.' }
 		]
 	};
 </script>

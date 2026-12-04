@@ -427,7 +427,18 @@ class ContentPlanRequest(BaseModel):
 
 @router.get("/models", response_model=List[Dict[str, Any]])
 async def list_models():
-    return AVAILABLE_MODELS
+    """Live OpenRouter catalog (600+ models). Featured first; legacy
+    hardcoded list only as a fallback while the catalog is unavailable."""
+    from services.model_catalog import get_catalog, FEATURED
+    catalog = await get_catalog()
+    if not catalog:
+        return AVAILABLE_MODELS
+    featured = [m for m in catalog if m["id"] in FEATURED]
+    rest = sorted(
+        [m for m in catalog if m["id"] not in FEATURED],
+        key=lambda m: m["id"],
+    )
+    return featured + rest
 
 
 @router.post("/generate-post")
