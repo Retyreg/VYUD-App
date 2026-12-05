@@ -54,7 +54,7 @@ PRODUCTS = {
     },
     "sub_business": {
         "title": "Business (1500 ⭐/мес)",
-        "description": "20 каналов, безлимит текстов, 150 картинок/мес, все 11 LLM",
+        "description": "20 каналов, безлимит текстов, 150 картинок/мес, все 400+ моделей",
         "stars": 1500,
         "is_subscription": True,
     },

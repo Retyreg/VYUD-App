@@ -89,15 +89,22 @@ def get_tier_quota(tier: str) -> TierQuota:
 
 async def is_model_allowed(tier: str, model: str) -> bool:
     """Free tier → only zero-priced models (':free' on OpenRouter); paid
-    tiers → any model from the 600+ catalog. Falls back to the legacy
-    whitelist while the catalog is unavailable."""
-    if tier in ("pro", "business"):
-        return True
-    from services.model_catalog import is_model_free
-    free = await is_model_free(model)
-    if free is None:
-        return model in get_tier_quota(tier).models_allowed
-    return bool(free)
+    tiers → any model within the platform-key price cap. A slug above the
+    cap is rejected for EVERY tier (margin safety — protects the platform
+    OpenRouter balance from a hand-crafted API call that bypasses the UI).
+    Falls back to the legacy whitelist while the catalog is unavailable."""
+    from services.model_catalog import catalog_entry, is_over_price_cap
+
+    entry = await catalog_entry(model)
+    if entry is not None:
+        if is_over_price_cap(entry):
+            return False
+        if tier in ("pro", "business"):
+            return True
+        return bool(entry.get("free"))
+
+    # Catalog unavailable or legacy id: fall back to the tier whitelist.
+    return model in get_tier_quota(tier).models_allowed
 
 
 async def _get_user_profile(user_id: str) -> dict:
@@ -201,7 +208,7 @@ async def check_and_consume_quota(
             status_code=402,
             detail={
                 "error": "model_not_allowed",
-                "message": f"Model '{model}' not available on {tier.title()} tier. Allowed: {allowed}",
+                "message": "Модель временно недоступна на платформенном ключе — выберите модель из каталога.",
                 "tier": tier,
                 "allowed_models": quota.models_allowed,
             },

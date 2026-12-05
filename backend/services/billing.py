@@ -41,8 +41,8 @@ class Product:
 
 
 PRODUCTS: dict[str, Product] = {
-    "sub_pro": Product(id="sub_pro", title="Expert / Pro (500 ⭐/мес)", description="5 каналов, 300 AI-постов/мес, безлимит контент-планов, все LLM", stars=500, is_subscription=True, period_days=30),
-    "sub_business": Product(id="sub_business", title="Business (1500 ⭐/мес)", description="20 каналов, безлимит текстов, 150 картинок/мес, все 11 LLM", stars=1500, is_subscription=True, period_days=30),
+    "sub_pro": Product(id="sub_pro", title="Expert / Pro (500 ⭐/мес)", description="5 каналов, 300 AI-постов/мес, безлимит контент-планов, все 400+ моделей", stars=500, is_subscription=True, period_days=30),
+    "sub_business": Product(id="sub_business", title="Business (1500 ⭐/мес)", description="20 каналов, безлимит текстов, 150 картинок/мес, все 400+ моделей", stars=1500, is_subscription=True, period_days=30),
     "pack_plan_30": Product(id="pack_plan_30", title="Quick Start Pack — контент-план на месяц + 30 AI-постов (200 ⭐)", description="30 AI-постов + 3 контент-плана, все модели", stars=200, is_subscription=False, credits_text=30, credits_plan=3),
     "credits_text_100": Product(id="credits_text_100", title="+100 AI-текстов (120 ⭐)", description="100 генераций текстов/планов любой модели", stars=120, is_subscription=False, credits_text=100),
     "credits_img_50": Product(id="credits_img_50", title="+50 AI-картинок (250 ⭐)", description="50 генераций картинок (FLUX/Gemini)", stars=250, is_subscription=False, credits_image=50),

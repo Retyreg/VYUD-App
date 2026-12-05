@@ -33,7 +33,6 @@ FEATURED: List[str] = [
     "meta-llama/llama-3.3-70b-instruct",
     "deepseek/deepseek-chat",
     "openai/gpt-4o",
-    "anthropic/claude-fable-5.2",
     "mistralai/mistral-large-2512",
     "qwen/qwen-2.5-72b-instruct",
     "x-ai/grok-4.7",
@@ -61,6 +60,38 @@ LEGACY_ALIASES: Dict[str, str] = {
 }
 
 
+# ─── Margin safety: platform-key price cap ────────────────────────────────────
+# OpenRouter prices come as USD strings PER TOKEN (e.g. "0.000005" = $5/1M).
+# Caps are configured in USD per 1M tokens (easy to read) and compared against
+# the per-token price × 1_000_000. Models above the cap are hidden from the
+# catalog and rejected at the gate even if a caller posts the slug directly —
+# otherwise a flagship reasoning model could burn the platform balance in one
+# call, bypassing the UI.
+MAX_MODEL_PROMPT_USD_PER_1M = float(os.getenv("MAX_MODEL_PROMPT_USD_PER_1M", "5.0"))
+MAX_MODEL_COMPLETION_USD_PER_1M = float(os.getenv("MAX_MODEL_COMPLETION_USD_PER_1M", "15.0"))
+
+
+def _per_1m(pricing_value: Any) -> Optional[float]:
+    """Convert an OpenRouter per-token price string to USD per 1M tokens."""
+    try:
+        v = float(pricing_value)
+    except (TypeError, ValueError):
+        return None
+    return v * 1_000_000
+
+
+def is_over_price_cap(entry: Dict[str, Any]) -> bool:
+    """True when the model is too expensive for the platform key (or its
+    pricing is missing/invalid — we do not gamble on unknown pricing)."""
+    p = _per_1m((entry.get("pricing") or {}).get("prompt"))
+    c = _per_1m((entry.get("pricing") or {}).get("completion"))
+    if p is None or c is None:
+        return True
+    if p < 0 or c < 0:
+        return True
+    return p > MAX_MODEL_PROMPT_USD_PER_1M or c > MAX_MODEL_COMPLETION_USD_PER_1M
+
+
 def is_free_model(entry: Dict[str, Any]) -> bool:
     """A model is 'free' when its prompt price is zero (:free tier on OR)."""
     pricing = entry.get("pricing") or {}
@@ -72,6 +103,7 @@ def is_free_model(entry: Dict[str, Any]) -> bool:
 
 async def get_catalog(force: bool = False) -> List[Dict[str, Any]]:
     """Live OpenRouter catalog, cached. Returns [] on failure (never raises)."""
+    global _CACHE
     global _CACHE
     now = time.time()
     if not force and _CACHE["models"] and now - _CACHE["ts"] < CATALOG_TTL:
@@ -94,10 +126,15 @@ async def get_catalog(force: bool = False) -> List[Dict[str, Any]]:
             "provider": "openrouter",
             "description": (m.get("description") or "")[:180],
             "context_length": m.get("context_length"),
+            "pricing": pricing,
             "pricing_prompt": pricing.get("prompt"),
             "pricing_completion": pricing.get("completion"),
             "free": is_free_model(m),
         }
+        # Margin safety: hide models above the platform-key price cap (or with
+        # unknown/negative pricing) so they never reach the UI or the gate.
+        if is_over_price_cap(entry):
+            continue
         models.append(entry)
     by_id = {m["id"]: m for m in models if m.get("id")}
     _CACHE = {"ts": now, "models": models, "by_id": by_id}
