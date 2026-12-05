@@ -128,7 +128,7 @@ const translations: Record<Lang, Record<string, string>> = {
 		'blog.badSlug': 'В адресе только латиница в нижнем регистре, цифры и дефисы между ними',
 		// Generate
 		'gen.title': 'AI Генерация',
-		'gen.subtitle': 'Генерируйте посты и контент-планы с помощью 11 языковых моделей',
+		'gen.subtitle': 'Генерируйте посты и контент-планы с помощью 400+ моделей через OpenRouter',
 		'gen.model': 'Модель AI',
 		'gen.topic': 'Тема / идея',
 		'gen.topicPlaceholder': 'Например: пятница 13-е, AI в маркетинге...',

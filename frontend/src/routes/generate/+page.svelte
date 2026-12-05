@@ -237,7 +237,7 @@
 				apiFetch('/api/accounts/'),
 				apiFetch('/api/prompts/'),
 			]);
-			if (mRes.ok) { models = await mRes.json(); if (models.length > 0) selectedModel = models[0].id; }
+			if (mRes.ok) { models = await mRes.json(); const free = models.find((x) => x.free); selectedModel = (free || models[0]).id; }
 			if (aRes.ok) accounts = await aRes.json();
 			if (pRes.ok) prompts = await pRes.json();
 		} catch {}
@@ -604,7 +604,7 @@
 				{#if showAdvanced}
 					<div class="px-4 pb-4 flex flex-col gap-3 border-t border-gray-700 pt-3">
 						<div>
-							<label class="block text-xs text-gray-500 mb-1">Модель AI (600+ через OpenRouter)</label>
+							<label class="block text-xs text-gray-500 mb-1">Модель AI (400+ через OpenRouter)</label>
 							<input type="text" bind:value={modelQuery} placeholder="Поиск: claude, gpt, llama, deepseek…" class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 mb-1.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500" />
 							<select bind:value={selectedModel} class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
 								{#if selectedModel && !filteredModels.some((m) => m.id === selectedModel)}
