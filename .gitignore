@@ -20,3 +20,5 @@ backend/.venv-test/
 # Telethon session файлы (сборщик TG-статистики) — только на VPS, не в git
 *.session
 *.session-journal
+backend/billing.bak-root/
+*.bak-root*
