@@ -237,7 +237,12 @@
 				apiFetch('/api/accounts/'),
 				apiFetch('/api/prompts/'),
 			]);
-			if (mRes.ok) { models = await mRes.json(); const free = models.find((x) => x.free); selectedModel = (free || models[0]).id; }
+			if (mRes.ok) {
+				models = await mRes.json();
+				const preferred = models.find((x) => x.id === '~recursive/flint-latest:free');
+				const free = preferred || models.find((x) => x.free);
+				selectedModel = (free || models[0]).id;
+			}
 			if (aRes.ok) accounts = await aRes.json();
 			if (pRes.ok) prompts = await pRes.json();
 		} catch {}
