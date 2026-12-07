@@ -669,11 +669,11 @@
 									     хранится в config для сборщика статистики — API их правку не примет. -->
 									<p class="text-xs text-gray-500">Для Дзена меняется только название. Новый URL ленты — кнопкой «Новый URL», другой канал — новым подключением.</p>
 								{:else}
-									<input bind:value={editState.token} placeholder="Новый токен (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
+									<input bind:value={editState.token} placeholder="Новый токен (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mon ym-hide-content"/>
 									<input bind:value={editState.channel_id} placeholder={CHANNEL_LABELS[acc.platform] || 'Channel ID'} class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full"/>
 								{/if}
 								{#if acc.platform === 'vk'}
-									<input bind:value={editState.upload_token} placeholder="Ключ пользователя для картинок (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mono"/>
+									<input bind:value={editState.upload_token} placeholder="Ключ пользователя для картинок (оставь пустым чтобы не менять)" class="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 w-full font-mon ym-hide-content"/>
 								{/if}
 								<div class="flex gap-2 mt-1">
 									<button on:click={() => saveEdit(acc.id)} disabled={editSubmitting} class="flex-1 py-2 text-xs bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white rounded-lg transition-colors font-medium">{editSubmitting ? 'Сохраняю...' : 'Сохранить'}</button>
@@ -767,7 +767,7 @@
 				<h3 class="font-semibold text-blue-400 mb-4">📱 Telegram</h3>
 				<div class="flex flex-col gap-3">
 					<input bind:value={tgName} placeholder="{$t('set.name')} (e.g. My channel)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-					<input bind:value={tgToken} placeholder="Bot Token (@BotFather)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={tgToken} placeholder="Bot Token (@BotFather)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs ym-hide-content"/>
 					<input bind:value={tgChatId} placeholder="Channel ID (e.g. -100123456)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
 					<button on:click={addTelegram} disabled={submitting} class="bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Telegram</button>
 					<details class="text-xs text-gray-500 mt-1">
@@ -791,7 +791,7 @@
 						<summary class="cursor-pointer hover:text-gray-300">Подключить вручную (access token)</summary>
 						<div class="flex flex-col gap-3 mt-3">
 							<input bind:value={liName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-							<input bind:value={liToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+							<input bind:value={liToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs ym-hide-content"/>
 							<input bind:value={liProfileId} placeholder="Profile / Org ID" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
 							<button on:click={addLinkedIn} disabled={submitting} class="bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} LinkedIn</button>
 						</div>
@@ -802,9 +802,9 @@
 				<h3 class="font-semibold text-blue-200 mb-4">🔵 VK</h3>
 				<div class="flex flex-col gap-3">
 					<input bind:value={vkName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-					<input bind:value={vkToken} placeholder="Ключ доступа сообщества" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={vkToken} placeholder="Ключ доступа сообщества" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs ym-hide-content"/>
 					<input bind:value={vkGroupId} placeholder="Имя или ID сообщества (e.g. my_group)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full"/>
-					<input bind:value={vkUserToken} placeholder="Ключ доступа пользователя (для картинок, необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs"/>
+					<input bind:value={vkUserToken} placeholder="Ключ доступа пользователя (для картинок, необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-blue-500 w-full font-mono text-xs ym-hide-content"/>
 					<button on:click={addVK} disabled={submitting} class="bg-blue-500 hover:bg-blue-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} VK</button>
 					<details class="text-xs text-gray-500 mt-1">
 						<summary class="cursor-pointer hover:text-gray-300">Как получить ключ доступа сообщества?</summary>
@@ -840,8 +840,8 @@
 						<div class="flex flex-col gap-3 mt-3">
 							<input bind:value={okName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full"/>
 							<input bind:value={okManualGid} placeholder="Group ID (gid)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full"/>
-							<input bind:value={okAccessToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full font-mono text-xs"/>
-							<input bind:value={okRefreshToken} placeholder="Refresh Token (необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full font-mono text-xs"/>
+							<input bind:value={okAccessToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full font-mono text-xs ym-hide-content"/>
+							<input bind:value={okRefreshToken} placeholder="Refresh Token (необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-orange-500 w-full font-mono text-xs ym-hide-content"/>
 							<p class="text-gray-500">Без refresh_token токен (~30 мин) придётся вставлять заново, пока аккаунт не переподключат через OAuth.</p>
 							<button on:click={addOK} disabled={submitting} class="bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} OK</button>
 						</div>
@@ -852,7 +852,7 @@
 				<h3 class="font-semibold text-pink-200 mb-4">📸 Instagram</h3>
 				<div class="flex flex-col gap-3">
 					<input bind:value={igName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full"/>
-					<input bind:value={igToken} placeholder="Access Token (long-lived)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full font-mono text-xs"/>
+					<input bind:value={igToken} placeholder="Access Token (long-lived)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full font-mono text-xs ym-hide-content"/>
 					<input bind:value={igUserId} placeholder="IG User ID (business account)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-pink-500 w-full"/>
 					<p class="text-xs text-gray-500">Только business/creator аккаунты. Пост требует картинку.</p>
 					<button on:click={addIG} disabled={submitting} class="bg-pink-500 hover:bg-pink-400 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} Instagram</button>
@@ -873,7 +873,7 @@
 				<div class="flex flex-col gap-3">
 					<input bind:value={blogName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full"/>
 					<input bind:value={blogSiteUrl} placeholder="https://vatyutov.com" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full"/>
-					<input bind:value={blogSecret} type="password" placeholder="Секрет /api/revalidate" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full font-mono text-xs"/>
+					<input bind:value={blogSecret} type="password" placeholder="Секрет /api/revalidate" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 w-full font-mono text-xs ym-hide-content"/>
 					<div class="flex gap-2">
 						{#each [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as loc}
 							<button type="button" on:click={() => (blogLocale = loc.value)}
@@ -921,7 +921,7 @@
 						<summary class="cursor-pointer hover:text-gray-300">Подключить вручную (access token)</summary>
 						<div class="flex flex-col gap-3 mt-3">
 							<input bind:value={xName} placeholder={$t('set.name')} class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full"/>
-							<input bind:value={xToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full font-mono text-xs"/>
+							<input bind:value={xToken} placeholder="Access Token" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full font-mono text-xs ym-hide-content"/>
 							<input bind:value={xUsername} placeholder="Username (без @, необязательно)" class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-gray-500 w-full"/>
 							<p class="text-gray-500">Без OAuth refresh_token не сохраняется — токен (~2ч) придётся вставлять заново, пока аккаунт не переподключат через OAuth.</p>
 							<button on:click={addX} disabled={submitting} class="bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">{$t('set.connect')} X</button>
@@ -1088,7 +1088,7 @@
 					</select>
 					<input bind:value={newKeyValue} type="password"
 						placeholder={PROVIDERS_LIST.find(p => p.value === newKeyProvider)?.placeholder || 'API key'}
-						class="md:col-span-2 bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500" />
+						class="md:col-span-2 bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 ym-hide-content" />
 				</div>
 				<button on:click={saveApiKey} disabled={keySubmitting || !newKeyValue.trim()}
 					class="self-start bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-sm font-semibold rounded-xl px-4 py-2 transition-colors">

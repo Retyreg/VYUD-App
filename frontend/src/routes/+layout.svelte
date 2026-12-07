@@ -9,6 +9,14 @@
 	import PaywallModal from '$lib/PaywallModal.svelte';
 	import { creditBalance, refreshBalance } from '$lib/stores/credits';
 	import { openBot } from '$lib/credits';
+	import { afterNavigate } from '$app/navigation';
+	import { trackPageView } from '$lib/analytics';
+
+	// One hit on first entry (document.referrer / UTM preserved) and one hit
+	// per internal SvelteKit navigation. GA config uses send_page_view: false.
+	afterNavigate((nav) => {
+		if (browser) trackPageView(window.location.href, nav.from?.url?.href);
+	});
 
 	const PUBLIC_ROUTES = ['/', '/login', '/register'];
 	// '/' is the public landing and must match EXACTLY — startsWith('/') would
