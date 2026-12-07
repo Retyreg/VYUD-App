@@ -259,8 +259,10 @@ async def check_and_consume_quota(
         await _log_usage(user_id, action_type, model, 1, "credits")
         return {"source": "credits", "remaining": new_val, "limit": plan_limit, "used": used_plans + units}
 
-    if action_type == "image_gen":
-        limit = quota.images_per_month
+    if action_type == "text_gen":
+        # Was corrupted to "image_gen" (duplicate branch) — text generations
+        # 400'd with "Unknown action_type: text_gen" for every free-tier user.
+        limit = quota.texts_per_month
         used_sub = await _get_subscription_usage(user_id, action_type)
         used_credits = await _get_credit_usage(user_id, action_type)
         used_lead = await _get_lead_magnet_usage(user_id, action_type) if lead_claimed else 0
