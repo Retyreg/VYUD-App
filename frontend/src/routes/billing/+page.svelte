@@ -31,6 +31,16 @@
 		business: 'Business'
 	};
 
+	// Order cards like the landing pricing section: pack → pro → business → credit packs.
+	const PRODUCT_ORDER = ['pack_plan_30', 'sub_pro', 'sub_business', 'credits_text_100', 'credits_img_50'];
+	function sortProducts(list: any[]) {
+		return [...list].sort(
+			(a, b) =>
+				PRODUCT_ORDER.indexOf(a.id) - PRODUCT_ORDER.indexOf(b.id) ||
+				String(a.id).localeCompare(String(b.id))
+		);
+	}
+
 	function usd(cents: number) {
 		return '$' + (cents / 100).toFixed(0);
 	}
@@ -63,7 +73,7 @@
 			const res = await fetch('/api/billing/web/catalog');
 			if (res.ok) {
 				const data = await res.json();
-				products = data.products || [];
+				products = sortProducts(data.products || []);
 				providers = data.providers || {};
 			}
 		} catch (e) {
@@ -100,39 +110,6 @@
 			console.error(e);
 		} finally {
 			loadingQuota = false;
-		}
-	}
-
-	async function payByCard(p: any) {
-		payError = '';
-		const token = await getToken();
-		if (!token) {
-			payError = 'Войдите в аккаунт, чтобы оплатить.';
-			return;
-		}
-		payBusy = p.id;
-		try {
-			const res = await fetch('/api/billing/web/create-checkout', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-				body: JSON.stringify({ product_id: p.id, currency: 'USD' })
-			});
-			const data = await res.json();
-			if (!res.ok) {
-				payError = data.detail || 'Не удалось создать платёж.';
-				return;
-			}
-			if (data.mode === 'stripe' && data.checkout_url) {
-				window.location.href = data.checkout_url;
-			} else {
-				// No acquiring configured → offer manual invoice instead.
-				payError = data.message || 'Онлайн-оплата картой скоро будет доступна — оформите счёт.';
-				openInvoiceModal(p);
-			}
-		} catch (e) {
-			payError = 'Ошибка сети. Попробуйте снова.';
-		} finally {
-			payBusy = '';
 		}
 	}
 
@@ -235,7 +212,7 @@
 	<div class="max-w-6xl mx-auto">
 		<div class="mb-10 text-center">
 			<h1 class="text-3xl font-bold text-white mb-2">💎 Тарифы и оплата</h1>
-			<p class="text-gray-400">Карта (Visa/Mastercard), перевод для Казахстана и Узбекистана, или Telegram Stars</p>
+			<p class="text-gray-400">Перевод для ЦА (Казахстан, Узбекистан, Кыргызстан, Таджикистан), счёт в USD или Telegram Stars</p>
 		</div>
 
 		{#if pageNotice}
@@ -253,7 +230,7 @@
 
 		<!-- Current tier + limits -->
 		{#if !loadingQuota && quota}
-			<div class="mb-10 grid grid-cols-1 md:grid-cols-4 gap-4">
+			<div class="mb-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 				<div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
 					<div class="text-sm text-gray-500 mb-1">Текущий тариф</div>
 					<div class="text-2xl font-bold text-white">{TIER_NAMES[quota.tier] || quota.tier}</div>
@@ -262,7 +239,7 @@
 					{/if}
 				</div>
 				<div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
-					<div class="text-sm text-gray-500 mb-1">Тексты в месяце</div>
+					<div class="text-sm text-gray-500 mb-1">Текстов в месяц</div>
 					<div class="flex items-baseline gap-2">
 						<span class="text-2xl font-bold text-white">{quotaDisplay(quota.texts).remaining}</span>
 						<span class="text-sm text-gray-500">/ {quota.texts.limit === -1 ? '∞' : quota.texts.limit}</span>
@@ -272,12 +249,24 @@
 					{/if}
 				</div>
 				<div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
-					<div class="text-sm text-gray-500 mb-1">Картинки в месяце</div>
+					<div class="text-sm text-gray-500 mb-1">Планы контента в месяц</div>
 					<div class="flex items-baseline gap-2">
-						<span class="text-2xl font-bold text-white">{quotaDisplay(quota.images).remaining}</span>
-						<span class="text-sm text-gray-500">/ {quota.images.limit === -1 ? '∞' : quota.images.limit}</span>
+						<span class="text-2xl font-bold text-white">{quota.content_plans && quota.content_plans.remaining === -1 ? '∞' : quota.content_plans ? quota.content_plans.remaining : '—'}</span>
+						<span class="text-sm text-gray-500">{quota.content_plans && quota.content_plans.limit !== -1 ? '/ ' + quota.content_plans.limit : ''}</span>
 					</div>
+					{#if quota.content_plans && quota.content_plans.extra_plan_credits > 0}
+						<div class="text-xs text-green-400 mt-1">+{quota.content_plans.extra_plan_credits} кредитов</div>
+					{/if}
 				</div>
+				{#if quota.images && quota.images.limit !== 0}
+					<div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
+						<div class="text-sm text-gray-500 mb-1">Картинок в месяц</div>
+						<div class="flex items-baseline gap-2">
+							<span class="text-2xl font-bold text-white">{quotaDisplay(quota.images).remaining}</span>
+							<span class="text-sm text-gray-500">/ {quota.images.limit === -1 ? '∞' : quota.images.limit}</span>
+						</div>
+					</div>
+				{/if}
 				<div class="bg-gray-900 border border-gray-800 rounded-xl p-6">
 				<div class="text-sm text-gray-500 mb-1">Каналы</div>
 				<div class="flex items-baseline gap-2">
@@ -318,7 +307,10 @@
 		{:else}
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 				{#each products as product (product.id)}
-					<div class="bg-gray-900 border border-gray-800 rounded-xl p-6 hover:border-violet-700 transition-colors flex flex-col">
+					<div class="bg-gray-900 border border-gray-800 rounded-xl p-6 hover:border-violet-700 transition-colors flex flex-col relative">
+						{#if product.popular}
+							<span class="absolute -top-3 left-1/2 -translate-x-1/2 text-[10px] uppercase tracking-widest px-3 py-1 rounded-full bg-violet-600 text-white font-semibold">Популярный</span>
+						{/if}
 						<h3 class="text-lg font-bold mb-1 text-white">{product.title}</h3>
 						<div class="text-2xl font-bold text-violet-400 mb-1">
 							{product.is_subscription ? fiatPrice(product, 'USD') + ' / мес' : fiatPrice(product, 'USD')}
@@ -328,17 +320,10 @@
 						</div>
 						<div class="mt-auto flex flex-col gap-2">
 							<button
-								disabled={payBusy === product.id}
-								on:click={() => payByCard(product)}
-								class="w-full py-2.5 rounded-lg font-medium transition-colors bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-60"
-							>
-								{payBusy === product.id ? '…' : '💳 Оплатить картой (Visa / Mastercard)'}
-							</button>
-							<button
 								on:click={() => openInvoiceModal(product)}
-								class="w-full py-2.5 rounded-lg font-medium transition-colors bg-gray-800 text-gray-200 hover:bg-gray-700 border border-gray-700"
+								class="w-full py-2.5 rounded-lg font-semibold transition-colors bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-60"
 							>
-								🏦 Перевод / счёт (Kaspi, Payme, Click)
+								🏦 Перевод / счёт (Kaspi, Payme, Click, KG / TJ)
 							</button>
 							<button
 								disabled={payBusy === product.id}
@@ -357,12 +342,12 @@
 			<div class="bg-gray-900 border border-gray-800 rounded-xl p-6 text-center">
 				<div class="text-4xl mb-3">⚡</div>
 				<h3 class="text-lg font-semibold mb-2 text-white">Мгновенная активация</h3>
-				<p class="text-gray-400 text-sm">Оплата картой и Stars активирует тариф сразу. Переводы подтверждаем вручную, обычно в течение дня.</p>
+				<p class="text-gray-400 text-sm">Telegram Stars активирует тариф сразу. Переводы (Kaspi, Payme, Click, KG/TJ) подтверждаем вручную за 15–30 минут в рабочее время.</p>
 			</div>
 			<div class="bg-gray-900 border border-gray-800 rounded-xl p-6 text-center">
 				<div class="text-4xl mb-3">🏦</div>
 				<h3 class="text-lg font-semibold mb-2 text-white">Оплата для ЦА</h3>
-				<p class="text-gray-400 text-sm">Kaspi, Halyk (Казахстан), Payme, Click (Узбекистан), безналичный счёт для юрлиц — по заявке.</p>
+				<p class="text-gray-400 text-sm">Kaspi, Halyk (Казахстан), Payme, Click (Узбекистан), переводы из Кыргызстана и Таджикистана, безналичный счёт для юрлиц — по заявке.</p>
 			</div>
 			<div class="bg-gray-900 border border-gray-800 rounded-xl p-6 text-center">
 				<div class="text-4xl mb-3">🔄</div>
@@ -379,7 +364,7 @@
 		<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-md">
 			<h3 class="text-lg font-bold text-white mb-1">🏦 Оплата переводом / счётом</h3>
 			<p class="text-sm text-gray-400 mb-4">
-				{invoiceProduct.title} — оставьте заявку, мы вышлем реквизиты (Kaspi, Halyk, Payme, Click или инвойс для юрлица).
+				{invoiceProduct.title} — оставьте заявку, мы вышлем реквизиты (Kaspi, Halyk, Payme, Click, перевод из Кыргызстана / Таджикистана или инвойс для юрлица).
 			</p>
 
 			{#if invoiceSuccess}
@@ -400,7 +385,7 @@
 						>
 							<option value="KZT">KZT — тенге (Казахстан)</option>
 							<option value="UZS">UZS — сум (Узбекистан)</option>
-							<option value="USD">USD — счёт для юрлица</option>
+							<option value="USD">USD — перевод (KG / TJ / мир) или счёт</option>
 						</select>
 					</div>
 					<div class="flex flex-col gap-1">

@@ -71,6 +71,12 @@ class WebProduct:
 
 
 WEB_PRODUCTS: dict[str, WebProduct] = {
+    # Order mirrors the landing page pricing section: pack → pro → business → credit packs.
+    "pack_plan_30": WebProduct(
+        id="pack_plan_30", title="Quick Start Pack — контент-план на месяц + 30 AI-постов",
+        is_subscription=False, credits_text=30, credits_plan=3,
+        price_usd_cents=900, price_kzt=4700, price_uzs=115000, stars=200,
+    ),
     "sub_pro": WebProduct(
         id="sub_pro", title="Expert / Pro", is_subscription=True, tier="pro",
         price_usd_cents=1900, price_kzt=9900, price_uzs=240000, stars=500,
@@ -78,11 +84,6 @@ WEB_PRODUCTS: dict[str, WebProduct] = {
     "sub_business": WebProduct(
         id="sub_business", title="Business", is_subscription=True, tier="business",
         price_usd_cents=4900, price_kzt=24900, price_uzs=620000, stars=1500,
-    ),
-    "pack_plan_30": WebProduct(
-        id="pack_plan_30", title="Quick Start Pack — контент-план на месяц + 30 AI-постов",
-        is_subscription=False, credits_text=30, credits_plan=3,
-        price_usd_cents=900, price_kzt=4700, price_uzs=115000, stars=200,
     ),
     "credits_text_100": WebProduct(
         id="credits_text_100", title="+100 AI-текстов", is_subscription=False, credits_text=100,
@@ -117,6 +118,7 @@ def get_web_catalog() -> list[dict]:
             "price_uzs": p.price_uzs,
             "stars": p.stars,
             "period_days": p.period_days,
+            "popular": p.id == "sub_pro",
         }
         for p in WEB_PRODUCTS.values()
     ]
