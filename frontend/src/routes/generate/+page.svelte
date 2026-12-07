@@ -131,6 +131,9 @@
 				return 'Недостаточно кредитов — пополните баланс в разделе «Тарифы» или через @VyudPublisherBot';
 			}
 			return d.message || d.msg || d.error || JSON.stringify(d);
+		}
+		return String(d) || fallback;
+	}
 
 	let successMsg = '';
 
