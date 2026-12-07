@@ -76,7 +76,7 @@
 		b2: 'Human-in-the-loop', b2sub: 'Черновик → правка за 5 минут → очередь. Ваш стиль и стоп-слова сохраняются — без «запаха нейросети».',
 		b3: 'Календарь и автопостинг 24/7', b3sub: 'Визуальная сетка, пиковые слоты, автоматическая публикация по расписанию.',
 		b4: 'MCP & API-ready', b4sub: 'Нативная совместимость с AI-агентами (Cline, Cursor, Claude) через vyud-publisher-mcp — контент-фабрика по одной команде.',
-		b5: 'Оплата без барьеров', b5sub: 'Visa/Mastercard, Kaspi / Payme / Click (KZT/UZS) и Telegram Stars в 2 тапа.',
+		b5: 'Оплата без барьеров', b5sub: 'Переводы Kaspi / Payme / Click, KG / TJ и Telegram Stars в 2 тапа.',
 		models: 'GPT-4o · Claude · Gemini · Llama · DeepSeek · ещё 400+ через OpenRouter',
 		pricingTitle: 'Тарифы', pricingSub: 'Начните бесплатно, растите тогда, когда станет тесно',
 		popular: 'Популярный',
@@ -86,7 +86,7 @@
 		packTitle: 'Quick Start Pack', packFeatures: 'Контент-план на месяц + 30 AI-постов',
 		proTitle: 'Expert / Pro', proFeatures: '5 каналов · 300 AI-постов/мес · все 400+ моделей',
 		bizTitle: 'Business', bizFeatures: 'До 20 каналов · для команд и агентств',
-		payLine: 'Visa / Mastercard · Kaspi · Payme · Click · Telegram Stars',
+		payLine: 'Kaspi · Payme · Click · KG / TJ · Telegram Stars',
 		faqTitle: 'Частые вопросы',
 		finalTitle: 'Запустите свою AI-фабрику контента сегодня',
 		finalSub: 'Бесплатный план без карты. Полный месяц контента — за один вечер.',
@@ -94,7 +94,7 @@
 		faq: [
 			{ q: 'Тексты не будут пахнуть «нейросетью»?', a: 'Нет. VYUD работает по схеме Human-in-the-loop: AI готовит черновик в вашем Tone of Voice, а вы правите за 5 минут перед публикацией. Ваш стиль, стоп-слова и личные формулировки сохраняются — публикуется только то, что вы одобрили.' },
 			{ q: 'Какие площадки можно подключить?', a: 'Сейчас работают Telegram (каналы, уведомления и оплата через @VyudPublisherBot), LinkedIn (личные профили и страницы компаний) и Instagram (автопостинг и подготовка публикаций). Threads, Reels, Дзен, VK и OK — в ближайших релизах.' },
-			{ q: 'Как платить из Казахстана или Узбекистана?', a: 'Мы поддерживаем локальные способы оплаты: Kaspi (KZT), Payme и Click (UZS), а также международные Visa/Mastercard и Telegram Stars. Счёт и перевод — в 2 тапа прямо в боте.' },
+			{ q: 'Как платить из Казахстана или Узбекистана?', a: 'Мы поддерживаем локальные способы оплаты: Kaspi (KZT), Payme и Click (UZS), а также переводы из Кыргызстана и Таджикистана в USD и Telegram Stars. Счёт и перевод — в 2 тапа прямо в боте.' },
 			{ q: 'Можно ли попробовать бесплатно, без карты?', a: 'Да. Бесплатный план не требует привязки карты: 1 канал, 1 контент-план и 7 AI-постов. Этого достаточно, чтобы собрать первый месяц контента и оценить качество генерации.' },
 			{ q: 'Чем Quick Start Pack отличается от подписки?', a: 'Quick Start Pack ($9) — разовый пакет: контент-план на месяц + 30 AI-постов, без автосписаний. Подписка Expert / Pro ($19/мес) даёт 5 каналов, 300 AI-постов в месяц и доступ ко всем 400+ моделям OpenRouter на постоянной основе.' }
 		]
@@ -118,7 +118,7 @@
 		b2: 'Human-in-the-loop', b2sub: 'Draft → 5-minute edit → queue. Your voice and stop-words are preserved — no "AI smell".',
 		b3: 'Calendar & 24/7 auto-publishing', b3sub: 'Visual grid, peak slots, automatic scheduled publishing.',
 		b4: 'MCP & API-ready', b4sub: 'Native compatibility with AI agents (Cline, Cursor, Claude) via vyud-publisher-mcp — a content factory in one command.',
-		b5: 'Frictionless payments', b5sub: 'Visa/Mastercard, Kaspi / Payme / Click (KZT/UZS) and Telegram Stars in two taps.',
+		b5: 'Frictionless payments', b5sub: 'Bank transfers Kaspi / Payme / Click, KG / TJ and Telegram Stars in two taps.',
 		models: 'GPT-4o · Claude · Gemini · Llama · DeepSeek · 400+ more via OpenRouter',
 		pricingTitle: 'Pricing', pricingSub: 'Start free, upgrade when you outgrow it',
 		popular: 'Popular',
@@ -128,7 +128,7 @@
 		packTitle: 'Quick Start Pack', packFeatures: 'Monthly content plan + 30 AI posts',
 		proTitle: 'Expert / Pro', proFeatures: '5 channels · 300 AI posts/mo · all 400+ models',
 		bizTitle: 'Business', bizFeatures: 'Up to 20 channels · for teams and agencies',
-		payLine: 'Visa / Mastercard · Kaspi · Payme · Click · Telegram Stars',
+		payLine: 'Kaspi · Payme · Click · KG / TJ · Telegram Stars',
 		faqTitle: 'FAQ',
 		finalTitle: 'Launch your AI content factory today',
 		finalSub: 'Free plan, no card. A full month of content — in one evening.',
@@ -136,7 +136,7 @@
 		faq: [
 			{ q: 'Will the texts smell like AI?', a: 'No. VYUD runs a Human-in-the-loop flow: AI prepares drafts in your tone of voice, you spend 5 minutes editing before publishing. Your style, stop-words and personal phrasing are preserved — only what you approve goes live.' },
 			{ q: 'Which channels can I connect?', a: 'Telegram (channels, notifications and payments via @VyudPublisherBot), LinkedIn (personal profiles and company pages) and Instagram (auto-publishing and post preparation) are live today. Threads, Reels, Dzen, VK and OK are shipping soon.' },
-			{ q: 'How do I pay from Kazakhstan or Uzbekistan?', a: 'We support local methods: Kaspi (KZT), Payme and Click (UZS), plus international Visa/Mastercard and Telegram Stars. Payment takes two taps right in the bot.' },
+			{ q: 'How do I pay from Kazakhstan or Uzbekistan?', a: 'We support local methods: Kaspi (KZT), Payme and Click (UZS), plus KG / TJ transfers in USD and Telegram Stars. Payment takes two taps right in the bot.' },
 			{ q: 'Can I try it for free without a card?', a: 'Yes. The free plan requires no credit card: 1 channel, 1 content plan and 7 AI posts — enough to build your first month of content and judge generation quality.' },
 			{ q: 'Quick Start Pack vs subscription?', a: 'Quick Start Pack ($9) is a one-time pack: a monthly content plan + 30 AI posts, no auto-charges. The Expert / Pro subscription ($19/mo) gives 5 channels, 300 AI posts per month and access to all 400+ OpenRouter models on a rolling basis.' }
 		]
