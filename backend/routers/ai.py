@@ -46,6 +46,12 @@ async def _check_quota_or_402(
     Raises HTTPException(402) if quota exceeded.
     """
     provider = _PROVIDER_MAP.get(model)
+    if provider is None and user_keys.get("openrouter"):
+        # OpenRouter-native ids (vendor/model) are not in the legacy provider
+        # map — but they all route through OpenRouter, so a user's own
+        # OpenRouter key covers them. Without this, BYOK users were billed/
+        # gated as if they used the platform key (model_not_allowed 402).
+        provider = "openrouter"
     using_own_key = bool(user_keys and provider and user_keys.get(provider))
     
     # Internal calls (scheduler, MCP, admin) bypass all limits

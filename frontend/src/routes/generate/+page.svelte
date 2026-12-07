@@ -130,10 +130,7 @@
 			if (d.error === 'insufficient_credits') {
 				return 'Недостаточно кредитов — пополните баланс в разделе «Тарифы» или через @VyudPublisherBot';
 			}
-			return d.msg || d.error || JSON.stringify(d);
-		}
-		return String(d) || fallback;
-	}
+			return d.message || d.msg || d.error || JSON.stringify(d);
 
 	let successMsg = '';
 
