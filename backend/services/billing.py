@@ -20,6 +20,7 @@ TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "VyudPublisherBo
 TELEGRAM_API = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
 _REST = f"{SUPABASE_URL}/rest/v1"
+LINK_TTL_MIN = int(os.getenv("LINK_TOKEN_TTL_MIN", "15"))
 _HEADERS = {
     "apikey": SERVICE_KEY,
     "Authorization": f"Bearer {SERVICE_KEY}",
@@ -144,10 +145,24 @@ class BillingService:
             return {"tier": sub["tier"], "active": True, "stars_price": sub["stars_price"], "period_start": sub["current_period_start"], "period_end": sub["current_period_end"], "auto_renew": sub["auto_renew"]}
 
     async def generate_link_code(self, user_id: str) -> str:
+        """One-time Telegram-binding token.
+
+        Was rpc/generate_link_code (missing on the prod DB -> 404 on every
+        /billing visit). Reimplemented over REST on the telegram_link_tokens
+        table — the SAME one-time-token system the active bot webhook redeems
+        via redeem_link_token(), so the deep link actually binds the account.
+        """
+        import secrets
+        from datetime import datetime, timedelta, timezone
+        token = secrets.token_urlsafe(24)
+        expires = (datetime.now(timezone.utc) + timedelta(minutes=LINK_TTL_MIN)).isoformat()
         async with httpx.AsyncClient(base_url=_REST, headers=_HEADERS, timeout=10) as client:
-            resp = await client.post("/rpc/generate_link_code", json={"p_user_id": user_id})
+            resp = await client.post(
+                "/telegram_link_tokens",
+                json={"token": token, "user_id": user_id, "expires_at": expires},
+            )
             resp.raise_for_status()
-            return resp.json()
+        return token
 
     async def get_usage_stats(self, user_id: str) -> dict:
         async with httpx.AsyncClient(base_url=_REST, headers=_HEADERS, timeout=10) as client:
