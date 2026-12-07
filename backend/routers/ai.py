@@ -602,7 +602,7 @@ async def generate_content_plan(req: ContentPlanRequest, request: Request, autho
     # exposes it, which is where this was actually reachable.
     charge, quota_info = await _charge_from_quota(
         request, authorization, user_keys, model=req.model,
-        action_type="content_plan", units=PLAN_DAYS,
+        action_type="content_plan", units=1,
     )
     expected_days = PLAN_DAYS
 
