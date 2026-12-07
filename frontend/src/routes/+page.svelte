@@ -3,6 +3,12 @@
 	import { page } from '$app/stores';
 	import { lang } from '$lib/i18n';
 	import InteractiveDemo from '$lib/InteractiveDemo.svelte';
+	import { trackEvent } from '$lib/analytics';
+
+	function botClick() {
+		trackEvent('tg_bot_click', { location: 'landing' });
+	}
+
 
 	interface Product {
 		id: string;
@@ -187,6 +193,7 @@
 					class="w-full sm:w-auto text-base font-semibold text-white px-7 py-3.5 rounded-lg bg-[#0D7EFF] hover:bg-[#2E8FFF] transition-colors shadow-[0_0_30px_rgba(13,126,255,0.25)]"
 				>{t.ctaPrimary} →</a>
 				<a
+					on:click={botClick}
 					href="https://t.me/VyudPublisherBot"
 					target="_blank"
 					rel="noopener noreferrer"
@@ -367,7 +374,7 @@
 			<p class="text-base text-gray-400 mb-8">{t.finalSub}</p>
 			<div class="flex flex-col sm:flex-row items-center justify-center gap-4">
 				<a href="/register" class="w-full sm:w-auto text-base font-semibold text-white px-7 py-3.5 rounded-lg bg-[#0D7EFF] hover:bg-[#2E8FFF] transition-colors">{t.ctaPrimary} →</a>
-				<a href="https://t.me/VyudPublisherBot" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-base font-semibold text-gray-200 px-7 py-3.5 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.09] transition-colors">
+				<a on:click={botClick} href="https://t.me/VyudPublisherBot" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-base font-semibold text-gray-200 px-7 py-3.5 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.09] transition-colors">
 					<svg class="w-5 h-5 text-[#29A9EB]" viewBox="0 0 24 24" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
 					{t.ctaTelegram}
 				</a>
@@ -384,7 +391,7 @@
 				<span class="font-mono text-[10px] px-1.5 py-0.5 rounded border border-[#0D7EFF]/40 text-[#4DA3FF] bg-[#0D7EFF]/10">AI</span>
 			</div>
 			<div class="flex items-center gap-5 text-sm text-gray-500">
-				<a href="https://t.me/VyudPublisherBot" target="_blank" rel="noopener noreferrer" class="hover:text-gray-300 transition-colors">@VyudPublisherBot</a>
+				<a on:click={botClick} href="https://t.me/VyudPublisherBot" target="_blank" rel="noopener noreferrer" class="hover:text-gray-300 transition-colors">@VyudPublisherBot</a>
 				<a href="https://vyud.tech" target="_blank" rel="noopener noreferrer" class="hover:text-gray-300 transition-colors">{t.footerEco}</a>
 				<a href="/login" class="hover:text-gray-300 transition-colors">{t.login}</a>
 			</div>

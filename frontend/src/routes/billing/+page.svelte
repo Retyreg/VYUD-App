@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { trackEvent } from '$lib/analytics';
 
 	// Svelte 4 syntax only (no runes).
 
@@ -142,6 +143,7 @@
 		invoiceComment = '';
 		invoiceError = '';
 		invoiceSuccess = '';
+		trackEvent('billing_open_transfer', { plan: p.title || p.name || p.id, currency: 'KZT' });
 	}
 
 	function closeInvoiceModal() {
@@ -174,6 +176,11 @@
 				return;
 			}
 			invoiceSuccess = data.message || 'Заявка отправлена!';
+			trackEvent('invoice_submit', {
+				plan: invoiceProduct.title || invoiceProduct.name || invoiceProduct.id,
+				currency: invoiceCurrency,
+				amount: invoiceCurrency === 'KZT' ? invoiceProduct.price_kzt : invoiceProduct.price_uzs
+			});
 		} catch (e) {
 			invoiceError = 'Ошибка сети. Попробуйте снова.';
 		} finally {
@@ -182,6 +189,7 @@
 	}
 
 	async function openStarsInvoice(p: any) {
+		trackEvent('stars_click', { plan: p.title || p.name || p.id, stars: p.stars });
 		const token = await getToken();
 		if (!token) {
 			payError = 'Войдите и привяжите Telegram для оплаты через Stars.';

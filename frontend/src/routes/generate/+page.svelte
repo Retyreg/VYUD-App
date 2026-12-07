@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
 	import { t } from '$lib/i18n';
+	import { trackEvent } from '$lib/analytics';
 
 	type Model = { id: string; name: string; provider: string };
 	type Account = { id: string; name: string; platform: string };
@@ -287,6 +288,7 @@
 	async function generatePost() {
 		error = ''; successMsg = '';
 		if (!topic.trim()) { error = 'Введи тему'; return; }
+		trackEvent('ai_generate', { type: 'post', platform });
 		loadingPost = true;
 		try {
 			const body: Record<string, any> = {
@@ -317,6 +319,7 @@
 	async function generatePlan() {
 		error = ''; successMsg = '';
 		if (!topic.trim()) { error = 'Введи тему'; return; }
+		trackEvent('ai_generate', { type: 'plan', platform });
 		loadingPlan = true;
 		try {
 			const body: Record<string, any> = {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { trackEvent } from '$lib/analytics';
 
 	let email = '';
 	let password = '';
@@ -38,9 +39,11 @@
 			}
 			if (data.access_token) {
 				localStorage.setItem('access_token', data.access_token);
+				trackEvent('sign_up', { method: 'email' });
 				goto('/calendar');
 			} else {
 				// Email confirmation enabled: no session returned.
+				trackEvent('sign_up', { method: 'email', confirmed: false });
 				error = 'Аккаунт создан. Проверьте почту для подтверждения, затем войдите.';
 			}
 		} catch (e) {
