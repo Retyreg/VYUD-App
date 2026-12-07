@@ -224,7 +224,7 @@ async def check_and_consume_quota(
                 status_code=402,
                 detail={
                     "error": "quota_exceeded",
-                    "message": "Content plan quota exhausted. Upgrade or buy Quick Start Pack.",
+                    "message": "Квота контент-планов на тарифе исчерпана — оформите подписку или пакет Quick Start.",
                     "tier": tier,
                     "action": action_type,
                     "limit": plan_limit,
@@ -241,7 +241,7 @@ async def check_and_consume_quota(
                 status_code=402,
                 detail={
                     "error": "quota_exceeded",
-                    "message": "Content plan quota exhausted. Upgrade or buy Quick Start Pack.",
+                    "message": "Квота контент-планов на тарифе исчерпана — оформите подписку или пакет Quick Start.",
                     "tier": tier,
                     "action": action_type,
                     "limit": plan_limit,
