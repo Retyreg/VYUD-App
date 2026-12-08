@@ -48,7 +48,7 @@ router = Router()
 PRODUCTS = {
     "sub_pro": {
         "title": "Expert / Pro (500 ⭐/мес)",
-        "description": "5 каналов, 300 AI-постов/мес, безлимит контент-планов, все LLM",
+        "description": "5 каналов, 300 AI-постов/мес, безлимит контент-планов, все 400+ моделей",
         "stars": 500,
         "is_subscription": True,
     },

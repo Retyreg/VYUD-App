@@ -240,7 +240,7 @@
 			]);
 			if (mRes.ok) {
 				models = await mRes.json();
-				const preferred = models.find((x) => x.id === '~recursive/flint-latest:free');
+				const preferred = models.find((x) => x.id === 'nvidia/nemotron-3.5-super-vl:free');
 				const free = preferred || models.find((x) => x.free);
 				selectedModel = (free || models[0]).id;
 			}
