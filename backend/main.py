@@ -89,7 +89,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import accounts, admin, ai, analytics, api_keys, auth, billing, dzen, media, posts, prompts, reels  # noqa: E402 — env must be loaded first via load_dotenv() above
+from routers import accounts, admin, ai, analytics, api_keys, auth, billing, dzen, media, posts, prompts, public_api, reels  # noqa: E402 — env must be loaded first via load_dotenv() above
 from payments.routes_credits import router as credits_router  # noqa: E402
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -108,6 +108,9 @@ app.include_router(credits_router)  # /api/credits/* + /api/telegram/webhook
 app.include_router(billing.router)  # /api/billing/*
 from routers.web_billing import router as web_billing_router  # noqa: E402
 app.include_router(web_billing_router)  # /api/billing/web/*, /request-invoice
+# Public REST API (/v1) — X-API-Key auth for external integrations (N8N/Make).
+# A separate prefix on purpose: /v1 reads API keys, /api reads JWT sessions.
+app.include_router(public_api.router, prefix="/v1", tags=["public-api"])
 
 
 
