@@ -145,7 +145,7 @@
 
 <svelte:head>
 	<title>VYUD Publisher — AI Content Engine for Telegram, LinkedIn & Instagram</title>
-	<meta name="description" content="Generate a monthly content plan with 11 frontier LLMs and auto-publish to Telegram, LinkedIn and Instagram. Free plan, no credit card." />
+	<meta name="description" content="Generate a monthly content plan with 400+ frontier LLMs via OpenRouter and auto-publish to Telegram, LinkedIn and Instagram. Free plan, no credit card." />
 </svelte:head>
 <div class="relative min-h-screen text-gray-100 landing-bg">
 	<!-- Sticky header -->
