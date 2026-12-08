@@ -433,7 +433,7 @@ class ContentPlanRequest(BaseModel):
 
 @router.get("/models", response_model=List[Dict[str, Any]])
 async def list_models():
-    """Live OpenRouter catalog (600+ models). Featured first; legacy
+    """Live OpenRouter catalog (400+ models). Featured first; legacy
     hardcoded list only as a fallback while the catalog is unavailable."""
     from services.model_catalog import get_catalog, FEATURED
     catalog = await get_catalog()

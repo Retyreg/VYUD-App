@@ -445,7 +445,7 @@ async def _huggingface(prompt: str, model: str, system: str, user_keys: Optional
 
 
 async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[Dict[str, str]] = None, json_mode: bool = False) -> str:
-    """OpenRouter — OpenAI-compatible API, 600+ models behind one key."""
+    """OpenRouter — OpenAI-compatible API, 400+ models behind one key."""
     key = _key_for("openrouter", OPENROUTER_API_KEY, user_keys)
     if not key:
         raise ValueError("OPENROUTER_API_KEY not configured")

@@ -1,6 +1,6 @@
 """Dynamic model catalog backed by OpenRouter.
 
-OpenRouter exposes 600+ models behind one API. Instead of a hardcoded list of
+OpenRouter exposes 400+ models behind one API. Instead of a hardcoded list of
 11 models in AVAILABLE_MODELS, the product now resolves ANY model id the user
 picks from this live catalog (vendor/model slugs), routes generation through
 OpenRouter, and falls back to direct providers only for legacy ids.
