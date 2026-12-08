@@ -46,6 +46,7 @@ TIER_QUOTAS: dict[str, TierQuota] = {
         channels=5,
         texts_per_month=300,
         images_per_month=30,
+        plans_per_month=-1,
         models_allowed=[
             "gpt-4o",
             "gpt-4o-mini",
@@ -64,6 +65,7 @@ TIER_QUOTAS: dict[str, TierQuota] = {
         channels=20,
         texts_per_month=-1,
         images_per_month=150,
+        plans_per_month=-1,
         models_allowed=[
             "gpt-4o",
             "gpt-4o-mini",
