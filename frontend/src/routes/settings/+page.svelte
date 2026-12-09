@@ -148,6 +148,150 @@
 
 	$: if (activeTab === 'aikeys' && apiKeys.length === 0 && !loadingKeys) loadApiKeys();
 
+	// ── Public API keys (/v1) — ключи для внешних интеграций (N8N/Make/скрипты) ──
+	type PublicKey = {
+		id: string; name: string; prefix: string; scopes: string[];
+		last_used_at: string | null; revoked: boolean; created_at: string;
+	};
+	const PUB_SCOPES: { value: string; label: string; hint: string; badge: string }[] = [
+		{ value: 'posts:read',     label: 'posts:read',     hint: 'чтение постов',                         badge: 'bg-blue-900/40 text-blue-300' },
+		{ value: 'posts:write',    label: 'posts:write',    hint: 'создание постов (включает posts:read)', badge: 'bg-violet-900/40 text-violet-300' },
+		{ value: 'analytics:read', label: 'analytics:read', hint: 'просмотр аналитики',                    badge: 'bg-emerald-900/40 text-emerald-300' },
+	];
+	// Бэкенд дату отзыва не отдаёт (в таблице только булево revoked) — момент
+	// отзыва запоминаем локально, чтобы показать «Отозван: …» у ключа.
+	const PUB_REVOKED_AT_KEY = 'pubkey_revoked_at';
+
+	let publicKeys: PublicKey[] = [];
+	let loadingPubKeys = false;
+	let pubKeysLoaded = false;
+
+	let showPubKeyModal = false;
+	let newPubKeyName = '';
+	let newPubScopes: string[] = [];
+	let pubKeySubmitting = false;
+	let pubKeyError = '';
+	// Полный ключ из ответа POST /v1/api-keys — живёт только до закрытия
+	// модалки: бэкенд отдаёт его ровно один раз, дальше хранит лишь хэш.
+	let createdPubKey: string | null = null;
+	let pubKeyCopied = false;
+
+	let pubConfirmRevokeId: string | null = null;
+	let pubRevokingId: string | null = null;
+	let pubRevokedAt: Record<string, string> = {};
+
+	if (browser) {
+		try { pubRevokedAt = JSON.parse(localStorage.getItem(PUB_REVOKED_AT_KEY) || '{}'); } catch { pubRevokedAt = {}; }
+	}
+
+	function rememberPubRevokedAt(id: string) {
+		pubRevokedAt = { ...pubRevokedAt, [id]: new Date().toISOString() };
+		if (browser) localStorage.setItem(PUB_REVOKED_AT_KEY, JSON.stringify(pubRevokedAt));
+	}
+
+	async function loadPublicKeys() {
+		pubKeysLoaded = true;
+		loadingPubKeys = true;
+		try {
+			const res = await apiFetch('/v1/api-keys');
+			if (res.ok) publicKeys = await res.json();
+		} catch (e) {}
+		loadingPubKeys = false;
+	}
+
+	function openPubKeyModal() {
+		newPubKeyName = '';
+		newPubScopes = ['posts:read'];
+		createdPubKey = null;
+		pubKeyCopied = false;
+		pubKeyError = '';
+		showPubKeyModal = true;
+	}
+
+	function closePubKeyModal() {
+		showPubKeyModal = false;
+		createdPubKey = null; // ключ показан один раз — из памяти его тоже убираем
+		if (pubKeysLoaded) loadPublicKeys();
+	}
+
+	function onPubModalKeydown(e: KeyboardEvent) {
+		// Esc закрывает только форму. На шаге «ключ показан один раз» закрытие —
+		// только явной кнопкой, чтобы случайное нажатие не потеряло ключ.
+		if (e.key === 'Escape' && showPubKeyModal && !createdPubKey) closePubKeyModal();
+	}
+
+	function togglePubScope(scope: string) {
+		if (scope === 'posts:write') {
+			// posts:write требует posts:read — включаем его автоматически.
+			newPubScopes = newPubScopes.includes(scope)
+				? newPubScopes.filter((s) => s !== scope)
+				: [...new Set([...newPubScopes, 'posts:read', scope])];
+		} else if (scope === 'posts:read') {
+			if (newPubScopes.includes(scope)) {
+				if (newPubScopes.includes('posts:write')) return; // write держит read включённым
+				newPubScopes = newPubScopes.filter((s) => s !== scope);
+			} else {
+				newPubScopes = [...newPubScopes, scope];
+			}
+		} else {
+			newPubScopes = newPubScopes.includes(scope)
+				? newPubScopes.filter((s) => s !== scope)
+				: [...newPubScopes, scope];
+		}
+	}
+
+	async function createPublicKey() {
+		if (!newPubKeyName.trim()) { pubKeyError = 'Введи название ключа'; return; }
+		pubKeySubmitting = true; pubKeyError = '';
+		try {
+			const res = await apiFetch('/v1/api-keys', {
+				method: 'POST',
+				body: JSON.stringify({ name: newPubKeyName.trim(), scopes: newPubScopes }),
+			});
+			const d = await res.json();
+			if (!res.ok) {
+				pubKeyError = (typeof d.detail === 'string' && d.detail) || 'Не удалось создать ключ';
+				return;
+			}
+			createdPubKey = d.key;
+			pubKeyCopied = false;
+		} catch (e: any) { pubKeyError = e.message; }
+		finally { pubKeySubmitting = false; }
+	}
+
+	async function copyCreatedPubKey() {
+		if (!createdPubKey) return;
+		try {
+			await navigator.clipboard.writeText(createdPubKey);
+			pubKeyCopied = true;
+			setTimeout(() => (pubKeyCopied = false), 2000);
+		} catch {
+			pubKeyError = 'Не удалось скопировать — выдели ключ и скопируй вручную';
+		}
+	}
+
+	async function revokePublicKey(id: string) {
+		pubRevokingId = id; error = ''; success = '';
+		try {
+			const res = await apiFetch(`/v1/api-keys/${id}`, { method: 'DELETE' });
+			if (!res.ok) {
+				const d = await res.json().catch(() => ({}));
+				error = (typeof d.detail === 'string' && d.detail) || 'Не удалось отозвать ключ';
+				return;
+			}
+			rememberPubRevokedAt(id);
+			success = 'Ключ отозван — интеграция с ним больше не пройдёт авторизацию';
+			await loadPublicKeys();
+		} catch (e: any) { error = e.message; }
+		finally { pubRevokingId = null; pubConfirmRevokeId = null; }
+	}
+
+	function pubFmtDate(iso: string | null): string {
+		return iso ? new Date(iso).toLocaleString('ru') : '';
+	}
+
+	$: if (activeTab === 'pubkeys' && !pubKeysLoaded) loadPublicKeys();
+
 	const CHANNEL_LABELS: Record<string, string> = { telegram: 'Channel ID', linkedin: 'Profile / Org ID', vk: 'Group ID', instagram: 'IG User ID', x: 'Username', ok: 'Group ID (gid)', blog: 'Адрес сайта', dzen: 'Адрес канала' };
 	const PLATFORM_COLORS: Record<string, string> = { telegram: 'bg-blue-500', linkedin: 'bg-blue-700', vk: 'bg-blue-400', instagram: 'bg-pink-500', x: 'bg-gray-900', ok: 'bg-orange-500', blog: 'bg-emerald-600', dzen: 'bg-neutral-700' };
 	const PROMPT_PLATFORMS = ['all', 'telegram', 'linkedin', 'vk', 'instagram', 'x', 'ok', 'blog'];
@@ -603,7 +747,7 @@
 	</div>
 
 	<div class="flex gap-2 mb-6 border-b border-gray-800">
-		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')], ['prompts', 'Промпты'], ['aikeys', '🔑 AI ключи']] as [tab, label]}
+		{#each [['accounts', $t('set.accounts')], ['add', $t('set.addAccount')], ['prompts', 'Промпты'], ['aikeys', '🔑 AI ключи'], ['pubkeys', '🗝 API-ключи']] as [tab, label]}
 			<button on:click={() => activeTab = tab}
 				class="pb-3 px-4 text-sm font-medium border-b-2 transition-colors {activeTab === tab ? 'border-violet-500 text-violet-300' : 'border-transparent text-gray-400 hover:text-gray-100'}"
 			>{label}</button>
@@ -1134,5 +1278,127 @@
 				{/if}
 			</div>
 		</div>
+	{:else if activeTab === 'pubkeys'}
+		<div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col gap-6">
+			<div class="flex items-start justify-between gap-4">
+				<div>
+					<h2 class="font-semibold text-gray-100 mb-1">🗝 API-ключи (Public API)</h2>
+					<p class="text-xs text-gray-500">Ключи для внешних интеграций (N8N, Make, скрипты): интеграция передаёт ключ в заголовке X-API-Key. Полный ключ показывается только один раз — при создании.</p>
+				</div>
+				<button on:click={openPubKeyModal}
+					class="shrink-0 bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold rounded-xl px-4 py-2 transition-colors">+ Создать ключ</button>
+			</div>
+
+			<div class="flex flex-col gap-2">
+				{#if loadingPubKeys}
+					<p class="text-sm text-gray-500">Загрузка...</p>
+				{:else if publicKeys.length === 0}
+					<p class="text-sm text-gray-500">Ключей пока нет. Создай первый — и подключай интеграции через Public API.</p>
+				{:else}
+					{#each publicKeys as key (key.id)}
+						<div class="bg-gray-800 rounded-xl p-4 flex items-center justify-between gap-3 {key.revoked ? 'opacity-60' : ''}">
+							<div class="flex flex-col gap-1 min-w-0">
+								<div class="flex items-center gap-2 flex-wrap">
+									<span class="text-sm font-medium {key.revoked ? 'text-gray-400' : 'text-gray-200'}">{key.name}</span>
+									<span class="text-xs text-gray-500 font-mono">{key.prefix}···</span>
+									{#if key.revoked}
+										<span class="text-xs bg-gray-700 text-gray-400 px-2 py-0.5 rounded-full">Отозван</span>
+									{:else}
+										<span class="text-xs bg-green-900/40 text-green-300 px-2 py-0.5 rounded-full">Активен</span>
+									{/if}
+									{#each key.scopes as s (s)}
+										<span class="text-xs px-2 py-0.5 rounded-full {PUB_SCOPES.find((p) => p.value === s)?.badge || 'bg-gray-700 text-gray-400'}">{s}</span>
+									{/each}
+								</div>
+								<p class="text-xs text-gray-500">
+									{#if key.revoked && pubRevokedAt[key.id]}Отозван: {pubFmtDate(pubRevokedAt[key.id])} · {/if}Создан: {pubFmtDate(key.created_at)} · Использован: {key.last_used_at ? pubFmtDate(key.last_used_at) : 'никогда'}
+								</p>
+							</div>
+							<div class="flex gap-2 shrink-0">
+								{#if !key.revoked}
+									{#if pubConfirmRevokeId === key.id}
+										<button on:click={() => revokePublicKey(key.id)} disabled={pubRevokingId === key.id}
+											class="text-xs bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap">{pubRevokingId === key.id ? '...' : 'Ключ перестанет работать. Отозвать?'}</button>
+										<button on:click={() => (pubConfirmRevokeId = null)}
+											class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 px-3 py-1.5 rounded-lg transition-colors">Нет</button>
+									{:else}
+										<button on:click={() => (pubConfirmRevokeId = key.id)}
+											class="text-xs bg-red-900/40 hover:bg-red-900/60 text-red-300 px-3 py-1.5 rounded-lg transition-colors">Отозвать</button>
+									{/if}
+								{/if}
+							</div>
+						</div>
+					{/each}
+				{/if}
+			</div>
+		</div>
 	{/if}
 </div>
+
+<svelte:window on:keydown={onPubModalKeydown} />
+
+{#if showPubKeyModal}
+	<div
+		class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
+		role="presentation"
+		on:click|self={() => { if (!createdPubKey) closePubKeyModal(); }}
+	>
+		<div
+			class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="pubkey-modal-title"
+		>
+			{#if !createdPubKey}
+				<!-- Шаг 1: форма создания ключа -->
+				<h2 id="pubkey-modal-title" class="font-semibold text-gray-100 mb-1">Новый API-ключ</h2>
+				<p class="text-xs text-gray-500 mb-4">Ключ для Public API: внешняя интеграция передаёт его в заголовке X-API-Key.</p>
+				{#if pubKeyError}
+					<div class="bg-red-900/40 border border-red-700 rounded-xl px-4 py-3 text-sm text-red-300 mb-4">{pubKeyError}</div>
+				{/if}
+				<label for="pubkey-name" class="block text-sm text-gray-300 mb-1">Название</label>
+				<input id="pubkey-name" bind:value={newPubKeyName} placeholder="Например: N8N автопостинг"
+					class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500" />
+				<p class="text-sm text-gray-300 mt-4 mb-2">Скоупы (права ключа)</p>
+				<div class="flex flex-col gap-2">
+					{#each PUB_SCOPES as s (s.value)}
+						{@const readLocked = s.value === 'posts:read' && newPubScopes.includes('posts:write')}
+						<label class="flex items-center gap-3 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 cursor-pointer {readLocked ? 'opacity-60' : ''}">
+							<input type="checkbox" checked={newPubScopes.includes(s.value)} disabled={readLocked}
+								on:change={() => togglePubScope(s.value)} class="accent-violet-600" />
+							<span class="text-xs font-mono text-gray-100">{s.label}</span>
+							<span class="text-xs text-gray-500">{readLocked ? 'включён — нужен для posts:write' : s.hint}</span>
+						</label>
+					{/each}
+				</div>
+				<div class="flex gap-2 mt-5">
+					<button on:click={createPublicKey} disabled={pubKeySubmitting || !newPubKeyName.trim()}
+						class="flex-1 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 text-sm transition-colors">
+						{pubKeySubmitting ? 'Создаю...' : 'Создать ключ'}
+					</button>
+					<button on:click={closePubKeyModal}
+						class="flex-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-xl py-2.5 text-sm transition-colors">Отмена</button>
+				</div>
+			{:else}
+				<!-- Шаг 2: полный ключ — показывается ровно один раз -->
+				<h2 id="pubkey-modal-title" class="font-semibold text-gray-100 mb-1">Ключ создан</h2>
+				<div class="bg-amber-900/30 border border-amber-700/60 rounded-xl px-4 py-3 text-sm text-amber-300 mb-4">
+					⚠️ Ключ больше не будет показан — скопируй его сейчас и сохрани в надёжном месте.
+				</div>
+				<div class="flex gap-2">
+					<input readonly value={createdPubKey} on:focus={(e) => e.currentTarget.select()}
+						class="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 font-mono outline-none" />
+					<button on:click={copyCreatedPubKey}
+						class="px-4 py-2 text-sm bg-violet-600 hover:bg-violet-500 text-white rounded-xl transition-colors whitespace-nowrap">
+						{pubKeyCopied ? '✓ Скопировано' : 'Копировать'}
+					</button>
+				</div>
+				<p class="text-xs text-gray-500 mt-3">В запросах ключ передаётся в заголовке: <code class="text-gray-300">X-API-Key: pvk_…</code></p>
+				<button on:click={closePubKeyModal}
+					class="w-full mt-5 bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold rounded-xl py-2.5 text-sm transition-colors">
+					Я сохранил ключ
+				</button>
+			{/if}
+		</div>
+	</div>
+{/if}

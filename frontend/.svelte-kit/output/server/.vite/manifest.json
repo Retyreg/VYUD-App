@@ -86,7 +86,7 @@
       "_i18n.js"
     ],
     "css": [
-      "_app/immutable/assets/_layout.CfOsZ7Zg.css"
+      "_app/immutable/assets/_layout.BYBBi0NH.css"
     ]
   },
   "src/routes/+page.svelte": {
@@ -112,18 +112,6 @@
       "_ssr.js",
       "_client.js",
       "_i18n.js"
-    ]
-  },
-  "src/routes/billing.bak-root/+page.svelte": {
-    "file": "entries/pages/billing.bak-root/_page.svelte.js",
-    "name": "entries/pages/billing.bak-root/_page.svelte",
-    "src": "src/routes/billing.bak-root/+page.svelte",
-    "isEntry": true,
-    "imports": [
-      "_ssr.js"
-    ],
-    "css": [
-      "_app/immutable/assets/_page.DBYDkm59.css"
     ]
   },
   "src/routes/billing/+page.svelte": {

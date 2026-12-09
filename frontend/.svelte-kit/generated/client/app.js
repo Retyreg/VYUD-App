@@ -13,8 +13,7 @@ export const nodes = [
 	() => import('./nodes/9'),
 	() => import('./nodes/10'),
 	() => import('./nodes/11'),
-	() => import('./nodes/12'),
-	() => import('./nodes/13')
+	() => import('./nodes/12')
 ];
 
 export const server_loads = [];
@@ -22,16 +21,15 @@ export const server_loads = [];
 export const dictionary = {
 		"/": [2],
 		"/analytics": [3],
-		"/billing.bak-root": [5],
 		"/billing": [4],
-		"/calendar": [6],
-		"/create": [7],
-		"/drafts": [8],
-		"/generate": [9],
-		"/login": [10],
-		"/reels": [11],
-		"/register": [12],
-		"/settings": [13]
+		"/calendar": [5],
+		"/create": [6],
+		"/drafts": [7],
+		"/generate": [8],
+		"/login": [9],
+		"/reels": [10],
+		"/register": [11],
+		"/settings": [12]
 	};
 
 export const hooks = {
