@@ -10,7 +10,7 @@ return {
 	assets: new Set(["favicon.svg","logo-mark.svg"]),
 	mimeTypes: {".svg":"image/svg+xml"},
 	_: {
-		client: {"start":"_app/immutable/entry/start.BSZc91wC.js","app":"_app/immutable/entry/app.gEqAGsGk.js","imports":["_app/immutable/entry/start.BSZc91wC.js","_app/immutable/chunks/entry.pJZmM-ue.js","_app/immutable/chunks/scheduler.D8CZmbVi.js","_app/immutable/entry/app.gEqAGsGk.js","_app/immutable/chunks/scheduler.D8CZmbVi.js","_app/immutable/chunks/index.Dxb3-b7Q.js"],"stylesheets":[],"fonts":[],"uses_env_dynamic_public":false},
+		client: {"start":"_app/immutable/entry/start.D6L4Sx3F.js","app":"_app/immutable/entry/app.DXCFADPl.js","imports":["_app/immutable/entry/start.D6L4Sx3F.js","_app/immutable/chunks/entry.BTu9N4EK.js","_app/immutable/chunks/scheduler.B6qKaUU7.js","_app/immutable/entry/app.DXCFADPl.js","_app/immutable/chunks/scheduler.B6qKaUU7.js","_app/immutable/chunks/index.D8PduPgZ.js"],"stylesheets":[],"fonts":[],"uses_env_dynamic_public":false},
 		nodes: [
 			__memo(() => import('./nodes/0.js')),
 			__memo(() => import('./nodes/1.js')),
@@ -24,8 +24,7 @@ return {
 			__memo(() => import('./nodes/9.js')),
 			__memo(() => import('./nodes/10.js')),
 			__memo(() => import('./nodes/11.js')),
-			__memo(() => import('./nodes/12.js')),
-			__memo(() => import('./nodes/13.js'))
+			__memo(() => import('./nodes/12.js'))
 		],
 		routes: [
 			{
@@ -43,13 +42,6 @@ return {
 				endpoint: null
 			},
 			{
-				id: "/billing.bak-root",
-				pattern: /^\/billing\.bak-root\/?$/,
-				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 5 },
-				endpoint: null
-			},
-			{
 				id: "/billing",
 				pattern: /^\/billing\/?$/,
 				params: [],
@@ -60,56 +52,56 @@ return {
 				id: "/calendar",
 				pattern: /^\/calendar\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 6 },
+				page: { layouts: [0,], errors: [1,], leaf: 5 },
 				endpoint: null
 			},
 			{
 				id: "/create",
 				pattern: /^\/create\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 7 },
+				page: { layouts: [0,], errors: [1,], leaf: 6 },
 				endpoint: null
 			},
 			{
 				id: "/drafts",
 				pattern: /^\/drafts\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 8 },
+				page: { layouts: [0,], errors: [1,], leaf: 7 },
 				endpoint: null
 			},
 			{
 				id: "/generate",
 				pattern: /^\/generate\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 9 },
+				page: { layouts: [0,], errors: [1,], leaf: 8 },
 				endpoint: null
 			},
 			{
 				id: "/login",
 				pattern: /^\/login\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 10 },
+				page: { layouts: [0,], errors: [1,], leaf: 9 },
 				endpoint: null
 			},
 			{
 				id: "/reels",
 				pattern: /^\/reels\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 11 },
+				page: { layouts: [0,], errors: [1,], leaf: 10 },
 				endpoint: null
 			},
 			{
 				id: "/register",
 				pattern: /^\/register\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 12 },
+				page: { layouts: [0,], errors: [1,], leaf: 11 },
 				endpoint: null
 			},
 			{
 				id: "/settings",
 				pattern: /^\/settings\/?$/,
 				params: [],
-				page: { layouts: [0,], errors: [1,], leaf: 13 },
+				page: { layouts: [0,], errors: [1,], leaf: 12 },
 				endpoint: null
 			}
 		],
