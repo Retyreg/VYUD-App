@@ -115,7 +115,47 @@ const options = {
   root: Root,
   service_worker: false,
   templates: {
-    app: ({ head, body, assets: assets2, nonce, env }) => '<!doctype html>\n<html lang="ru">\n	<head>\n		<meta charset="utf-8" />\n		<link rel="icon" type="image/svg+xml" href="' + assets2 + '/favicon.svg" />\n		<meta name="viewport" content="width=device-width, initial-scale=1" />\n		<meta name="theme-color" content="#0D7EFF" />\n		<link rel="preconnect" href="https://fonts.googleapis.com" />\n		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />\n		<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />\n		' + head + '\n	</head>\n	<body data-sveltekit-preload-data="hover" class="bg-gray-950 text-gray-100 min-h-screen">\n		<div style="display: contents">' + body + "</div>\n	</body>\n</html>\n",
+    app: ({ head, body, assets: assets2, nonce, env }) => '<!doctype html>\n<html lang="ru">\n	<head>\n		<meta charset="utf-8" />\n		<link rel="icon" type="image/svg+xml" href="' + assets2 + `/favicon.svg" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#0D7EFF" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+		<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+		<!-- Google Analytics 4 -->
+		<script async src="https://www.googletagmanager.com/gtag/js?id=G-D8W5KPY8V9"><\/script>
+		<script>
+			window.dataLayer = window.dataLayer || [];
+			function gtag(){dataLayer.push(arguments);}
+			if (location.hostname === 'publisher.vyud.tech') {
+				gtag('js', new Date());
+				gtag('config', 'G-D8W5KPY8V9', { send_page_view: false });
+			}
+		<\/script>
+
+		<!-- Yandex.Metrika counter -->
+		<script type="text/javascript">
+			if (location.hostname === 'publisher.vyud.tech') {
+				(function(m,e,t,r,i,k,a){
+					m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+					m[i].l=1*new Date();
+					for (var j = 0; j < document.scripts.length; j++) { if (document.scripts[j].src === r) { return; } }
+					k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a);
+				})(window, document, 'script', 'https://mc.yandex.ru/metrika/tag.js?id=114929355', 'ym');
+
+				ym(114929355, 'init', {
+					defer: true,
+					ssr: true,
+					webvisor: true,
+					clickmap: true,
+					ecommerce: 'dataLayer',
+					accurateTrackBounce: true,
+					trackLinks: true
+				});
+			}
+		<\/script>
+
+		` + head + '\n	</head>\n	<body data-sveltekit-preload-data="hover" class="bg-gray-950 text-gray-100 min-h-screen">\n		<div style="display: contents">' + body + '</div>\n		<noscript><div><img src="https://mc.yandex.ru/watch/114929355" style="position:absolute; left:-9999px;" alt="" /></div></noscript>\n	</body>\n</html>\n',
     error: ({ status, message }) => '<!doctype html>\n<html lang="en">\n	<head>\n		<meta charset="utf-8" />\n		<title>' + message + `</title>
 
 		<style>
@@ -187,7 +227,7 @@ const options = {
 		<div class="error">
 			<span class="status">` + status + '</span>\n			<div class="message">\n				<h1>' + message + "</h1>\n			</div>\n		</div>\n	</body>\n</html>\n"
   },
-  version_hash: "1iw7uuu"
+  version_hash: "1cevg8r"
 };
 async function get_hooks() {
   return {};

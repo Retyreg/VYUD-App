@@ -16,7 +16,8 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
       ["accounts", $t("set.accounts")],
       ["add", $t("set.addAccount")],
       ["prompts", "Промпты"],
-      ["aikeys", "🔑 AI ключи"]
+      ["aikeys", "🔑 AI ключи"],
+      ["pubkeys", "🗝 API-ключи"]
     ],
     ([tab, label]) => {
       return `<button class="${"pb-3 px-4 text-sm font-medium border-b-2 transition-colors " + escape(
@@ -24,7 +25,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
         true
       )}">${escape(label)}</button>`;
     }
-  )}</div> ${``} ${``} ${``}  ${`${`<p class="text-gray-400">${escape($t("loading"))}</p>`} `}</div>`;
+  )}</div> ${``} ${``} ${``}  ${`${`<p class="text-gray-400">${escape($t("loading"))}</p>`} `}</div>  ${``}`;
 });
 export {
   Page as default
