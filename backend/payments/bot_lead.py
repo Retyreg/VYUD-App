@@ -7,6 +7,7 @@ Turns the bot from a payment terminal into an informative product entry point:
     for the chosen platform with the existing LLM stack.
   📝 Idea → post (text)  — same flow with a typed idea.
   👀 Example             — canned before/after demo, no LLM call.
+  🎁 n8n starter kit     — free workflow + checklist lead magnet, no gate.
   💎 / 📊 / ↗            — existing billing, balance and web workspace.
 
 State is a small in-memory session map (single-worker uvicorn). Unlinked users
@@ -19,8 +20,11 @@ Everything is RU-first: this bot is the top-of-funnel for publisher.vyud.tech.
 from __future__ import annotations
 
 import asyncio
+import html
+import json
 import logging
 import os
+import re
 import tempfile
 import time
 
@@ -35,6 +39,15 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 WHISPER_MODEL = os.environ.get("BOT_WHISPER_MODEL", "whisper-large-v3-turbo")
 DEFAULT_MODEL = "gpt-4o-mini"
+
+# 🎁 Стартовый набор n8n — assets shipped next to this file, sent on request.
+_ASSET_DIR = os.path.dirname(os.path.abspath(__file__))
+N8N_WORKFLOW_PATH = os.path.join(_ASSET_DIR, "assets_n8n_workflow.json")
+N8N_CHECKLIST_PATH = os.path.join(_ASSET_DIR, "assets_n8n_checklist.md")
+N8N_WORKFLOW_NAME = "n8n_starter_workflow.json"  # name the checklist tells users to import
+N8N_CAPTION = (
+    "Импорт: n8n → Workflow → Import from File. Внутри — 5 рамок для агента и fallback-алерт."
+)
 
 PLATFORMS = {
     "tg": {"id": "telegram", "label": "✈️ Telegram"},
@@ -88,6 +101,20 @@ async def _rest(method: str, path: str, **kw):
     headers = kw.pop("headers", None) or _RH
     async with httpx.AsyncClient(timeout=10) as c:
         return await c.request(method, _REST + path, headers=headers, **kw)
+
+
+async def _bot_api(method: str, data: dict | None = None, files: dict | None = None) -> dict:
+    """Call the Bot API — same helper pattern as _rest, but aimed at
+    api.telegram.org. Passing `files` switches httpx to multipart/form-data,
+    which sendDocument needs (the upload goes into the `document` field)."""
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.post(f"https://api.telegram.org/bot{token}/{method}", data=data, files=files)
+    r.raise_for_status()
+    payload = r.json()
+    if not payload.get("ok"):
+        raise RuntimeError(f"Telegram {method} failed: {payload.get('description', payload)}")
+    return payload.get("result", {})
 
 
 async def _get_session(chat_id: int) -> dict | None:
@@ -186,6 +213,7 @@ def _menu_keyboard() -> dict:
         [("🎙 Пост из голосового", "bl_voice", None)],
         [("📝 Пост из текста", "bl_text", None)],
         [("👀 Посмотреть пример", "bl_demo", None)],
+        [("🎁 Стартовый набор n8n", "bl_n8n", None)],
         [("💎 Тарифы и кредиты", "bl_buy", None)],
         [("📊 Мой баланс", "bl_balance", None)],
         [("↗ Открыть кабинет", None, WEB_URL)],
@@ -266,6 +294,66 @@ async def _demo(stars, chat_id: int) -> None:
         "Попробуйте со своей идеей 👇",
         reply_markup=_kb([[("🎙 Голосом", "bl_voice", None)], [("📝 Текстом", "bl_text", None)]]),
     )
+
+
+def _checklist_text() -> str:
+    """assets_n8n_checklist.md as a Telegram-friendly message.
+
+    Telegram renders neither markdown headings nor `---` rules, so '#' lines
+    become bold, inline `code` becomes <code>…</code> and rules are dropped.
+    Everything is HTML-escaped first (send_message always uses HTML).
+    """
+    with open(N8N_CHECKLIST_PATH, "r", encoding="utf-8") as f:
+        raw = f.read()
+    lines: list[str] = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if set(stripped) <= {"-"}:
+            continue
+        m = re.match(r"#{1,6}\s+(.*)", stripped)
+        if m:
+            lines.append("<b>" + html.escape(m.group(1)) + "</b>")
+        else:
+            lines.append(re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(stripped)))
+    return "\n".join(lines).strip()
+
+
+async def _n8n_kit(stars, chat_id: int) -> None:
+    """🎁 Стартовый набор n8n — free lead magnet: no credit gate, identical
+    for new and linked users. Intro → checklist → workflow.json document."""
+    await stars.send_message(
+        chat_id,
+        "<b>🎁 Стартовый набор n8n</b>\n\n"
+        "Внутри — готовый воркфлоу: AI-агент пишет черновик поста по расписанию, "
+        "проверяет длину и тему уже на выходе, а при любом сбое шлёт вам алерт в "
+        "Telegram вместо тихой ошибки. Импортируется за минуту — свой ключ модели "
+        "подставите в один узел.\n\n"
+        "Сначала чеклист из 5 рамок, чтобы агент не наделал бед, затем сам файл 👇",
+    )
+    await stars.send_message(chat_id, _checklist_text())
+    cta = _kb([[("🚀 Бесплатный тест VYUD Publisher", None, WEB_URL)]])
+    try:
+        with open(N8N_WORKFLOW_PATH, "rb") as f:
+            await _bot_api(
+                "sendDocument",
+                data={
+                    "chat_id": chat_id,
+                    "caption": N8N_CAPTION,
+                    "reply_markup": json.dumps(cta, ensure_ascii=False),
+                },
+                files={"document": (N8N_WORKFLOW_NAME, f, "application/json")},
+            )
+    except Exception as e:
+        # The kit is already delivered; never drop the CTA because the upload
+        # hiccuped — surface the failure and keep the button visible.
+        logger.warning("n8n workflow upload failed: %s", e)
+        await stars.send_message(
+            chat_id,
+            "😔 Файл воркфлоу не улетел — попробуйте ещё раз через минуту.",
+            reply_markup=cta,
+        )
+
+
 async def _transcribe_voice(file_id: str) -> str:
     """Download the voice note and transcribe it with Groq Whisper."""
     if not GROQ_API_KEY:
@@ -511,6 +599,8 @@ async def handle_callback(stars, data: str, chat_id: int, telegram_id: int) -> b
         await _start_flow(stars, chat_id, "awaiting_text")
     elif action == "bl_demo":
         await _demo(stars, chat_id)
+    elif action == "bl_n8n":
+        await _n8n_kit(stars, chat_id)
     elif action == "bl_help":
         await _help(stars, chat_id, telegram_id)
     elif action == "bl_buy":
