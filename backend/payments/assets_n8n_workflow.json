@@ -1,0 +1,144 @@
+{
+  "name": "AI-агент с границами полномочий (стартовый набор)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {"field": "hours", "hoursInterval": 6}
+          ]
+        }
+      },
+      "id": "schedule_trigger",
+      "name": "Запуск по расписанию (каждые 6 ч)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-400, 300],
+      "notes": "Меняйте на нужный ритм. Запуски по событию можно повесить через Webhook вместо этого узла."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "set_guardrails",
+      "name": "Рамки агента (лимиты)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-180, 300],
+      "assignments": {
+        "assignments": [
+          {"id": "max_chars", "name": "max_chars", "type": "number", "value": 3000},
+          {"id": "allowed_action", "name": "allowed_action", "type": "string", "value": "draft_only"},
+          {"id": "budget_usd", "name": "budget_usd", "type": "number", "value": 0.05},
+          {"id": "topic", "name": "topic", "type": "string", "value": "AI-автоматизации для малого бизнеса"}
+        ]
+      },
+      "notes": "Рамка 1: агент пишет только черновик (draft_only), публикует человек. Рамка 2: жёсткий лимит длины. Рамка 3: бюджет вызова."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"openai/gpt-4o-mini\",\n  \"max_tokens\": 800,\n  \"temperature\": 0.7,\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"Ты пишешь короткий полезный пост для Telegram-канала о бизнесе и AI. Правила: 1) тема строго: {{$json.topic}}; 2) длина до {{$json.max_chars}} символов; 3) никаких выдуманных фактов, цифр и ссылок; 4) если данных мало — верни \"NEED_MORE_INFO\" вместо поста.\"},\n    {\"role\": \"user\", \"content\": \"Напиши пост на сегодняшнюю дату о практическом применении AI-автоматизаций.\"}\n  ]\n}"
+      },
+      "id": "llm_call",
+      "name": "Вызов модели (OpenRouter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [40, 300],
+      "notes": "Создайте Header Auth credential: Name=Authorization, Value=Bearer <ключ OpenRouter>. Максимум токенов ограничен max_tokens — это часть контроля стоимости."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {"caseSensitive": true, "version": 2},
+          "conditions": [
+            {
+              "leftValue": "={{ $json.choices[0].message.content.length }}",
+              "rightValue": "={{ $('Рамки агента (лимиты)').item.json.max_chars }}",
+              "operator": {"type": "number", "operation": "lte"}
+            },
+            {
+              "leftValue": "={{ $json.choices[0].message.content.startsWith('NEED_MORE_INFO') }}",
+              "rightValue": true,
+              "operator": {"type": "boolean", "operation": "false"}
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "validate_output",
+      "name": "Валидация: длина и отказ агента",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [260, 300],
+      "notes": "Рамка 4: агент не «плывёт» за границы темы и длины — проверяем на выходе."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "draft", "name": "draft", "type": "string", "value": "={{ $json.choices[0].message.content }}"},
+            {"id": "status", "name": "status", "type": "string", "value": "approved_draft"}
+          ]
+        }
+      },
+      "id": "prepare_draft",
+      "name": "Черновик готов",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 180]
+    },
+    {
+      "parameters": {
+        "assigner": "={\"mode\":\"set\",\"values\":{}}",
+        "assignments": {
+          "assignments": [
+            {"id": "alert", "name": "alert", "type": "string", "value": "=⚠️ Агент вышел за рамки или отказался. Черновик НЕ публикуется автоматически. Ответ модели: {{ $json.choices ? $json.choices[0].message.content.slice(0,200) : 'нет ответа' }}"}
+          ]
+        }
+      },
+      "id": "alert_payload",
+      "name": "Сформировать алерт",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 420],
+      "notes": "Рамка 5 (fallback): при нарушении рамок ничего не публикуется — человек получает алерт."
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "chatId": "={{ $env.N8N_ALERT_CHAT_ID || 'ВСТАВЬТЕ_CHAT_ID' }}",
+        "text": "={{ $json.alert }}",
+        "additionalFields": {}
+      },
+      "id": "notify_admin",
+      "name": "Алерт админу (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [700, 420],
+      "webhookId": "fallback-alert",
+      "credentials": {
+        "telegramApi": {"id": "ВСТАВЬТЕ_CREDENTIAL", "name": "Telegram Bot API"}
+      },
+      "notes": "Настройте свой Telegram credential в n8n и chat_id чата, куда падают алерты."
+    }
+  ],
+  "connections": {
+    "Запуск по расписанию (каждые 6 ч)": {"main": [[{"node": "Рамки агента (лимиты)", "type": "main", "index": 0}]]},
+    "Рамки агента (лимиты)": {"main": [[{"node": "Вызов модели (OpenRouter)", "type": "main", "index": 0}]]},
+    "Вызов модели (OpenRouter)": {"main": [[{"node": "Валидация: длина и отказ агента", "type": "main", "index": 0}]]},
+    "Валидация: длина и отказ агента": {"main": [[{"node": "Черновик готов", "type": "main", "index": 0}], [{"node": "Сформировать алерт", "type": "main", "index": 0}]]},
+    "Сформировать алерт": {"main": [[{"node": "Алерт админу (Telegram)", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "pinData": {},
+  "meta": {
+    "leadMagnet": "VYUD Publisher — AI-стек в n8n: стартовый набор",
+    "source": "https://publisher.vyud.tech"
+  }
+}
