@@ -25,6 +25,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from services.encryption import decrypt_or_plaintext, encrypt
 from services.providers import PartialPublishError, get_provider
+from services import watermark
 
 logger = logging.getLogger(__name__)
 
@@ -431,6 +432,14 @@ async def _publish_post(post: Dict[str, Any]) -> None:
         # blog_meta, которых в плоском content нет. Остальные провайдеры его
         # игнорируют — см. SocialProvider.from_account.
         provider = get_provider(platform, account, post)
+        # Водяная метка бесплатного тарифа: применяется ОДИН раз перед
+        # публикацией и только для текстовых платформ (instagram — медиа,
+        # blog/ok — вне списка, см. services/watermark.py). Идемпотентно:
+        # если метка уже в тексте (пост ушёл в ретрай с ней), повторно она
+        # не добавляется; платный тариф (pro/business или купленный пак)
+        # и сбой чтения биллинга публикуют текст без метки.
+        if platform in watermark.WATERMARK_PLATFORMS:
+            content = await watermark._apply_watermark(post.get("user_id"), content)
         result = await provider.publish(content, image_url)
         await _update_post(post_id, {
             "status": "published",
