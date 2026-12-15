@@ -253,7 +253,7 @@ Supabase подписывают токены **асимметрично (ES256)*
 4. **Деплой кода:** `git pull` → `pip install -r requirements.txt` (включая **`PyJWT[crypto]`**)
    → `npm run build` во `frontend~` → рестарт сервисов (`publisher-api`, `publisher-frontend`).
 5. **setWebhook** на прод:
-   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://publisher.vyud.tech/api/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>&allowed_updates=["message","callback_query","pre_checkout_query"]`
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://vyud.app/api/telegram/webhook&secret_token=<TELEGRAM_WEBHOOK_SECRET>&allowed_updates=["message","callback_query","pre_checkout_query"]`
 6. **Smoke-тест:** `/health`; `GET /api/credits/packages`; в боте `/start <token>` → `/buy`
    → тестовая оплата 1 ⭐ → проверка начисления и идемпотентности; при необходимости — рефанд.
 

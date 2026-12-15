@@ -464,7 +464,7 @@ async def _openrouter(prompt: str, model: str, system: str, user_keys: Optional[
         "https://openrouter.ai/api/v1/chat/completions",
         headers={
             "Authorization": f"Bearer {key}",
-            "HTTP-Referer": "https://publisher.vyud.tech",
+            "HTTP-Referer": "https://vyud.app",
             "X-Title": "VYUD Publisher",
             "Content-Type": "application/json",
         },

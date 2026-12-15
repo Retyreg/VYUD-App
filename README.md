@@ -4,7 +4,7 @@
 
 [![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/Retyreg/VYUD-AI-Scheduler/releases/tag/v2.3.0)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Live](https://img.shields.io/badge/live-publisher.vyud.tech-blueviolet.svg)](https://publisher.vyud.tech)
+[![Live](https://img.shields.io/badge/live-vyud.app-blueviolet.svg)](https://vyud.app)
 
 Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
 
@@ -82,7 +82,7 @@ systemctl restart publisher-api
 #    NOTE: :8000 on this host is a DIFFERENT app (`vyud-api.service`, VYUD Studio API) and will
 #    answer 200 — never use it to verify a Publisher deploy.
 sleep 5 && curl -s http://127.0.0.1:8010/health          # {"status":"ok","version":...}
-curl -s https://publisher.vyud.tech/api/ai/models        # 200 once routers are up
+curl -s https://vyud.app/api/ai/models        # 200 once routers are up
 # /api/health is 404 by design — use /health, /api/ai/models (200) or /api/accounts/ (401)
 ```
 

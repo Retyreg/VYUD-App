@@ -20,7 +20,7 @@ this differs from LinkedIn, which accepts client_id/secret as body params.
 Required env:
   X_CLIENT_ID, X_CLIENT_SECRET
 Optional env:
-  X_REDIRECT_URI  (default https://publisher.vyud.tech/api/accounts/x/callback)
+  X_REDIRECT_URI  (default https://vyud.app/api/accounts/x/callback)
   X_SCOPES        (default "tweet.read tweet.write users.read offline.access media.write" —
                    media.write is not in the original spec but is required by the v2
                    media upload endpoint used for image posts; drop it via env override
@@ -42,8 +42,14 @@ import httpx
 
 CLIENT_ID = os.getenv("X_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("X_CLIENT_SECRET", "")
+# ВАЖНО (переезд домена на vyud.app): redirect_uri обязан
+# побайтово совпадать с Callback URI, зарегистрированным в настройках
+# OAuth-приложения на стороне платформы. Замените Callback URI в настройках
+# платформы (X — developer.x.com) на https://vyud.app/api/accounts/x/callback —
+# иначе OAuth сломается (invalid_redirect_uri). Значение из env (X_REDIRECT_URI)
+# перекрывает дефолт ниже.
 REDIRECT_URI = os.getenv(
-    "X_REDIRECT_URI", "https://publisher.vyud.tech/api/accounts/x/callback"
+    "X_REDIRECT_URI", "https://vyud.app/api/accounts/x/callback"
 )
 SCOPES = os.getenv(
     "X_SCOPES", "tweet.read tweet.write users.read offline.access media.write"

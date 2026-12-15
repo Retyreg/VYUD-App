@@ -127,7 +127,7 @@ const options = {
 		<script>
 			window.dataLayer = window.dataLayer || [];
 			function gtag(){dataLayer.push(arguments);}
-			if (location.hostname === 'publisher.vyud.tech') {
+			if (location.hostname === 'vyud.app') {
 				gtag('js', new Date());
 				gtag('config', 'G-D8W5KPY8V9', { send_page_view: false });
 			}
@@ -135,7 +135,7 @@ const options = {
 
 		<!-- Yandex.Metrika counter -->
 		<script type="text/javascript">
-			if (location.hostname === 'publisher.vyud.tech') {
+			if (location.hostname === 'vyud.app') {
 				(function(m,e,t,r,i,k,a){
 					m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
 					m[i].l=1*new Date();
@@ -227,7 +227,7 @@ const options = {
 		<div class="error">
 			<span class="status">` + status + '</span>\n			<div class="message">\n				<h1>' + message + "</h1>\n			</div>\n		</div>\n	</body>\n</html>\n"
   },
-  version_hash: "1cevg8r"
+  version_hash: "s5u25a"
 };
 async function get_hooks() {
   return {};

@@ -96,7 +96,7 @@ NEW_MAIN = '''async def main():
     info = await bot.get_webhook_info()
     if not info.url:
         webhook_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
-        public_base_url = os.environ.get("PUBLIC_BASE_URL", "https://publisher.vyud.tech")
+        public_base_url = os.environ.get("PUBLIC_BASE_URL", "https://vyud.app")
         if webhook_secret:
             url = f"{public_base_url.rstrip('/')}/api/telegram/webhook"
             try:

@@ -23,7 +23,7 @@ CHANNEL = {
     "title": "Грань Эстетика",
     "link": "https://dzen.ru/granestetica",
     "description": "Грань Эстетика",
-    "self_url": "https://publisher.vyud.tech/api/dzen/feed/" + "t" * 43 + ".xml",
+    "self_url": "https://vyud.app/api/dzen/feed/" + "t" * 43 + ".xml",
 }
 COVER = "https://cdn.example.com/covers/peeling.webp"
 ARTICLE_TEXT = (
@@ -34,7 +34,7 @@ ARTICLE_TEXT = (
 
 
 def _link(post, meta):
-    return meta.get("canonical_url") or f"https://publisher.vyud.tech/api/dzen/p/{post['id']}"
+    return meta.get("canonical_url") or f"https://vyud.app/api/dzen/p/{post['id']}"
 
 
 def _post(post_id="11111111-1111-1111-1111-111111111111", content=ARTICLE_TEXT, meta=None, **extra):
@@ -59,7 +59,7 @@ def test_article_with_cover():
 
     (item,) = _items(xml)
     assert item.findtext("title") == "Осенний пилинг"
-    assert item.findtext("link") == "https://publisher.vyud.tech/api/dzen/p/11111111-1111-1111-1111-111111111111"
+    assert item.findtext("link") == "https://vyud.app/api/dzen/p/11111111-1111-1111-1111-111111111111"
     assert item.find("guid").get("isPermaLink") == "false"
     assert item.findtext("pubDate") == "Sun, 18 Oct 2026 09:30:00 +0000"
     categories = [c.text for c in item.findall("category")]

@@ -11,7 +11,7 @@ Endpoints
 
 Set the webhook so Telegram calls you (run once, see integration_guide.md):
   https://api.telegram.org/bot<TOKEN>/setWebhook
-    ?url=https://publisher.vyud.tech/api/telegram/webhook
+    ?url=https://vyud.app/api/telegram/webhook
     &secret_token=<TELEGRAM_WEBHOOK_SECRET>
     &allowed_updates=["message","callback_query","pre_checkout_query"]
 """

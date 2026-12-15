@@ -27,7 +27,7 @@ load_dotenv()
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SERVICE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://publisher.vyud.tech")
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://vyud.app")
 
 API_HEADERS = {
     "apikey": SERVICE_KEY,
@@ -122,7 +122,7 @@ def main_keyboard() -> InlineKeyboardMarkup:
     builder.button(text="✨ Сгенерировать пост / план", callback_data="generate")
     builder.button(text="💎 Тарифы и Кредиты (Stars)", callback_data="pricing")
     builder.button(text="📊 Мой баланс и подписка", callback_data="balance")
-    builder.button(text="🔗 Веб-кабинет publisher.vyud.tech", url=PUBLIC_BASE_URL)
+    builder.button(text="🔗 Веб-кабинет vyud.app", url=PUBLIC_BASE_URL)
     builder.adjust(1)
     return builder.as_markup()
 

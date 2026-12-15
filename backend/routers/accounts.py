@@ -251,7 +251,7 @@ async def linkedin_oauth_callback(
     """LinkedIn redirects here after consent. Exchanges the code for access +
     refresh tokens, stores the account, and bounces back to Settings. This is a
     browser redirect (no JWT) — the user is trusted via the signed state."""
-    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+    front = os.getenv("PUBLIC_BASE_URL", "https://vyud.app").rstrip("/")
 
     if error or not code or not state:
         return RedirectResponse(f"{front}/settings?linkedin=error")
@@ -319,7 +319,7 @@ async def vk_oauth_callback(
     token, enumerates the user's admin groups, and creates one account per group
     so they can post to any of their communities. Browser redirect (no JWT) — the
     user is trusted via the signed state."""
-    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+    front = os.getenv("PUBLIC_BASE_URL", "https://vyud.app").rstrip("/")
 
     if error or not code or not state:
         return RedirectResponse(f"{front}/settings?vk=error")
@@ -385,7 +385,7 @@ async def x_oauth_callback(
     recovered from state) for access/refresh tokens, stores the account, and
     bounces back to Settings. Browser redirect (no JWT) — the user is trusted
     via the signed state, same as the LinkedIn/VK callbacks."""
-    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+    front = os.getenv("PUBLIC_BASE_URL", "https://vyud.app").rstrip("/")
 
     if error or not code or not state:
         return RedirectResponse(f"{front}/settings?x=error")
@@ -463,7 +463,7 @@ async def ok_oauth_callback(
     refresh tokens, stores the account (gid recovered from the signed state),
     and bounces back to Settings. Browser redirect (no JWT) — the user is
     trusted via the signed state, same as the LinkedIn/VK/X callbacks."""
-    front = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+    front = os.getenv("PUBLIC_BASE_URL", "https://vyud.app").rstrip("/")
 
     if error or not code or not state:
         return RedirectResponse(f"{front}/settings?ok=error")

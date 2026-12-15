@@ -21,7 +21,7 @@ from services.providers.base import PostResult, SocialProvider, StatsResult
 
 
 def public_base_url() -> str:
-    return os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech").rstrip("/")
+    return os.getenv("PUBLIC_BASE_URL", "https://vyud.app").rstrip("/")
 
 
 def post_link(post_id: str, meta: dict) -> str:
