@@ -14,7 +14,7 @@ State is a small in-memory session map (single-worker uvicorn). Unlinked users
 get one free draft per 24h (in-memory gate); linked users pay 1 text credit
 per draft via the existing CreditsService (refunded if generation fails).
 
-Everything is RU-first: this bot is the top-of-funnel for publisher.vyud.tech.
+Everything is RU-first: this bot is the top-of-funnel for vyud.app.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from services.ai import generate_text
 
 logger = logging.getLogger(__name__)
 
-WEB_URL = os.environ.get("PUBLIC_WEB_URL", "https://publisher.vyud.tech")
+WEB_URL = os.environ.get("PUBLIC_WEB_URL", "https://vyud.app")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 WHISPER_MODEL = os.environ.get("BOT_WHISPER_MODEL", "whisper-large-v3-turbo")

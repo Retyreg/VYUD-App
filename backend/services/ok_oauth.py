@@ -10,7 +10,7 @@ round-trip to /callback (which carries no server-side session and no JWT).
 Required env:
   OK_APP_ID, OK_APP_KEY, OK_APP_SECRET
 Optional env:
-  OK_REDIRECT_URI  (default https://publisher.vyud.tech/api/accounts/ok/callback)
+  OK_REDIRECT_URI  (default https://vyud.app/api/accounts/ok/callback)
   OK_SCOPES        (default "VALUABLE_ACCESS;GROUP_CONTENT;PHOTO_CONTENT")
 
 OK_APP_SECRET (application_secret_key) must never reach the frontend — it is
@@ -34,8 +34,14 @@ import httpx
 APP_ID = os.getenv("OK_APP_ID", "")
 APP_KEY = os.getenv("OK_APP_KEY", "")
 APP_SECRET = os.getenv("OK_APP_SECRET", "")
+# ВАЖНО (переезд домена на vyud.app): redirect_uri обязан
+# побайтово совпадать с URI, зарегистрированным в настройках OAuth-приложения
+# на стороне платформы. Замените redirect URI в настройках платформы (OK,
+# apiok.ru) на https://vyud.app/api/accounts/ok/callback — иначе OAuth
+# сломается (redirect_uri_mismatch). Значение из env (OK_REDIRECT_URI)
+# перекрывает дефолт ниже.
 REDIRECT_URI = os.getenv(
-    "OK_REDIRECT_URI", "https://publisher.vyud.tech/api/accounts/ok/callback"
+    "OK_REDIRECT_URI", "https://vyud.app/api/accounts/ok/callback"
 )
 SCOPES = os.getenv("OK_SCOPES", "VALUABLE_ACCESS;GROUP_CONTENT;PHOTO_CONTENT")
 

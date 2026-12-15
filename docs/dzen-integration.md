@@ -52,7 +52,7 @@ collectors/dzen_stats (таймер, раз в 3 ч) ──GET──▶ https://
 | `<rss>` | RSS 2.0; объявлены `xmlns:content`, `xmlns:dc`, `xmlns:media`, `xmlns:atom`, `xmlns:georss` (как в примере Дзена) | Объявляем все пять, даже неиспользуемые |
 | `<channel>` | `title`, `link`, `description`, `language` | Имя аккаунта, адрес канала, `ru`; плюс `atom:link rel=self` |
 | `<item>` обязательно | `title`, `link`, `pubDate`, `guid`, `content:encoded` с полным текстом | Есть всегда |
-| `link` | ЧПУ, без UTM-меток и прочих параметров | `https://publisher.vyud.tech/api/dzen/p/<uuid>` или `canonical_url` (проверяется на отсутствие `?`/`#`) |
+| `link` | ЧПУ, без UTM-меток и прочих параметров | `https://vyud.app/api/dzen/p/<uuid>` или `canonical_url` (проверяется на отсутствие `?`/`#`) |
 | `pubDate` | RFC 822 | `Sun, 18 Oct 2026 09:30:00 +0000` из `posts.published_at` |
 | `media:rating` | `adult` / `nonadult`, `scheme="urn:simple"` | Из `dzen_meta.adult`, по умолчанию `nonadult` |
 | `category` формат | `format-article` (статья) или `format-post` (пост). Без категории Дзен определяет сам | Всегда явно из `dzen_meta.format` |
@@ -148,10 +148,10 @@ collectors/dzen_stats (таймер, раз в 3 ч) ──GET──▶ https://
 ### Подключить канал
 
 ```bash
-curl -X POST https://publisher.vyud.tech/api/accounts/dzen \
+curl -X POST https://vyud.app/api/accounts/dzen \
   -H "Authorization: Bearer $ACCESS_TOKEN" -H "content-type: application/json" \
   -d '{"name": "Грань Эстетика", "channel_url": "https://dzen.ru/<канал>"}'
-# → {"id": "...", "feed_url": "https://publisher.vyud.tech/api/dzen/feed/<токен>.xml", ...}
+# → {"id": "...", "feed_url": "https://vyud.app/api/dzen/feed/<токен>.xml", ...}
 ```
 
 `channel_url` — публичный адрес канала, `https://dzen.ru/<имя>` или
@@ -165,8 +165,8 @@ curl -X POST https://publisher.vyud.tech/api/accounts/dzen \
 ### URL ленты ещё раз / новый токен
 
 ```bash
-curl https://publisher.vyud.tech/api/accounts/<id>/dzen-feed -H "Authorization: Bearer $ACCESS_TOKEN"
-curl -X POST https://publisher.vyud.tech/api/accounts/<id>/dzen-feed/rotate -H "Authorization: Bearer $ACCESS_TOKEN"
+curl https://vyud.app/api/accounts/<id>/dzen-feed -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -X POST https://vyud.app/api/accounts/<id>/dzen-feed/rotate -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 После `rotate` старый URL сразу отвечает 404 — новый надо вставить в Дзен.
@@ -188,7 +188,7 @@ curl -X POST https://publisher.vyud.tech/api/accounts/<id>/dzen-feed/rotate -H "
 ### Пост
 
 ```bash
-curl -X POST https://publisher.vyud.tech/api/posts/ \
+curl -X POST https://vyud.app/api/posts/ \
   -H "Authorization: Bearer $ACCESS_TOKEN" -H "content-type: application/json" \
   -d '{
     "platform": "dzen", "account_id": "<id>", "status": "scheduled",
@@ -205,7 +205,7 @@ curl -X POST https://publisher.vyud.tech/api/posts/ \
 ### Статистика
 
 ```bash
-curl "https://publisher.vyud.tech/api/analytics/dzen/channels?since=2026-10-11" \
+curl "https://vyud.app/api/analytics/dzen/channels?since=2026-10-11" \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
@@ -222,7 +222,7 @@ curl "https://publisher.vyud.tech/api/analytics/dzen/channels?since=2026-10-11" 
 отметить каналы → «Сохранить». Или через API:
 
 ```bash
-curl -X PUT https://publisher.vyud.tech/api/accounts/<id дзен-аккаунта>/dzen-mirror \
+curl -X PUT https://vyud.app/api/accounts/<id дзен-аккаунта>/dzen-mirror \
   -H "Authorization: Bearer $ACCESS_TOKEN" -H "content-type: application/json" \
   -d '{"source_account_ids": ["<id telegram-аккаунта>"]}'
 ```
@@ -285,7 +285,7 @@ Claude готовит только файлы. Миграции, деплой, �
    + `systemctl restart publisher-api`). Новых зависимостей нет. Проверка:
 
    ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/dzen/feed/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.xml   # 404 — роутер жив
+   curl -s -o /dev/null -w '%{http_code}\n' https://vyud.app/api/dzen/feed/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.xml   # 404 — роутер жив
    ```
 
    nginx и DNS трогать не нужно: лента живёт под `/api/`, который уже
@@ -354,7 +354,7 @@ Claude готовит только файлы. Миграции, деплой, �
    на сайте за последний месяц (по справке — 3; в старых и сторонних
    источниках — 10 и 50 материалов). С одним тестовым постом подключение
    может не пройти — перед приёмкой положить в ленту 3+ настоящих публикации.
-3. **Домен оригинала.** `link` ведёт на `publisher.vyud.tech`, а не на сайт
+3. **Домен оригинала.** `link` ведёт на `vyud.app`, а не на сайт
    бренда. Если Дзен потребует подтвердить права на сайт или откажет в
    импорте с чужого домена — использовать `canonical_url` на сайте «Грань
    Эстетики» (там статья должна реально лежать) или добавить подтверждение

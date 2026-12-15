@@ -209,7 +209,7 @@ def test_add_dzen_account(client, supabase, monkeypatch):
     resp = client.post("/api/accounts/dzen", json={"name": "Грань Эстетика", "channel_url": "dzen.ru/GranEstetica/"})
     assert resp.status_code == 201
     body = resp.json()
-    assert body["feed_url"].startswith("https://publisher.vyud.tech/api/dzen/feed/")
+    assert body["feed_url"].startswith("https://vyud.app/api/dzen/feed/")
     assert "token" not in body and "feed_token_hash" not in body
     insert = next(b for m, t, p, b in supabase["calls"] if m == "POST")
     assert insert["platform"] == "dzen"

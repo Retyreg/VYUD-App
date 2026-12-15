@@ -60,12 +60,12 @@ def test_single_link_moves_url_under_the_paragraph():
 
 def test_several_links_in_one_paragraph_keep_source_order():
     md = (
-        "Сравнил [Publisher](https://publisher.vyud.tech) и "
-        "[блог](https://vatyutov.com), а потом снова [Publisher](https://publisher.vyud.tech)."
+        "Сравнил [Publisher](https://vyud.app) и "
+        "[блог](https://vatyutov.com), а потом снова [Publisher](https://vyud.app)."
     )
     assert to_plain(md) == (
         "Сравнил Publisher и блог, а потом снова Publisher.\n"
-        "https://publisher.vyud.tech\n"
+        "https://vyud.app\n"
         "https://vatyutov.com"
     )
 

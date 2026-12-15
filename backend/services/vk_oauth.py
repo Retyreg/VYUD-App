@@ -12,7 +12,7 @@ can post to any of their communities without hunting for numeric group ids.
 Required env:
   VK_CLIENT_ID, VK_CLIENT_SECRET
 Optional env:
-  VK_REDIRECT_URI  (default https://publisher.vyud.tech/api/accounts/vk/callback)
+  VK_REDIRECT_URI  (default https://vyud.app/api/accounts/vk/callback)
   VK_SCOPES        (default "photos,wall,groups,offline")
 
 `photos` is required so the minted user token can run the photos.getWallUpload-
@@ -34,8 +34,11 @@ import httpx
 CLIENT_ID = os.getenv("VK_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("VK_CLIENT_SECRET", "")
 REDIRECT_URI = os.getenv(
-    "VK_REDIRECT_URI", "https://publisher.vyud.tech/api/accounts/vk/callback"
+    "VK_REDIRECT_URI", "https://vyud.app/api/accounts/vk/callback"
 )
+# ВАЖНО (переезд домена на vyud.app): redirect_uri обязан
+# совпадать с доверенным redirect URI в настройках приложения ВКонтакте
+# (vk.com/editapp) — обновите его и там, иначе OAuth сломается.
 SCOPES = os.getenv("VK_SCOPES", "photos,wall,groups,offline")
 API_VERSION = "5.199"
 

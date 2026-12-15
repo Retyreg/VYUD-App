@@ -26,10 +26,12 @@
  * ```
  */
 declare module '$env/static/private' {
+	export const LESSOPEN: string;
 	export const BROWSERBASE_PROXIES: string;
 	export const _HERMES_GATEWAY: string;
 	export const HERMES_SESSION_KEY: string;
 	export const AI_AGENT: string;
+	export const NODE_EXTRA_CA_CERTS: string;
 	export const HERMES_SCRATCH_DIR: string;
 	export const USER: string;
 	export const npm_config_user_agent: string;
@@ -51,10 +53,10 @@ declare module '$env/static/private' {
 	export const BROWSER_SESSION_TIMEOUT: string;
 	export const HERMES_HOME: string;
 	export const npm_package_json: string;
+	export const PYTHONUNBUFFERED: string;
 	export const TERMINAL_DOCKER_EXTRA_ARGS: string;
 	export const TERMINAL_DOCKER_IMAGE: string;
 	export const HERMES_EXEC_ASK: string;
-	export const PAGER: string;
 	export const TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE: string;
 	export const TERMINAL_CONTAINER_MEMORY: string;
 	export const MANAGERPID: string;
@@ -72,6 +74,7 @@ declare module '$env/static/private' {
 	export const COLOR: string;
 	export const DEBUGINFOD_URLS: string;
 	export const TERMINAL_DOCKER_VOLUMES: string;
+	export const CLINE_WRAPPER_PATH: string;
 	export const TERMINAL_ENV: string;
 	export const TMPDIR: string;
 	export const HERMES_SESSION_MESSAGE_ID: string;
@@ -98,6 +101,7 @@ declare module '$env/static/private' {
 	export const TERMINAL_TIMEOUT: string;
 	export const HERMES_GATEWAY_BUSY_INPUT_MODE: string;
 	export const HERMES_GATEWAY_PROFILE_PIN: string;
+	export const CLINE_CONNECTOR_CLI_LAUNCH: string;
 	export const TERMINAL_DOCKER_SHARED_CONTAINER_KEY: string;
 	export const npm_config_node_gyp: string;
 	export const PATH: string;
@@ -113,6 +117,7 @@ declare module '$env/static/private' {
 	export const HERMES_SESSION_PROFILE: string;
 	export const MOA_TOOLS_DEBUG: string;
 	export const HERMES_MEDIA_TRUST_RECENT_FILES: string;
+	export const LS_COLORS: string;
 	export const HERMES_MEDIA_TRUST_RECENT_SECONDS: string;
 	export const HERMES_MAX_ITERATIONS: string;
 	export const TMP: string;
@@ -128,6 +133,7 @@ declare module '$env/static/private' {
 	export const npm_lifecycle_event: string;
 	export const WEB_TOOLS_DEBUG: string;
 	export const VISION_TOOLS_DEBUG: string;
+	export const LESSCLOSE: string;
 	export const HERMES_SESSION_PLATFORM: string;
 	export const HERMES_SESSION_ACTOR_ID: string;
 	export const HERMES_STARTUP_WATCHDOG_TIMEOUT_S: string;
@@ -135,7 +141,6 @@ declare module '$env/static/private' {
 	export const TERMINAL_CONTAINER_DISK: string;
 	export const HERMES_SESSION_SCOPE_ID: string;
 	export const TERMINAL_DOCKER_RUN_AS_HOST_USER: string;
-	export const GIT_PAGER: string;
 	export const npm_config_globalconfig: string;
 	export const npm_config_init_module: string;
 	export const PWD: string;
@@ -185,10 +190,12 @@ declare module '$env/static/public' {
  */
 declare module '$env/dynamic/private' {
 	export const env: {
+		LESSOPEN: string;
 		BROWSERBASE_PROXIES: string;
 		_HERMES_GATEWAY: string;
 		HERMES_SESSION_KEY: string;
 		AI_AGENT: string;
+		NODE_EXTRA_CA_CERTS: string;
 		HERMES_SCRATCH_DIR: string;
 		USER: string;
 		npm_config_user_agent: string;
@@ -210,10 +217,10 @@ declare module '$env/dynamic/private' {
 		BROWSER_SESSION_TIMEOUT: string;
 		HERMES_HOME: string;
 		npm_package_json: string;
+		PYTHONUNBUFFERED: string;
 		TERMINAL_DOCKER_EXTRA_ARGS: string;
 		TERMINAL_DOCKER_IMAGE: string;
 		HERMES_EXEC_ASK: string;
-		PAGER: string;
 		TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE: string;
 		TERMINAL_CONTAINER_MEMORY: string;
 		MANAGERPID: string;
@@ -231,6 +238,7 @@ declare module '$env/dynamic/private' {
 		COLOR: string;
 		DEBUGINFOD_URLS: string;
 		TERMINAL_DOCKER_VOLUMES: string;
+		CLINE_WRAPPER_PATH: string;
 		TERMINAL_ENV: string;
 		TMPDIR: string;
 		HERMES_SESSION_MESSAGE_ID: string;
@@ -257,6 +265,7 @@ declare module '$env/dynamic/private' {
 		TERMINAL_TIMEOUT: string;
 		HERMES_GATEWAY_BUSY_INPUT_MODE: string;
 		HERMES_GATEWAY_PROFILE_PIN: string;
+		CLINE_CONNECTOR_CLI_LAUNCH: string;
 		TERMINAL_DOCKER_SHARED_CONTAINER_KEY: string;
 		npm_config_node_gyp: string;
 		PATH: string;
@@ -272,6 +281,7 @@ declare module '$env/dynamic/private' {
 		HERMES_SESSION_PROFILE: string;
 		MOA_TOOLS_DEBUG: string;
 		HERMES_MEDIA_TRUST_RECENT_FILES: string;
+		LS_COLORS: string;
 		HERMES_MEDIA_TRUST_RECENT_SECONDS: string;
 		HERMES_MAX_ITERATIONS: string;
 		TMP: string;
@@ -287,6 +297,7 @@ declare module '$env/dynamic/private' {
 		npm_lifecycle_event: string;
 		WEB_TOOLS_DEBUG: string;
 		VISION_TOOLS_DEBUG: string;
+		LESSCLOSE: string;
 		HERMES_SESSION_PLATFORM: string;
 		HERMES_SESSION_ACTOR_ID: string;
 		HERMES_STARTUP_WATCHDOG_TIMEOUT_S: string;
@@ -294,7 +305,6 @@ declare module '$env/dynamic/private' {
 		TERMINAL_CONTAINER_DISK: string;
 		HERMES_SESSION_SCOPE_ID: string;
 		TERMINAL_DOCKER_RUN_AS_HOST_USER: string;
-		GIT_PAGER: string;
 		npm_config_globalconfig: string;
 		npm_config_init_module: string;
 		PWD: string;

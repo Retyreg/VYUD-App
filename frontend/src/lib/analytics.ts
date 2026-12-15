@@ -13,7 +13,7 @@ declare global {
 
 function enabled(): boolean {
 	if (typeof window === 'undefined') return false;
-	if (window.location.hostname !== 'publisher.vyud.tech') return false;
+	if (window.location.hostname !== 'vyud.app') return false;
 	return true;
 }
 

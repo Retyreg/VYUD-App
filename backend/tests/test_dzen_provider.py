@@ -29,10 +29,10 @@ def test_registry_builds_dzen_provider():
 
 
 def test_publish_returns_public_link(monkeypatch):
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech/")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://vyud.app/")
     provider = DzenProvider.from_account(ACCOUNT, _post({"format": "post", "draft": True}))
     result = asyncio.run(provider.publish(LONG))
-    assert result.platform_post_id == "https://publisher.vyud.tech/api/dzen/p/post-1"
+    assert result.platform_post_id == "https://vyud.app/api/dzen/p/post-1"
     assert result.raw == {"url": result.platform_post_id, "format": "post", "draft": True}
 
 

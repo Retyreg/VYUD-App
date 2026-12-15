@@ -13,7 +13,7 @@ prompted to reconnect when it eventually lapses.
 Required env:
   LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET
 Optional env:
-  LINKEDIN_REDIRECT_URI  (default https://publisher.vyud.tech/api/accounts/linkedin/callback)
+  LINKEDIN_REDIRECT_URI  (default https://vyud.app/api/accounts/linkedin/callback)
   LINKEDIN_SCOPES        (default "openid profile w_member_social")
 """
 
@@ -31,8 +31,15 @@ import httpx
 
 CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "")
+# ВАЖНО (переезд домена на vyud.app): redirect_uri обязан
+# побайтово совпадать с Redirect URL, зарегистрированным в настройках
+# OAuth-приложения на стороне платформы. Замените Redirect URL в настройках
+# платформы (LinkedIn — developer.linkedin.com) на
+# https://vyud.app/api/accounts/linkedin/callback — иначе OAuth сломается
+# (redirect_uri_mismatch). Значение из env (LINKEDIN_REDIRECT_URI) перекрывает
+# дефолт ниже.
 REDIRECT_URI = os.getenv(
-    "LINKEDIN_REDIRECT_URI", "https://publisher.vyud.tech/api/accounts/linkedin/callback"
+    "LINKEDIN_REDIRECT_URI", "https://vyud.app/api/accounts/linkedin/callback"
 )
 SCOPES = os.getenv("LINKEDIN_SCOPES", "openid profile w_member_social")
 
