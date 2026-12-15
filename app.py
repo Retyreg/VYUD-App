@@ -152,7 +152,7 @@ def get_post_history():
         return jsonify({'error': str(e)}), 500
 
 # ---------------------------------------------------------------------------
-# /api/posts/ — canonical REST endpoints used by publisher.vyud.tech
+# /api/posts/ — canonical REST endpoints used by vyud.app
 # ---------------------------------------------------------------------------
 
 @app.route('/api/posts/', methods=['GET'])
@@ -195,7 +195,7 @@ def api_list_posts():
 
 @app.route('/api/posts/', methods=['POST'])
 def api_create_post():
-    """Create a new post record (used by publisher.vyud.tech and auto_post.py)."""
+    """Create a new post record (used by vyud.app and auto_post.py)."""
     try:
         data = request.get_json()
         platform = data.get('platform')

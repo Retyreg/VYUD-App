@@ -24,7 +24,7 @@
 
 ## ПРОДУКТ / PRODUCT
 
-**VYUD Publisher** (`publisher.vyud.tech`) — внутренний SaaS-инструмент для автоматизации создания, планирования и публикации контента в соцсетях с помощью AI.
+**VYUD Publisher** (`vyud.app`) — внутренний SaaS-инструмент для автоматизации создания, планирования и публикации контента в соцсетях с помощью AI.
 
 **Часть экосистемы VYUD AI** (`vyud.tech`) — основной продукт превращает документы, видео и аудио в интерактивные курсы. Publisher решает задачу продвижения как самого VYUD AI, так и клиентского контента.
 
@@ -33,7 +33,7 @@
 2. Мультиплатформенный постинг — Telegram + LinkedIn (VK, Instagram в роадмапе)
 3. Единый интерфейс — генерация, планирование, публикация, аналитика
 
-**Текущая стадия:** v2.1 задеплоен и работает на `publisher.vyud.tech`.
+**Текущая стадия:** v2.1 задеплоен и работает на `vyud.app`.
 
 ---
 
@@ -79,7 +79,7 @@
   (старая машина `188.116.20.174` выведена 2026-08-10)
 - Приложение: `/home/deploy/apps/publisher_app`, юниты `publisher-*` под `User=deploy`
 - Reverse proxy: **Nginx** + Let's Encrypt SSL
-- Домен: `publisher.vyud.tech` → `127.0.0.1:3003` (фронтенд)
+- Домен: `vyud.app` → `127.0.0.1:3003` (фронтенд)
 - API: внутренний на `127.0.0.1:8010` (проксируется через nginx `/api/`).
   ⚠️ Порт `8000` на этом же хосте — `vyud-api.service` (VYUD Studio API), не Publisher
 - Секреты: `/home/deploy/apps/publisher_app/backend/.env`
@@ -359,9 +359,9 @@ ssh aistack-root 'journalctl -u publisher-frontend -f'
 ```bash
 # Publisher слушает 127.0.0.1:8010 и наружу отдаётся только через nginx.
 # На :8000 этого хоста — vyud-api.service (VYUD Studio API): 200 оттуда ничего не доказывает.
-curl -s https://publisher.vyud.tech/api/ai/models          # 200
-curl -s https://publisher.vyud.tech/health                 # {"status":"ok",...}
-curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/accounts/   # 401
+curl -s https://vyud.app/api/ai/models          # 200
+curl -s https://vyud.app/health                 # {"status":"ok",...}
+curl -s -o /dev/null -w '%{http_code}\n' https://vyud.app/api/accounts/   # 401
 # /api/health → 404 by design, это не поломка
 ```
 
@@ -413,7 +413,7 @@ ssh aistack-root 'df -h && du -sh /var/log/journal/'
 |---------|-----|------------|
 | **VYUD AI** (web) | app.vyud.online | Основное приложение (Streamlit) |
 | **VYUD Bot** | @VyudAiBot | Telegram-бот для генерации тестов |
-| **VYUD Publisher** | publisher.vyud.tech | AI-контент и автопостинг |
+| **VYUD Publisher** | vyud.app | AI-контент и автопостинг |
 | **VYUD CRM** | crm.vyud.online | CRM для экспертов (Streamlit, порт 8502) |
 | **B2B лендинг** | vyud.tech | Для корпоративных клиентов |
 | **B2C лендинг** | vyud.online | Для индивидуальных пользователей |

@@ -23,7 +23,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 ALLOWED_ORIGINS = [
     o.strip() for o in os.getenv(
-        "ALLOWED_ORIGINS", "http://localhost:3000,https://publisher.vyud.tech"
+        "ALLOWED_ORIGINS", "http://localhost:3000,https://vyud.app"
     ).split(",")
     if o.strip()
 ]
@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
     # bad/revoked token this surfaces a warning in the logs (instead of the bot
     # going quiet with no trace). Never blocks startup.
     webhook_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET")
-    public_base_url = os.getenv("PUBLIC_BASE_URL", "https://publisher.vyud.tech")
+    public_base_url = os.getenv("PUBLIC_BASE_URL", "https://vyud.app")
     if webhook_secret and public_base_url:
         try:
             await app.state.stars.set_webhook(public_base_url, webhook_secret)

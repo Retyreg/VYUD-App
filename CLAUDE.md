@@ -8,7 +8,7 @@
 
 **VYUD Publisher** — внутренний SaaS для автоматизации создания, планирования и публикации контента в соцсетях с помощью AI.
 
-- **URL:** https://publisher.vyud.tech
+- **URL:** https://vyud.app
 - **Репозиторий:** https://github.com/Retyreg/VYUD-AI-Scheduler
 - **Версия:** v2.1
 - **Сервер:** `38.180.108.141` (SSH-алиас `aistack-root`, вход под `root`)
@@ -135,7 +135,7 @@
 │   ├── svelte.config.js
 │   └── package.json
 └── nginx/
-    └── publisher.vyud.tech.conf
+    └── vyud.app.conf
 ```
 
 ---
@@ -320,9 +320,9 @@ ssh aistack-root '
 ### Healthcheck
 ```bash
 # ВАЖНО: путь /health, НЕ /api/health (последний отдаёт 404 {"detail":"Not Found"} — так и задумано)
-sleep 5 && curl -s https://publisher.vyud.tech/health          # → {"status":"ok","version":...}
-curl -s https://publisher.vyud.tech/api/ai/models | jq         # 200 — роутеры поднялись
-curl -s -o /dev/null -w '%{http_code}\n' https://publisher.vyud.tech/api/accounts/   # 401 — тоже признак живого API
+sleep 5 && curl -s https://vyud.app/health          # → {"status":"ok","version":...}
+curl -s https://vyud.app/api/ai/models | jq         # 200 — роутеры поднялись
+curl -s -o /dev/null -w '%{http_code}\n' https://vyud.app/api/accounts/   # 401 — тоже признак живого API
 ```
 > ⚠️ **Не проверяй деплой через порт 8000.** Publisher слушает `127.0.0.1:8010`;
 > на `:8000` этого же сервера живёт `vyud-api.service` (VYUD Studio API)
@@ -395,7 +395,7 @@ ssh aistack-root 'systemctl restart publisher-api publisher-frontend nginx'
 |---------|-------------|------------|
 | **VYUD AI** (web) | app.vyud.online | Основное приложение (Streamlit) — курсы из документов |
 | **VYUD Bot** | @VyudAiBot | Telegram-бот для генерации тестов |
-| **VYUD Publisher** | publisher.vyud.tech | AI-контент + автопостинг (этот проект) |
+| **VYUD Publisher** | vyud.app | AI-контент + автопостинг (этот проект) |
 | **VYUD CRM** | crm.vyud.online | CRM для экспертов (Streamlit, порт 8502) |
 | **B2B лендинг** | vyud.tech | Корпоративные клиенты |
 | **B2C лендинг** | vyud.online | Индивидуальные пользователи |

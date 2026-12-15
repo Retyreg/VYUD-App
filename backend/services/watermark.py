@@ -2,7 +2,7 @@
 
 Бесплатному пользователю (нет активной подписки pro/business и нет купленных
 пак-кредитов) в конец публикуемого текста добавляется пустая строка и строка
-«🤖 created with VYUD Publisher → publisher.vyud.tech». Платные тарифы выходят
+«🤖 created with VYUD Publisher → vyud.app». Платные тарифы выходят
 без метки.
 
 Как биллинг понимает «бесплатный» (см. services/billing.py и миграцию 002):
@@ -33,7 +33,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 # Текст метки: добавляется отдельной строкой после пустой строки.
-WATERMARK_LINE = "🤖 created with VYUD Publisher → publisher.vyud.tech"
+WATERMARK_LINE = "🤖 created with VYUD Publisher → vyud.app"
 
 # Платные тиры users.tier (миграция 002: check (tier in ('free','pro','business'))).
 PAID_TIERS = frozenset({"pro", "business"})

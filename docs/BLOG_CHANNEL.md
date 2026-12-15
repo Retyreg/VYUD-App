@@ -23,7 +23,7 @@ varchar, набор платформ задаёт `services/providers/__init__.p
 ## Подключить аккаунт
 
 ```bash
-curl -X POST https://publisher.vyud.tech/api/accounts/blog \
+curl -X POST https://vyud.app/api/accounts/blog \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "content-type: application/json" \
   -d '{
