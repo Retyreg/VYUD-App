@@ -63,7 +63,7 @@ OK REST API с `mediatopic.post`). Актуальный процесс — че�
    страницы настроек) — именно она нужна для автопостинга и OAuth-авторизации.
    При подключении платформы OAuth укажи:
    - **Список разрешённых redirect_uri** —
-     `https://publisher.vyud.tech/api/accounts/ok/callback` (по одному URI на
+     `https://vyud.app/api/accounts/ok/callback` (по одному URI на
      строку; см. раздел 3, если адрес Publisher другой).
 7. Права (permissions) `VALUABLE_ACCESS` / `GROUP_CONTENT` / `PHOTO_CONTENT`
    запрашиваются на этом же экране настроек приложения (раздел прав/scopes) —
@@ -95,7 +95,7 @@ https://connect.ok.ru/oauth/authorize
   ?client_id=<OK_APP_ID>
   &scope=VALUABLE_ACCESS;GROUP_CONTENT;PHOTO_CONTENT
   &response_type=code
-  &redirect_uri=https://publisher.vyud.tech/api/accounts/ok/callback
+  &redirect_uri=https://vyud.app/api/accounts/ok/callback
   &layout=w
 ```
 
@@ -115,7 +115,7 @@ https://connect.ok.ru/oauth/authorize
 OK_APP_ID=
 OK_APP_KEY=
 OK_APP_SECRET=
-OK_REDIRECT_URI=https://publisher.vyud.tech/api/accounts/ok/callback
+OK_REDIRECT_URI=https://vyud.app/api/accounts/ok/callback
 ```
 
 После заполнения — перезапустить backend (`systemctl restart publisher-api`

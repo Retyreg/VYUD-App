@@ -10,7 +10,7 @@ return {
 	assets: new Set(["favicon.svg","logo-mark.svg"]),
 	mimeTypes: {".svg":"image/svg+xml"},
 	_: {
-		client: {"start":"_app/immutable/entry/start.D6L4Sx3F.js","app":"_app/immutable/entry/app.DXCFADPl.js","imports":["_app/immutable/entry/start.D6L4Sx3F.js","_app/immutable/chunks/entry.BTu9N4EK.js","_app/immutable/chunks/scheduler.B6qKaUU7.js","_app/immutable/entry/app.DXCFADPl.js","_app/immutable/chunks/scheduler.B6qKaUU7.js","_app/immutable/chunks/index.D8PduPgZ.js"],"stylesheets":[],"fonts":[],"uses_env_dynamic_public":false},
+		client: {"start":"_app/immutable/entry/start.CkX9hfUn.js","app":"_app/immutable/entry/app.HdKCTkFK.js","imports":["_app/immutable/entry/start.CkX9hfUn.js","_app/immutable/chunks/entry.Con7_ikC.js","_app/immutable/chunks/scheduler.B6qKaUU7.js","_app/immutable/entry/app.HdKCTkFK.js","_app/immutable/chunks/scheduler.B6qKaUU7.js","_app/immutable/chunks/index.D8PduPgZ.js"],"stylesheets":[],"fonts":[],"uses_env_dynamic_public":false},
 		nodes: [
 			__memo(() => import('./nodes/0.js')),
 			__memo(() => import('./nodes/1.js')),
