@@ -942,6 +942,26 @@ async def start_scheduler() -> None:
         id="token_expiry_alerts",
         replace_existing=True,
     )
+    # One-off webinar reminder (bot_lead): the tick itself is window-gated —
+    # it only fires while 12:45 UTC <= now < 13:00 UTC on 22 Dec 2026, so a
+    # service that starts after that never sends a late blast. Running it on
+    # a 1-min interval is what makes "the service happens to be up at 12:45"
+    # enough, without a hard-coded run_date that misfires on restart.
+    try:
+        from payments.bot_lead import webinar_reminder_tick
+
+        _scheduler.add_job(
+            webinar_reminder_tick,
+            trigger="interval",
+            minutes=1,
+            id="webinar_reminder",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=30,
+        )
+    except Exception as e:
+        logger.warning("webinar reminder job not registered: %s", e)
     _scheduler.start()
     logger.info(
         "APScheduler started — publishing every 1 min, analytics every 30 min, "

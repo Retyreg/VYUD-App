@@ -8,6 +8,9 @@ Turns the bot from a payment terminal into an informative product entry point:
   📝 Idea → post (text)  — same flow with a typed idea.
   👀 Example             — canned before/after demo, no LLM call.
   🎁 n8n starter kit     — free workflow + checklist lead magnet, no gate.
+  🗓 /webinar            — webinar registration: /webinar or the deep link
+                           ?start=webinar_22dec_ahub; a one-off reminder with
+                           the Google Meet link goes out 15 min before start.
   💎 / 📊 / ↗            — existing billing, balance and web workspace.
 
 State is a small in-memory session map (single-worker uvicorn). Unlinked users
@@ -20,6 +23,7 @@ Everything is RU-first: this bot is the top-of-funnel for vyud.app.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import html
 import json
 import logging
@@ -48,6 +52,17 @@ N8N_WORKFLOW_NAME = "n8n_starter_workflow.json"  # name the checklist tells user
 N8N_CAPTION = (
     "Импорт: n8n → Workflow → Import from File. Внутри — 5 рамок для агента и fallback-алерт."
 )
+
+# 🗓 Вебинар 22 декабря 2026 — registration + reminder scenario. 18:00 по
+# Алматы (UTC+5) == 13:00 UTC; ссылка Meet уходит за 15 минут до старта
+# (12:45 UTC). Регистрация: /webinar или deep-link ?start=webinar_22dec_ahub.
+WEBINAR_TITLE = "Вебинар VYUD Publisher: AI-автопостинг на n8n"
+WEBINAR_DATETIME_ALMATY = "22 декабря, 18:00 (Алматы)"
+WEBINAR_MEET_URL = "https://calendar.app.google/YgReVFcgAAQ88cW4A"
+WEBINAR_START_PAYLOAD = "webinar_22dec_ahub"  # t.me/<bot>?start=webinar_22dec_ahub
+WEBINAR_SOURCE_DIRECT = "direct"              # /webinar без deep-link
+WEBINAR_START_AT_UTC = datetime(2026, 12, 22, 13, 0, tzinfo=timezone.utc)
+WEBINAR_REMINDER_AT_UTC = WEBINAR_START_AT_UTC - timedelta(minutes=15)
 
 PLATFORMS = {
     "tg": {"id": "telegram", "label": "✈️ Telegram"},
@@ -84,6 +99,12 @@ FREE_COOLDOWN = 24 * 3600
 _sessions: dict[int, dict] = {}
 # chat_id -> timestamp of the last free (unlinked) draft
 _free_used: dict[int, float] = {}
+# telegram_id -> source of webinar registrations when the durable table is not
+# migrated yet (006_webinar_registrations.sql missing) — keeps idempotency.
+_webinar_registered: dict[int, str] = {}
+# In-process guard for the one-off reminder blast (window check is the
+# date-level idempotency: past 13:00 UTC on Dec 22 the send never fires again).
+_webinar_reminder_sent = False
 
 
 _REST = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1"
@@ -214,6 +235,7 @@ def _menu_keyboard() -> dict:
         [("📝 Пост из текста", "bl_text", None)],
         [("👀 Посмотреть пример", "bl_demo", None)],
         [("🎁 Стартовый набор n8n", "bl_n8n", None)],
+        [("🗓 Вебинар 22 декабря", "bl_webinar", None)],
         [("💎 Тарифы и кредиты", "bl_buy", None)],
         [("📊 Мой баланс", "bl_balance", None)],
         [("↗ Открыть кабинет", None, WEB_URL)],
@@ -265,6 +287,7 @@ async def _help(stars, chat_id: int, telegram_id: int) -> None:
         "🎙 /voice — наговорите идею голосом, я расшифрую и сделаю пост\n"
         "📝 /draft — то же самое текстом\n"
         "👀 /demo — пример «заметка → готовый пост»\n"
+        "🗓 /webinar — регистрация на вебинар 22 декабря (18:00 Алматы)\n"
         "💎 /buy — тарифы и кредиты (Telegram Stars)\n"
         "📊 /balance — баланс кредитов\n"
         "↗ Кабинет: " + WEB_URL + "\n\n"
@@ -352,6 +375,144 @@ async def _n8n_kit(stars, chat_id: int) -> None:
             "😔 Файл воркфлоу не улетел — попробуйте ещё раз через минуту.",
             reply_markup=cta,
         )
+
+
+# ---- 🗓 Вебинар 22 декабря -------------------------------------------------
+
+def _webinar_registration_text() -> str:
+    return (
+        f"<b>🗓 {WEBINAR_TITLE}</b>\n\n"
+        f"📅 <b>{WEBINAR_DATETIME_ALMATY}</b>\n\n"
+        "Что вы получите:\n"
+        "• 🔗 Ссылка на Google Meet придёт сюда за 15 минут до старта\n"
+        "• 🎁 Бонус — чеклист «Стартовый набор n8n» и рабочий воркфлоу уже сейчас, "
+        "чтобы вы успели импортировать их до вебинара\n\n"
+        "Воркфлоу с чеклистом отправляю сразу 👇"
+    )
+
+
+async def webinar_register(
+    stars, chat_id: int, telegram_id: int, source: str = WEBINAR_SOURCE_DIRECT
+) -> None:
+    """Регистрация на вебинар. Idempotent: повторный вызов не создаёт вторую
+    строку и отвечает «вы уже записаны».
+
+    source: значение payload из /start (например webinar_22dec_ahub — кампания
+    AstanaHub) или 'direct' для команды /webinar.
+    """
+    global _durable_ok
+    already = False
+    if _durable_ok:
+        try:
+            r = await _rest(
+                "GET", "/webinar_registrations",
+                params={"telegram_id": f"eq.{telegram_id}", "select": "telegram_id"},
+            )
+            if r.status_code == 404:
+                _durable_ok = False
+                logger.warning(
+                    "webinar_registrations table missing (run 006_webinar_registrations.sql) "
+                    "— using in-memory registration"
+                )
+            else:
+                r.raise_for_status()
+                already = bool(r.json())
+        except Exception as e:
+            logger.warning("webinar registration lookup failed: %s", e)
+    if already:
+        await stars.send_message(
+            chat_id,
+            f"✅ Вы уже записаны на «{WEBINAR_TITLE}» — {WEBINAR_DATETIME_ALMATY}.\n"
+            f"Напоминание со ссылкой Google Meet придёт за 15 минут до старта.",
+        )
+        return
+    if _durable_ok:
+        try:
+            await _rest(
+                "POST", "/webinar_registrations",
+                params={"on_conflict": "telegram_id"},
+                json={"telegram_id": telegram_id, "source": source},
+                headers={**_RH, "Prefer": "resolution=merge-duplicates"},
+            )
+        except Exception as e:
+            logger.warning("webinar registration save failed: %s", e)
+    else:
+        # In-memory fallback keeps idempotency until the migration is applied.
+        _webinar_registered.setdefault(telegram_id, source)
+    await stars.send_message(chat_id, _webinar_registration_text())
+    await stars.send_message(chat_id, _checklist_text())
+    cta = _kb([[(f"🗓 {WEBINAR_TITLE}", "bl_webinar", None)]])
+    try:
+        with open(N8N_WORKFLOW_PATH, "rb") as f:
+            await _bot_api(
+                "sendDocument",
+                data={
+                    "chat_id": chat_id,
+                    "caption": N8N_CAPTION,
+                    "reply_markup": json.dumps(cta, ensure_ascii=False),
+                },
+                files={"document": (N8N_WORKFLOW_NAME, f, "application/json")},
+            )
+    except Exception as e:
+        # Registration + checklist already delivered; never drop everything
+        # because the upload hiccuped.
+        logger.warning("n8n workflow upload failed: %s", e)
+        await stars.send_message(
+            chat_id,
+            "😔 Файл воркфлоу не улетел — попробуйте ещё раз через минуту.",
+            reply_markup=cta,
+        )
+
+
+def _now_utc() -> datetime:
+    """Indirection so tests can freeze 'now'."""
+    return datetime.now(timezone.utc)
+
+
+async def webinar_reminder_tick() -> None:
+    """Рассылка ссылки Meet за 15 минут до старта (12:45 UTC, 22 декабря).
+
+    Idempotent по дате: сообщение уходит только внутри окна
+    [12:45 UTC, 13:00 UTC) 22 декабря 2026 — если сервис стартует позже,
+    рассылки не будет. Внутри окна повторные тики подавляются флагом
+    _webinar_reminder_sent, чтобы рестарт не задвоил рассылку.
+    """
+    global _webinar_reminder_sent
+    global _durable_ok
+    if _webinar_reminder_sent:
+        return
+    now = _now_utc()
+    if not (WEBINAR_REMINDER_AT_UTC <= now < WEBINAR_START_AT_UTC):
+        return
+    if not _durable_ok:
+        return
+    try:
+        r = await _rest("GET", "/webinar_registrations", params={"select": "telegram_id"})
+        if r.status_code == 404:
+            _durable_ok = False
+            return
+        r.raise_for_status()
+        rows = r.json()
+    except Exception as e:
+        logger.warning("webinar reminder load failed: %s", e)
+        return
+    # Flip the flag BEFORE sending: a Telegram hiccup for one chat must not
+    # make the next tick re-blast everyone (per-chat failures are logged).
+    _webinar_reminder_sent = True
+    text = (
+        f"🔔 <b>Уже через 15 минут — {WEBINAR_TITLE}!</b>\n\n"
+        f"📅 {WEBINAR_DATETIME_ALMATY}\n"
+        f"🔗 Ссылка Google Meet: {WEBINAR_MEET_URL}\n\n"
+        "До встречи!"
+    )
+    for row in rows:
+        tid = row.get("telegram_id")
+        if tid is None:
+            continue
+        try:
+            await _bot_api("sendMessage", data={"chat_id": tid, "text": text})
+        except Exception as e:
+            logger.warning("webinar reminder to %s failed: %s", tid, e)
 
 
 async def _transcribe_voice(file_id: str) -> str:
@@ -601,6 +762,8 @@ async def handle_callback(stars, data: str, chat_id: int, telegram_id: int) -> b
         await _demo(stars, chat_id)
     elif action == "bl_n8n":
         await _n8n_kit(stars, chat_id)
+    elif action == "bl_webinar":
+        await webinar_register(stars, chat_id, telegram_id)
     elif action == "bl_help":
         await _help(stars, chat_id, telegram_id)
     elif action == "bl_buy":
