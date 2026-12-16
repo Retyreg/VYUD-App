@@ -56,9 +56,9 @@ N8N_CAPTION = (
 # 🗓 Вебинар 22 декабря 2026 — registration + reminder scenario. 18:00 по
 # Алматы (UTC+5) == 13:00 UTC; ссылка Meet уходит за 15 минут до старта
 # (12:45 UTC). Регистрация: /webinar или deep-link ?start=webinar_22dec_ahub.
-WEBINAR_TITLE = "Вебинар VYUD Publisher: AI-автопостинг на n8n"
+WEBINAR_TITLE = "Год с AI-агентами в проде: что работает, что нет — 60 мин разбора + 15 Q&A"
 WEBINAR_DATETIME_ALMATY = "22 декабря, 18:00 (Алматы)"
-WEBINAR_MEET_URL = "https://calendar.app.google/YgReVFcgAAQ88cW4A"
+WEBINAR_MEET_URL = "https://meet.google.com/mmr-xjea-zxp"
 WEBINAR_START_PAYLOAD = "webinar_22dec_ahub"  # t.me/<bot>?start=webinar_22dec_ahub
 WEBINAR_SOURCE_DIRECT = "direct"              # /webinar без deep-link
 WEBINAR_START_AT_UTC = datetime(2026, 12, 22, 13, 0, tzinfo=timezone.utc)
