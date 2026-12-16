@@ -33,6 +33,8 @@ from .bot_lead import (
     handle_callback,
     handle_message_text,
     handle_voice,
+    webinar_register,
+    WEBINAR_START_PAYLOAD,
 )
 
 logger = logging.getLogger(__name__)
@@ -168,6 +170,9 @@ class TelegramStars:
             await _start_flow(self, chat_id, "awaiting_text")
         elif low.startswith("/demo"):
             await _demo(self, chat_id)
+        elif low.startswith("/webinar"):
+            # 🗓 Регистрация на вебинар (source='direct' — команда без deep-link).
+            await webinar_register(self, chat_id, from_id)
         elif low.startswith("/help"):
             await _help(self, chat_id, from_id)
         elif low.startswith("/workspace"):
@@ -193,6 +198,12 @@ class TelegramStars:
             await welcome(self, chat_id, from_id, username)
 
     async def _on_start(self, chat_id: int, telegram_id: int, username: str | None, token: str) -> None:
+        if token == WEBINAR_START_PAYLOAD:
+            # Deep link t.me/<bot>?start=webinar_22dec_ahub — это не link-token,
+            # а регистрация на вебинар. source хранит значение payload
+            # (кампания AstanaHub), чтобы отличать её от 'direct'.
+            await webinar_register(self, chat_id, telegram_id, source=token)
+            return
         if not token:
             await welcome(self, chat_id, telegram_id, username)
             return
