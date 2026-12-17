@@ -28,15 +28,16 @@
 		blog: 'bg-emerald-600',
 		dzen: 'bg-neutral-700',
 	};
-	const PLATFORM_LABELS: Record<string, string> = {
+	let PLATFORM_LABELS: Record<string, string>;
+	$: PLATFORM_LABELS = {
 		telegram: 'TG',
 		linkedin: 'in',
 		vk: 'VK',
 		instagram: 'IG',
 		x: 'X',
 		ok: 'OK',
-		blog: 'Блог',
-		dzen: 'Дзен',
+		blog: $lang === 'ru' ? 'Блог' : 'Blog',
+		dzen: $lang === 'ru' ? 'Дзен' : 'Dzen',
 	};
 	const PLATFORM_ICONS: Record<string, string> = {
 		telegram: '✈️',

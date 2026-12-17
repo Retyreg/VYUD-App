@@ -7,6 +7,9 @@
  * одного — правь другое.
  */
 
+import { get } from 'svelte/store';
+import { tf } from './i18n';
+
 export const ARTICLE_MIN_CHARS = 300;
 export const POST_MAX_CHARS = 4000;
 export const TITLE_MAX_CHARS = 250;
@@ -96,21 +99,21 @@ export function dzenProblems(
 	const chars = dzenCharCount(content);
 	const title = f.title.trim();
 	if (f.format === 'article') {
-		if (!title) problems.push('У статьи нужен заголовок');
-		if (!imageUrl && !coverUrl) problems.push('У статьи нужна обложка — добавь изображение');
+		if (!title) problems.push(get(tf)('dzen.needTitle'));
+		if (!imageUrl && !coverUrl) problems.push(get(tf)('dzen.needCover'));
 		if (chars && chars < ARTICLE_MIN_CHARS)
-			problems.push(`Статья короче ${ARTICLE_MIN_CHARS} знаков (${chars}) — Дзен её не примет; сделай пост`);
+			problems.push(get(tf)('dzen.articleTooShort', { min: ARTICLE_MIN_CHARS, chars }));
 	} else if (chars > POST_MAX_CHARS) {
-		problems.push(`Пост длиннее ${POST_MAX_CHARS} знаков (${chars}) — Дзен превратит его в статью`);
+		problems.push(get(tf)('dzen.postTooLong', { max: POST_MAX_CHARS, chars }));
 	}
-	if (!chars) problems.push('Текст публикации пустой');
-	if (title.length > TITLE_MAX_CHARS) problems.push(`Заголовок длиннее ${TITLE_MAX_CHARS} знаков`);
+	if (!chars) problems.push(get(tf)('dzen.emptyText'));
+	if (title.length > TITLE_MAX_CHARS) problems.push(get(tf)('dzen.titleTooLong', { max: TITLE_MAX_CHARS }));
 	if (f.description.trim().length > DESCRIPTION_MAX_CHARS)
-		problems.push(`Лид длиннее ${DESCRIPTION_MAX_CHARS} знаков`);
+		problems.push(get(tf)('dzen.leadTooLong', { max: DESCRIPTION_MAX_CHARS }));
 	const canonical = f.canonicalUrl.trim();
 	if (canonical) {
-		if (!/^https:\/\/\S+$/i.test(canonical)) problems.push('Адрес оригинала должен начинаться с https://');
-		else if (/[?#]/.test(canonical)) problems.push('Адрес оригинала — без параметров и якоря (?…, #…)');
+		if (!/^https:\/\/\S+$/i.test(canonical)) problems.push(get(tf)('dzen.canonicalHttps'));
+		else if (/[?#]/.test(canonical)) problems.push(get(tf)('dzen.canonicalParams'));
 	}
 	return problems;
 }

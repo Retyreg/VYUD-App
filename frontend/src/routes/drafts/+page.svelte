@@ -1,6 +1,32 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
+	import { lang } from '$lib/i18n';
+
+	let L: any;
+	$: L = $lang === 'ru'
+		? {
+			title: 'Черновики', h1: 'Черновики и расписание', sub: 'Все посты в одном месте: править, переносить, удалять',
+			stAll: 'Все', stDraft: 'Черновики', stScheduled: 'Запланированные', stPublished: 'Опубликованные', stFailed: 'Упавшие', stArchived: 'Архив',
+			sDraft: 'Черновик', sScheduled: 'Запланирован', sRetrying: 'Ретрай', sPublished: 'Опубликован', sFailed: 'Упал', sArchived: 'В архиве',
+			errLoad: 'Ошибка загрузки', saved: 'Сохранено', err: 'Ошибка', rescheduled: 'Перепланировано на запуск', toDraft: 'Возвращён в черновики', archived: 'Отправлен в архив', deleted: 'Удалено',
+			loading: 'Загрузка...', empty: 'Нет постов под выбранные фильтры',
+			retry: (n: number, d: string) => `· попытка ${n}, следующая ${d}`, retries: (n: number) => `· ${n} ретраев`, slot: (d: string) => `· слот ${d}`,
+			launch: '🚀 Запустить', toDraftBtn: '↩ В черновики', toDraftPause: '⏸ В черновики', archiveBtn: '🗄 В архив',
+			archiveTitle: 'Скрыть из очереди, запись сохранится', edit: '✏️ Редактировать', deleteQ: 'Удалить?',
+			noAccount: '— Без аккаунта —', save: 'Сохранить', cancel: 'Отмена', platAll: 'Все'
+		}
+		: {
+			title: 'Drafts', h1: 'Drafts & schedule', sub: 'All posts in one place: edit, reschedule, delete',
+			stAll: 'All', stDraft: 'Drafts', stScheduled: 'Scheduled', stPublished: 'Published', stFailed: 'Failed', stArchived: 'Archive',
+			sDraft: 'Draft', sScheduled: 'Scheduled', sRetrying: 'Retrying', sPublished: 'Published', sFailed: 'Failed', sArchived: 'Archived',
+			errLoad: 'Load error', saved: 'Saved', err: 'Error', rescheduled: 'Rescheduled for launch', toDraft: 'Moved back to drafts', archived: 'Sent to archive', deleted: 'Deleted',
+			loading: 'Loading...', empty: 'No posts match the selected filters',
+			retry: (n: number, d: string) => `· attempt ${n}, next ${d}`, retries: (n: number) => `· ${n} retries`, slot: (d: string) => `· slot ${d}`,
+			launch: '🚀 Launch', toDraftBtn: '↩ To drafts', toDraftPause: '⏸ To drafts', archiveBtn: '🗄 Archive',
+			archiveTitle: 'Hide from the queue, the record stays', edit: '✏️ Edit', deleteQ: 'Delete?',
+			noAccount: '— No account —', save: 'Save', cancel: 'Cancel', platAll: 'All'
+		};
 
 	type Account = { id: string; name: string; platform: string };
 	type Post = {
@@ -36,15 +62,15 @@
 	let confirmDeleteId: string | null = null;
 
 	const STATUS_LABELS = {
-		draft:     { label: 'Черновик',     color: 'bg-gray-700 text-gray-300' },
-		scheduled: { label: 'Запланирован', color: 'bg-blue-900/40 text-blue-300' },
-		retrying:  { label: 'Ретрай',       color: 'bg-amber-900/40 text-amber-300' },
-		published: { label: 'Опубликован',  color: 'bg-green-900/40 text-green-300' },
-		failed:    { label: 'Упал',         color: 'bg-red-900/40 text-red-300' },
-		archived:  { label: 'В архиве',     color: 'bg-gray-800 text-gray-500' },
+		draft:     { labelKey: 'sDraft',     color: 'bg-gray-700 text-gray-300' },
+		scheduled: { labelKey: 'sScheduled', color: 'bg-blue-900/40 text-blue-300' },
+		retrying:  { labelKey: 'sRetrying',       color: 'bg-amber-900/40 text-amber-300' },
+		published: { labelKey: 'sPublished',  color: 'bg-green-900/40 text-green-300' },
+		failed:    { labelKey: 'sFailed',         color: 'bg-red-900/40 text-red-300' },
+		archived:  { labelKey: 'sArchived',     color: 'bg-gray-800 text-gray-500' },
 	};
 
-	const PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK', instagram: 'IG', x: 'X', ok: 'OK', blog: 'Блог', dzen: 'Дзен' };
+	$: PLATFORM_LABELS = { telegram: 'TG', linkedin: 'LI', vk: 'VK', instagram: 'IG', x: 'X', ok: 'OK', blog: $lang === 'ru' ? 'Блог' : 'Blog', dzen: $lang === 'ru' ? 'Дзен' : 'Dzen' };
 
 	// Архив скрыт из «Все» намеренно: списанный пост — не очередь.
 	// Он виден только на своей вкладке.
@@ -63,15 +89,15 @@
 	};
 
 	const STATUS_FILTER_DEFS = [
-		{ key: 'all', label: 'Все' },
-		{ key: 'draft', label: 'Черновики' },
-		{ key: 'scheduled', label: 'Запланированные' },
-		{ key: 'published', label: 'Опубликованные' },
-		{ key: 'failed', label: 'Упавшие' },
-		{ key: 'archived', label: 'Архив' },
+		{ key: 'all', labelKey: 'stAll' },
+		{ key: 'draft', labelKey: 'stDraft' },
+		{ key: 'scheduled', labelKey: 'stScheduled' },
+		{ key: 'published', labelKey: 'stPublished' },
+		{ key: 'failed', labelKey: 'stFailed' },
+		{ key: 'archived', labelKey: 'stArchived' },
 	];
 	$: statusFilters = STATUS_FILTER_DEFS.map(function (f) {
-		return Object.assign({}, f, { count: counts[f.key] || 0 });
+		return Object.assign({}, f, { label: L[f.labelKey], count: counts[f.key] || 0 });
 	});
 
 	function setStatus(key: string) { filterStatus = key as any; }
@@ -89,7 +115,7 @@
 			if (pRes.ok) posts = await pRes.json();
 			if (arRes.ok) posts = posts.concat(await arRes.json());
 			if (aRes.ok) accounts = await aRes.json();
-		} catch (e: any) { error = e.message || 'Ошибка загрузки'; }
+		} catch (e: any) { error = e.message || L.errLoad; }
 		loading = false;
 	}
 
@@ -126,12 +152,12 @@
 				body: JSON.stringify(payload),
 			});
 			if (res.ok) {
-				successMsg = 'Сохранено';
+				successMsg = L.saved;
 				cancelEdit();
 				await load();
 			} else {
 				const d = await res.json();
-				error = d.detail || 'Ошибка';
+				error = d.detail || L.err;
 			}
 		} catch (e: any) { error = e.message; }
 		saving = false;
@@ -148,11 +174,11 @@
 				body: JSON.stringify(payload),
 			});
 			if (res.ok) {
-				successMsg = status === 'scheduled' ? 'Перепланировано на запуск' : 'Возвращён в черновики';
+				successMsg = status === 'scheduled' ? L.rescheduled : L.toDraft;
 				await load();
 			} else {
 				const d = await res.json();
-				error = d.detail || 'Ошибка';
+				error = d.detail || L.err;
 			}
 		} catch (e: any) { error = e.message; }
 	}
@@ -163,11 +189,11 @@
 		try {
 			const res = await apiFetch(`/api/posts/${p.id}/draft`, { method: 'POST' });
 			if (res.ok) {
-				successMsg = 'Возвращён в черновики';
+				successMsg = L.toDraft;
 				await load();
 			} else {
 				const d = await res.json();
-				error = d.detail || 'Ошибка';
+				error = d.detail || L.err;
 			}
 		} catch (e: any) { error = e.message; }
 	}
@@ -177,11 +203,11 @@
 		try {
 			const res = await apiFetch(`/api/posts/${p.id}/archive`, { method: 'POST' });
 			if (res.ok) {
-				successMsg = 'Отправлен в архив';
+				successMsg = L.archived;
 				await load();
 			} else {
 				const d = await res.json();
-				error = d.detail || 'Ошибка';
+				error = d.detail || L.err;
 			}
 		} catch (e: any) { error = e.message; }
 	}
@@ -190,11 +216,11 @@
 		try {
 			const res = await apiFetch(`/api/posts/${id}`, { method: 'DELETE' });
 			if (res.ok || res.status === 204) {
-				successMsg = 'Удалено';
+				successMsg = L.deleted;
 				await load();
 			} else {
 				const d = await res.json();
-				error = d.detail || 'Ошибка';
+				error = d.detail || L.err;
 			}
 		} catch (e: any) { error = e.message; }
 		confirmDeleteId = null;
@@ -216,12 +242,12 @@
 	onMount(load);
 </script>
 
-<svelte:head><title>Черновики — VYUD Publisher</title></svelte:head>
+<svelte:head><title>{L.title} — VYUD Publisher</title></svelte:head>
 
 <div class="max-w-screen-xl mx-auto px-4 py-8">
 	<div class="mb-6">
-		<h1 class="text-2xl font-bold text-gray-100">Черновики и расписание</h1>
-		<p class="text-sm text-gray-400 mt-1">Все посты в одном месте: править, переносить, удалять</p>
+		<h1 class="text-2xl font-bold text-gray-100">{L.h1}</h1>
+		<p class="text-sm text-gray-400 mt-1">{L.sub}</p>
 	</div>
 
 	<!-- Filters -->
@@ -238,7 +264,7 @@
 			{#each ['all','telegram','linkedin','vk','instagram','x','ok','blog','dzen'] as plat}
 				<button on:click={() => setPlatform(plat)}
 					class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors {filterPlatform === plat ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'}">
-					{plat === 'all' ? 'Все' : (PLATFORM_LABELS[plat] || plat)}
+					{plat === 'all' ? L.platAll : (PLATFORM_LABELS[plat] || plat)}
 				</button>
 			{/each}
 		</div>
@@ -252,11 +278,11 @@
 	{/if}
 
 	{#if loading}
-		<p class="text-sm text-gray-500">Загрузка...</p>
+		<p class="text-sm text-gray-500">{L.loading}</p>
 	{:else if filteredPosts.length === 0}
 		<div class="bg-gray-900 border border-gray-800 rounded-2xl p-12 text-center">
 			<p class="text-4xl mb-3">📭</p>
-			<p class="text-gray-400 text-sm">Нет постов под выбранные фильтры</p>
+			<p class="text-gray-400 text-sm">{L.empty}</p>
 		</div>
 	{:else}
 		<div class="flex flex-col gap-3">
@@ -266,22 +292,22 @@
 					<div class="flex items-center justify-between gap-2 flex-wrap">
 						<div class="flex items-center gap-2 flex-wrap text-xs">
 							<span class="px-2 py-0.5 rounded-md font-semibold {STATUS_LABELS[p.status]?.color || 'bg-gray-700'}">
-								{STATUS_LABELS[p.status]?.label || p.status}
+								{L[STATUS_LABELS[p.status]?.labelKey || ''] || p.status}
 							</span>
 							<span class="text-gray-400 font-medium">{PLATFORM_LABELS[p.platform] || p.platform}</span>
 							{#if p.account_id}
 								<span class="text-gray-500">· {accountName(p.account_id)}</span>
 							{/if}
 							{#if p.status === 'retrying'}
-								<span class="text-amber-300">· попытка {p.retry_count + 1}, следующая {formatDate(p.next_retry_at)}</span>
+								<span class="text-amber-300">{L.retry(p.retry_count + 1, formatDate(p.next_retry_at))}</span>
 							{:else if p.status === 'scheduled'}
 								<span class="text-blue-300">· {formatDate(p.scheduled_at)}</span>
 							{:else if p.status === 'published'}
 								<span class="text-green-400">· {formatDate(p.published_at || p.scheduled_at)}</span>
 							{:else if p.status === 'failed'}
-								<span class="text-red-400">· {p.retry_count} ретраев</span>
+								<span class="text-red-400">{L.retries(p.retry_count)}</span>
 							{:else if p.status === 'archived'}
-								<span class="text-gray-500">· слот {formatDate(p.scheduled_at)}</span>
+								<span class="text-gray-500">{L.slot(formatDate(p.scheduled_at))}</span>
 							{/if}
 						</div>
 						<div class="flex gap-1.5 shrink-0">
@@ -289,31 +315,31 @@
 								{#if p.status === 'draft'}
 									<button on:click={() => reschedule(p, 'scheduled')}
 										class="text-xs bg-blue-700 hover:bg-blue-600 text-white px-2.5 py-1 rounded-lg transition-colors">
-										🚀 Запустить
+										{L.launch}
 									</button>
 								{/if}
 								{#if p.status === 'failed' || p.status === 'archived'}
 									<button on:click={() => toDraft(p)}
 										class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-2.5 py-1 rounded-lg transition-colors">
-										↩ В черновики
+										{L.toDraftBtn}
 									</button>
 								{/if}
 								{#if p.status === 'failed' || p.status === 'draft'}
-									<button on:click={() => archive(p)} title="Скрыть из очереди, запись сохранится"
+									<button on:click={() => archive(p)} title={L.archiveTitle}
 										class="text-xs bg-gray-800 hover:bg-gray-700 text-gray-400 px-2.5 py-1 rounded-lg transition-colors">
-										🗄 В архив
+										{L.archiveBtn}
 									</button>
 								{/if}
 								{#if p.status === 'scheduled' || p.status === 'retrying'}
 									<button on:click={() => reschedule(p, 'draft')}
 										class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-2.5 py-1 rounded-lg transition-colors">
-										⏸ В черновики
+										{L.toDraftPause}
 									</button>
 								{/if}
 								{#if p.status === 'draft' || p.status === 'scheduled'}
 									<button on:click={() => startEdit(p)}
 										class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-2.5 py-1 rounded-lg transition-colors">
-										✏️ Редактировать
+										{L.edit}
 									</button>
 								{/if}
 								{#if p.status !== 'draft' && p.status !== 'scheduled'}
@@ -321,7 +347,7 @@
 								{:else if confirmDeleteId === p.id}
 									<button on:click={() => deletePost(p.id)}
 										class="text-xs bg-red-700 hover:bg-red-600 text-white px-2.5 py-1 rounded-lg">
-										Удалить?
+										{L.deleteQ}
 									</button>
 									<button on:click={() => confirmDeleteId = null}
 										class="text-xs bg-gray-700 text-gray-300 px-2.5 py-1 rounded-lg">×</button>
@@ -344,7 +370,7 @@
 								class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500" />
 							<select bind:value={editAccountId}
 								class="bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500">
-								<option value="">— Без аккаунта —</option>
+								<option value="">{L.noAccount}</option>
 								{#each accounts.filter(a => a.platform === p.platform) as acc}
 									<option value={acc.id}>{acc.name}</option>
 								{/each}
@@ -353,11 +379,11 @@
 						<div class="flex gap-2">
 							<button on:click={saveEdit} disabled={saving}
 								class="bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-xl transition-colors">
-								{saving ? '...' : 'Сохранить'}
+								{saving ? '...' : L.save}
 							</button>
 							<button on:click={cancelEdit}
 								class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-semibold px-4 py-2 rounded-xl transition-colors">
-								Отмена
+								{L.cancel}
 							</button>
 						</div>
 					{:else}

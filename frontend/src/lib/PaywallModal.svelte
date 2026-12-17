@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { paywallPackages, closePaywall, type CreditPackage } from '$lib/stores/paywall';
+	import { t } from '$lib/i18n';
 	import { openBot } from '$lib/credits';
 
 	let opening = false;
@@ -36,16 +37,16 @@
 			<div class="flex items-start justify-between gap-4 mb-4">
 				<div>
 					<h2 id="paywall-title" class="font-display text-xl font-bold text-gray-100">
-						Закончились кредиты
+						{$t('paywall.title')}
 					</h2>
 					<p class="text-sm text-gray-400 mt-1">
-						Купите пакет кредитов в Telegram Stars, чтобы генерировать на наших ключах.
-						Или добавьте свой API-ключ в Настройках (BYOK) — тогда генерация бесплатна.
+						{$t('paywall.body')}
+
 					</p>
 				</div>
 				<button
 					on:click={closePaywall}
-					aria-label="Закрыть"
+					aria-label={$t('modal.close')}
 					class="text-gray-400 hover:text-gray-100 text-xl leading-none px-2 py-1 rounded-lg hover:bg-gray-800 transition-colors"
 				>×</button>
 			</div>
@@ -58,11 +59,11 @@
 				{#each $paywallPackages as p}
 					<div class="rounded-2xl p-5 border {p.id === 'pro' ? 'border-vyud-blue bg-vyud-blue/10 relative' : 'border-gray-800 bg-gray-800/40'}">
 						{#if p.id === 'pro'}
-							<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-vyud-blue text-white text-xs font-semibold px-3 py-1 rounded-full">Популярный</span>
+							<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-vyud-blue text-white text-xs font-semibold px-3 py-1 rounded-full">{$t('paywall.popular')}</span>
 						{/if}
 						<div class="font-semibold text-gray-100">{p.title}</div>
 						<div class="mt-2 text-2xl font-bold text-gray-100">{p.stars} ⭐</div>
-						<div class="mt-1 text-sm font-medium text-vyud-blue">{p.credits} кредитов</div>
+						<div class="mt-1 text-sm font-medium text-vyud-blue">{p.credits} {$t('paywall.credits')}</div>
 						{#if p.description}<div class="mt-2 text-xs text-gray-400">{p.description}</div>{/if}
 					</div>
 				{/each}
@@ -73,7 +74,7 @@
 				disabled={opening}
 				class="w-full bg-vyud-blue hover:bg-vyud-blue-dark disabled:opacity-60 text-white font-semibold rounded-xl py-3 text-sm transition-colors"
 			>
-				{opening ? 'Открываем Telegram…' : 'Купить кредиты в Telegram'}
+				{opening ? $t('paywall.opening') : $t('paywall.buy')}
 			</button>
 		</div>
 	</div>
