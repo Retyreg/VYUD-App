@@ -34,7 +34,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
   }
   $$unsubscribe_t();
   $$unsubscribe_lang();
-  return `${$$result.head += `<!-- HEAD_svelte-1k62qxc_START -->${$$result.title = `<title>${escape($t("reels.title"))} — VYUD Publisher</title>`, ""}<!-- HEAD_svelte-1k62qxc_END -->`, ""} <div class="max-w-5xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">🎬 ${escape($t("reels.title"))}</h1> <p class="text-sm text-gray-400 mt-1">${escape($t("reels.subtitle"))}</p></div> ${``} ${``}  <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 mb-6"><div class="flex gap-2 mb-4"><button class="${"px-4 py-2 rounded-xl text-sm font-medium transition-colors " + escape(
+  return `${$$result.head += `<!-- HEAD_svelte-xt33ng_START -->${$$result.title = `<title>${escape($t("reels.title"))} — VYUD</title>`, ""}<!-- HEAD_svelte-xt33ng_END -->`, ""} <div class="max-w-5xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">🎬 ${escape($t("reels.title"))}</h1> <p class="text-sm text-gray-400 mt-1">${escape($t("reels.subtitle"))}</p></div> ${``} ${``}  <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 mb-6"><div class="flex gap-2 mb-4"><button class="${"px-4 py-2 rounded-xl text-sm font-medium transition-colors " + escape(
     "bg-violet-600 text-white",
     true
   )}">🖥 ${escape($t("reels.screenRecording"))}</button> <button class="${"px-4 py-2 rounded-xl text-sm font-medium transition-colors " + escape(

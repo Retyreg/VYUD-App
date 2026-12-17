@@ -91,7 +91,7 @@
 </script>
 
 <svelte:head>
-	<title>{$t('an.title')} — VYUD Publisher</title>
+	<title>{$t('an.title')} — VYUD</title>
 </svelte:head>
 
 <div class="max-w-screen-xl mx-auto px-4 py-8">

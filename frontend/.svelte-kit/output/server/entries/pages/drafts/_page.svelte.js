@@ -130,7 +130,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     });
   });
   $$unsubscribe_lang();
-  return `${$$result.head += `<!-- HEAD_svelte-1v1kms1_START -->${$$result.title = `<title>${escape(L.title)} — VYUD Publisher</title>`, ""}<!-- HEAD_svelte-1v1kms1_END -->`, ""} <div class="max-w-screen-xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape(L.h1)}</h1> <p class="text-sm text-gray-400 mt-1">${escape(L.sub)}</p></div>  <div class="flex items-center justify-between mb-4 flex-wrap gap-3"><div class="flex gap-1.5 flex-wrap">${each(statusFilters, (f) => {
+  return `${$$result.head += `<!-- HEAD_svelte-hu4x6d_START -->${$$result.title = `<title>${escape(L.title)} — VYUD</title>`, ""}<!-- HEAD_svelte-hu4x6d_END -->`, ""} <div class="max-w-screen-xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape(L.h1)}</h1> <p class="text-sm text-gray-400 mt-1">${escape(L.sub)}</p></div>  <div class="flex items-center justify-between mb-4 flex-wrap gap-3"><div class="flex gap-1.5 flex-wrap">${each(statusFilters, (f) => {
     return `<button class="${"px-3 py-1.5 rounded-lg text-xs font-medium transition-colors " + escape(
       filterStatus === f.key ? "bg-violet-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700",
       true

@@ -79,7 +79,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     rssSteps: [
       "Открой Дзен-Студию своего канала → настройки → импорт по RSS.",
       "Вставь этот адрес. Дзен будет сам забирать из него опубликованные посты.",
-      "Перед подключением опубликуй в Publisher хотя бы 3 поста в этот канал — с пустой лентой Дзен может отказать."
+      "Перед подключением опубликуй в VYUD хотя бы 3 поста в этот канал — с пустой лентой Дзен может отказать."
     ],
     rssSecret: "Адрес секретный: кто его знает, читает ленту. Если утёк — «↻ Новый URL» у аккаунта.",
     checking: "Проверяю...",
@@ -104,7 +104,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     newUrl: "↻ Новый URL",
     rotateTitle: "Если URL утёк: старый сразу начнёт отвечать 404",
     mirrorTitle: "Копировать сюда посты из Telegram-каналов",
-    mirrorNote: "Посты, вышедшие через Publisher в эти Telegram-каналы, сразу копируются в этот Дзен:",
+    mirrorNote: "Посты, вышедшие через VYUD в эти Telegram-каналы, сразу копируются в этот Дзен:",
     mirrorEmpty: "Подключённых Telegram-каналов нет.",
     mirrorHint: "Копируется текст и картинка, коротким постом. Посты длиннее 4000 знаков не копируются — Дзену для них нужен заголовок. Уже вышедшие посты не переносятся.",
     tgHow: "Как получить токен и Channel ID?",
@@ -160,12 +160,12 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     dzenTitle: "Дзен",
     dzenUrlPh: "https://dzen.ru/твой_канал",
     dzenWord: "Дзен",
-    dzenNote: "Пароль от Дзена не нужен: Publisher выпустит RSS-ленту, а Дзен будет сам забирать из неё посты.",
+    dzenNote: "Пароль от Дзена не нужен: VYUD выпустит RSS-ленту, а Дзен будет сам забирать из неё посты.",
     dzenHow: "Как это работает?",
     dzenSteps: [
       "Адрес канала — как в браузере: https://dzen.ru/имя или https://dzen.ru/id/…. Подойдёт и адрес из Дзен-Студии (…/profile/editor/имя) — он сам сведётся к публичному. По нему раз в 3 часа снимаются подписчики и просмотры.",
       "После подключения появится URL ленты — его один раз вставляешь в Дзен-Студии.",
-      "Опубликованные в Publisher посты для этого канала попадают в ленту; Дзен забирает их при следующем обходе (не мгновенно)."
+      "Опубликованные в VYUD посты для этого канала попадают в ленту; Дзен забирает их при следующем обходе (не мгновенно)."
     ],
     xOAuthBtn: "Подключить через X (OAuth)",
     xRecommended: "Рекомендуется — токен живёт ~2ч и обновляется автоматически.",
@@ -301,7 +301,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     rssSteps: [
       "Open Dzen Studio for your channel → settings → RSS import.",
       "Paste this URL. Dzen will pull published posts from it on its own.",
-      "Before connecting, publish at least 3 posts to this channel in Publisher — Dzen may refuse an empty feed."
+      "Before connecting, publish at least 3 posts to this channel in VYUD — Dzen may refuse an empty feed."
     ],
     rssSecret: "The URL is secret: anyone who knows it can read the feed. If it leaks — use “↻ New URL” on the account.",
     checking: "Checking...",
@@ -326,7 +326,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     newUrl: "↻ New URL",
     rotateTitle: "If the URL leaks: the old one starts returning 404 immediately",
     mirrorTitle: "Copy posts from Telegram channels into this Dzen channel",
-    mirrorNote: "Posts published via Publisher to these Telegram channels are copied to this Dzen channel right away:",
+    mirrorNote: "Posts published via VYUD to these Telegram channels are copied to this Dzen channel right away:",
     mirrorEmpty: "No connected Telegram channels.",
     mirrorHint: "Text and image are copied as a short post. Posts over 4000 characters are not copied — Dzen requires a title for them. Already published posts are not transferred.",
     tgHow: "How to get the token and Channel ID?",
@@ -382,12 +382,12 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     dzenTitle: "Dzen",
     dzenUrlPh: "https://dzen.ru/your_channel",
     dzenWord: "Dzen",
-    dzenNote: "No Dzen password needed: Publisher issues an RSS feed and Dzen pulls posts from it on its own.",
+    dzenNote: "No Dzen password needed: VYUD issues an RSS feed and Dzen pulls posts from it on its own.",
     dzenHow: "How does it work?",
     dzenSteps: [
       "The channel URL is as in the browser: https://dzen.ru/name or https://dzen.ru/id/…. A Dzen Studio URL (…/profile/editor/name) also works — it resolves to the public one. Subscribers and views are measured every 3 hours.",
       "After connecting you get a feed URL — paste it into Dzen Studio once.",
-      "Posts published in Publisher for this channel go into the feed; Dzen picks them up on its next crawl (not instantly)."
+      "Posts published in VYUD for this channel go into the feed; Dzen picks them up on its next crawl (not instantly)."
     ],
     xOAuthBtn: "Connect via X (OAuth)",
     xRecommended: "Recommended — the token lives ~2h and is refreshed automatically.",
@@ -460,7 +460,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
   prompts.filter((p) => p.type === "author_style");
   $$unsubscribe_lang();
   $$unsubscribe_t();
-  return `${$$result.head += `<!-- HEAD_svelte-rfxiou_START -->${$$result.title = `<title>${escape($t("set.title"))} — VYUD Publisher</title>`, ""}<!-- HEAD_svelte-rfxiou_END -->`, ""} <div class="max-w-screen-xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape($t("set.title"))}</h1> <p class="text-sm text-gray-400 mt-1">${escape($t("set.subtitle"))}</p></div> <div class="flex gap-2 mb-6 border-b border-gray-800">${each(
+  return `${$$result.head += `<!-- HEAD_svelte-8t2tga_START -->${$$result.title = `<title>${escape($t("set.title"))} — VYUD</title>`, ""}<!-- HEAD_svelte-8t2tga_END -->`, ""} <div class="max-w-screen-xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape($t("set.title"))}</h1> <p class="text-sm text-gray-400 mt-1">${escape($t("set.subtitle"))}</p></div> <div class="flex gap-2 mb-6 border-b border-gray-800">${each(
     [
       ["accounts", $t("set.accounts")],
       ["add", $t("set.addAccount")],

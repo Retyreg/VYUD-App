@@ -98,12 +98,12 @@
 </script>
 
 <svelte:head>
-	<title>{L.title} — VYUD Publisher</title>
+	<title>{L.title} — VYUD</title>
 </svelte:head>
 
 <div class="min-h-screen bg-gray-950 flex items-center justify-center p-4">
 	<div class="w-full max-w-sm">
-		<h1 class="text-center text-violet-400 text-2xl font-bold mb-1">VYUD Publisher</h1>
+		<h1 class="text-center text-violet-400 text-2xl font-bold mb-1">VYUD</h1>
 		<p class="text-center text-gray-400 text-sm mb-2">{L.createTitle}</p>
 		<p class="text-center text-gray-500 text-xs mb-8">
 			{L.bonus}

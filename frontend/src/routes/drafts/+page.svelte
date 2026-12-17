@@ -242,7 +242,7 @@
 	onMount(load);
 </script>
 
-<svelte:head><title>{L.title} — VYUD Publisher</title></svelte:head>
+<svelte:head><title>{L.title} — VYUD</title></svelte:head>
 
 <div class="max-w-screen-xl mx-auto px-4 py-8">
 	<div class="mb-6">
