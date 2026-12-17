@@ -126,9 +126,9 @@ function add_attribute(name, value, boolean) {
 }
 export {
   setContext as a,
-  each as b,
+  add_attribute as b,
   create_ssr_component as c,
-  add_attribute as d,
+  each as d,
   escape as e,
   safe_not_equal as f,
   getContext as g,

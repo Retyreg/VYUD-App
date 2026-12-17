@@ -34,7 +34,7 @@
 	$: t = $lang === 'ru' ? T_RU : T_EN;
 
 	const MODELS_LIST = ['GPT-4o', 'Claude 3.5 Sonnet', 'Gemini Flash', 'Llama 3.3', 'Qwen Max', 'DeepSeek V3', 'Mistral Large', 'Grok 2', 'Command R+', 'Phi-4', 'Yi-Lightning'];
-	const SOON = ['Threads', 'Reels', 'Дзен', 'VK', 'OK'];
+	const SOON = ['Threads', 'Reels', 'Dzen', 'VK', 'OK'];
 
 	function usd(p: Product) { return p.price_usd_cents / 100; }
 
@@ -244,7 +244,7 @@
 			<div class="flex flex-wrap items-center justify-center gap-3">
 				<span class="font-mono text-xs text-gray-500 uppercase tracking-wider mr-2">{t.soon}:</span>
 				{#each SOON as s}
-					<span class="font-mono text-xs px-3 py-1.5 rounded-full border border-white/10 bg-white/[0.03] text-gray-400">{s} <span class="text-[#4DA3FF]/70">· {t.soon}</span></span>
+					<span class="font-mono text-xs px-3 py-1.5 rounded-full border border-white/10 bg-white/[0.03] text-gray-400">{s === 'Dzen' ? ($lang === 'ru' ? 'Дзен' : 'Dzen') : s} <span class="text-[#4DA3FF]/70">· {t.soon}</span></span>
 				{/each}
 			</div>
 		</div>
@@ -319,7 +319,7 @@
 				<div class="rounded-xl border border-white/[0.08] bg-[#111114] p-6 flex flex-col hover:border-blue-500/40 transition-colors">
 					<p class="font-mono text-xs text-gray-500 mb-3">{t.packTitle}</p>
 					<p class="text-3xl font-bold text-white mb-1">${catalogLoaded && catalog['pack_plan_30'] ? usd(catalog['pack_plan_30']) : 9}</p>
-					<p class="font-mono text-[10px] text-gray-600 mb-5">{t.oneTime}{catalogLoaded && catalog['pack_plan_30'] ? ` · ${catalog['pack_plan_30'].price_kzt.toLocaleString('ru-RU')} ₸ · ${catalog['pack_plan_30'].price_uzs.toLocaleString('ru-RU')} so'm · ${catalog['pack_plan_30'].stars} ⭐` : ' · 4 700 ₸ · 115 000 so\'m · 200 ⭐'}</p>
+					<p class="font-mono text-[10px] text-gray-600 mb-5">{t.oneTime}{catalogLoaded && catalog['pack_plan_30'] ? ` · ${catalog['pack_plan_30'].price_kzt.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US')} ₸ · ${catalog['pack_plan_30'].price_uzs.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US')} so'm · ${catalog['pack_plan_30'].stars} ⭐` : ' · 4 700 ₸ · 115 000 so\'m · 200 ⭐'}</p>
 					<p class="text-sm text-gray-400 mb-6 flex-1">{t.packFeatures}</p>
 					<a href="/register" class="block text-center text-sm font-semibold text-gray-100 px-4 py-2.5 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.09] transition-colors">{t.take}</a>
 				</div>
@@ -328,7 +328,7 @@
 					<span class="absolute -top-3 left-1/2 -translate-x-1/2 font-mono text-[10px] px-3 py-1 rounded-full bg-[#0D7EFF] text-white">{t.popular}</span>
 					<p class="font-mono text-xs text-[#4DA3FF] mb-3">{t.proTitle}</p>
 					<p class="text-3xl font-bold text-white mb-1">${catalogLoaded && catalog['sub_pro'] ? usd(catalog['sub_pro']) : 19}<span class="text-sm font-normal text-gray-400">{t.month}</span></p>
-					<p class="font-mono text-[10px] text-gray-500 mb-5">{catalogLoaded && catalog['sub_pro'] ? `${catalog['sub_pro'].price_kzt.toLocaleString('ru-RU')} ₸ · ${catalog['sub_pro'].price_uzs.toLocaleString('ru-RU')} so'm · ${catalog['sub_pro'].stars} ⭐` : '9 900 ₸ · 240 000 so\'m · 500 ⭐'}</p>
+					<p class="font-mono text-[10px] text-gray-500 mb-5">{catalogLoaded && catalog['sub_pro'] ? `${catalog['sub_pro'].price_kzt.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US')} ₸ · ${catalog['sub_pro'].price_uzs.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US')} so'm · ${catalog['sub_pro'].stars} ⭐` : '9 900 ₸ · 240 000 so\'m · 500 ⭐'}</p>
 					<p class="text-sm text-gray-300 mb-6 flex-1">{t.proFeatures}</p>
 					<a href="/register" class="block text-center text-sm font-semibold text-white px-4 py-2.5 rounded-lg bg-[#0D7EFF] hover:bg-[#2E8FFF] transition-colors">{t.choosePro}</a>
 				</div>
@@ -336,7 +336,7 @@
 				<div class="rounded-xl border border-white/[0.08] bg-[#111114] p-6 flex flex-col hover:border-blue-500/40 transition-colors">
 					<p class="font-mono text-xs text-gray-500 mb-3">{t.bizTitle}</p>
 					<p class="text-3xl font-bold text-white mb-1">${catalogLoaded && catalog['sub_business'] ? usd(catalog['sub_business']) : 49}<span class="text-sm font-normal text-gray-400">{t.month}</span></p>
-					<p class="font-mono text-[10px] text-gray-600 mb-5">{catalogLoaded && catalog['sub_business'] ? `${catalog['sub_business'].price_kzt.toLocaleString('ru-RU')} ₸ · ${catalog['sub_business'].price_uzs.toLocaleString('ru-RU')} so'm · ${catalog['sub_business'].stars} ⭐` : '24 900 ₸ · 620 000 so\'m · 1500 ⭐'}</p>
+					<p class="font-mono text-[10px] text-gray-600 mb-5">{catalogLoaded && catalog['sub_business'] ? `${catalog['sub_business'].price_kzt.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US')} ₸ · ${catalog['sub_business'].price_uzs.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US')} so'm · ${catalog['sub_business'].stars} ⭐` : '24 900 ₸ · 620 000 so\'m · 1500 ⭐'}</p>
 					<p class="text-sm text-gray-400 mb-6 flex-1">{t.bizFeatures}</p>
 					<a href="/register" class="block text-center text-sm font-semibold text-gray-100 px-4 py-2.5 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.09] transition-colors">{t.chooseBiz}</a>
 				</div>

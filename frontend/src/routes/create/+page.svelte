@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
-	import { t } from '$lib/i18n';
+	import { t, tf } from '$lib/i18n';
 	import { SLUG_RE, slugify } from '$lib/slug';
 	import DzenMetaFields from '$lib/DzenMetaFields.svelte';
 	import { dzenProblems, emptyDzenFields, toDzenMeta } from '$lib/dzen';
@@ -32,7 +32,7 @@
 		}
 		if (typeof d === 'object') {
 			if (d.error === 'insufficient_credits') {
-				return 'Недостаточно кредитов — пополните баланс в разделе «Тарифы» или через @VyudPublisherBot';
+				return $t('create.noCredits');
 			}
 			return d.msg || d.error || JSON.stringify(d);
 		}
@@ -58,9 +58,9 @@
 		{ value: 'vk', label: 'VK' },
 		{ value: 'instagram', label: 'Instagram' },
 		{ value: 'x', label: 'X (Twitter)' },
-		{ value: 'ok', label: 'Одноклассники' },
-		{ value: 'blog', label: 'Блог' },
-		{ value: 'dzen', label: 'Дзен' }
+		{ value: 'ok', label: 'platform.ok' },
+		{ value: 'blog', label: 'platform.blog' },
+		{ value: 'dzen', label: 'platform.dzen' }
 	];
 
 	// Дзен: формат, заголовок и флаги публикации — в dzen_meta.
@@ -135,7 +135,7 @@
 			form.append('file', file);
 			const res = await apiFetch('/api/media/upload', { method: 'POST', body: form });
 			const data = await res.json();
-			if (!res.ok) { error = (typeof data.detail === 'string' && data.detail) || 'Не удалось загрузить изображение'; imagePreview = ''; return; }
+			if (!res.ok) { error = (typeof data.detail === 'string' && data.detail) || $t('create.imageUploadFailed'); imagePreview = ''; return; }
 			imageUrl = data.url;
 		} catch (e: any) {
 			error = e.message || 'Upload error';
@@ -160,7 +160,7 @@
 		const files = Array.from(input.files ?? []);
 		if (!files.length) return;
 		if (attachments.length + files.length > MAX_ATTACHMENTS) {
-			error = `Можно прикрепить не больше ${MAX_ATTACHMENTS} файлов`;
+			error = $tf('create.tooManyFiles', { max: MAX_ATTACHMENTS });
 			input.value = '';
 			return;
 		}
@@ -174,7 +174,7 @@
 				const res = await apiFetch('/api/media/upload-document', { method: 'POST', body: form });
 				const data = await res.json();
 				if (!res.ok) {
-					error = (typeof data.detail === 'string' && data.detail) || 'Не удалось загрузить файл';
+					error = (typeof data.detail === 'string' && data.detail) || $t('create.fileUploadFailed');
 					return;
 				}
 				attachments = [...attachments, { url: data.url, filename: data.filename, size: data.size }];
@@ -206,7 +206,7 @@
 	async function submitPost() {
 		error = ''; success = '';
 		if (!content.trim()) { error = $t('create.enterContent'); return; }
-		if (uploadingImage || uploadingDoc) { error = 'Подожди, файл ещё загружается'; return; }
+		if (uploadingImage || uploadingDoc) { error = $t('create.fileStillUploading'); return; }
 		loading = true;
 		try {
 			const body: Record<string, any> = {
@@ -245,7 +245,7 @@
 		error = ''; success = '';
 		if (!content.trim()) { error = $t('create.enterContent'); return; }
 		if (!accountId) { error = $t('create.selectAccount'); return; }
-		if (uploadingImage || uploadingDoc) { error = 'Подожди, файл ещё загружается'; return; }
+		if (uploadingImage || uploadingDoc) { error = $t('create.fileStillUploading'); return; }
 		loading = true;
 		try {
 			// 1. Create the post as a draft. Marking status:'published' here only
@@ -269,9 +269,9 @@
 			// 2. Actually publish it through the real pipeline (sends to Telegram/LinkedIn/…).
 			const pubRes = await apiFetch(`/api/posts/${created.id}/publish`, { method: 'POST' });
 			const published = await pubRes.json();
-			if (!pubRes.ok) { error = published.detail || 'Не удалось опубликовать'; return; }
+			if (!pubRes.ok) { error = published.detail || $t('create.publishFailed'); return; }
 			if (published.status !== 'published') {
-				error = `Публикация не удалась (статус: ${published.status}). Подробности — в Черновиках.`;
+				error = $tf('create.publishFailedStatus', { status: published.status });
 				return;
 			}
 			success = $t('create.published');
@@ -303,7 +303,7 @@
 				{#each PLATFORMS as p}
 					<button on:click={() => { platform = p.value; accountId = ''; }}
 						class="px-4 py-2 rounded-xl text-sm font-medium transition-colors {platform === p.value ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}"
-					>{p.label}</button>
+					>{$t(p.label)}</button>
 				{/each}
 			</div>
 		</div>
@@ -351,7 +351,7 @@
 				<div>
 					<span class="block text-sm text-gray-400 mb-2">{$t('blog.locale')}</span>
 					<div class="flex gap-2">
-						{#each [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as loc}
+						{#each [{ value: 'ru', label: $t('blog.localeRu') }, { value: 'en', label: $t('blog.localeEn') }] as loc}
 							<button type="button" on:click={() => (blogLocale = loc.value)}
 								class="px-4 py-2 rounded-xl text-sm font-medium transition-colors {blogLocale === loc.value ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}"
 							>{loc.label}</button>
@@ -371,7 +371,7 @@
 		<!-- Publication fields (dzen only) -->
 		{#if platform === 'dzen'}
 			<div class="border border-gray-800 rounded-xl p-4 flex flex-col gap-4 bg-gray-900/60">
-				<p class="text-sm font-semibold text-gray-200">Публикация в Дзене</p>
+				<p class="text-sm font-semibold text-gray-200">{$t('dzen.section')}</p>
 				<DzenMetaFields bind:fields={dzenFields} disabled={loading}/>
 			</div>
 		{/if}
@@ -382,14 +382,14 @@
 			<textarea bind:value={content} rows="8" placeholder={$t('create.enterContent')}
 				class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-gray-100 outline-none focus:ring-2 focus:ring-violet-500 resize-y"></textarea>
 			<div class="flex justify-between gap-4 mt-1">
-				<p class="text-xs text-gray-600">{platform === 'blog' ? $t('blog.hint') : platform === 'dzen' ? 'Обычный текст: пустая строка — новый абзац. HTML не работает.' : ''}</p>
+				<p class="text-xs text-gray-600">{platform === 'blog' ? $t('blog.hint') : platform === 'dzen' ? $t('dzen.plainTextHint') : ''}</p>
 				<p class="text-xs text-gray-500 whitespace-nowrap">{content.length} {$t('chars')}</p>
 			</div>
 		</div>
 
 		<!-- Image upload -->
 		<div>
-			<label class="block text-sm text-gray-400 mb-2">{platform === 'blog' ? $t('blog.cover') : platform === 'dzen' ? (dzenFields.format === 'article' ? 'Обложка (обязательна для статьи, от 700 px в ширину)' : 'Обложка (необязательно)') : 'Изображение (необязательно)'}</label>
+			<label class="block text-sm text-gray-400 mb-2">{platform === 'blog' ? $t('blog.cover') : platform === 'dzen' ? (dzenFields.format === 'article' ? $t('dzen.coverArticle') : $t('dzen.coverOptional')) : $t('create.imageOptional')}</label>
 
 			{#if imagePreview}
 				<div class="relative inline-block">
@@ -398,22 +398,22 @@
 						class="absolute -top-2 -right-2 w-6 h-6 bg-red-600 hover:bg-red-500 text-white rounded-full flex items-center justify-center text-xs font-bold shadow-lg transition-colors">×</button>
 					{#if uploadingImage}
 						<div class="absolute inset-0 bg-gray-900/70 rounded-xl flex items-center justify-center">
-							<span class="text-xs text-gray-300 animate-pulse">Загрузка...</span>
+							<span class="text-xs text-gray-300 animate-pulse">{$t('loading')}</span>
 						</div>
 					{/if}
 				</div>
 				{#if imageUrl && !uploadingImage}
-					<p class="text-xs text-green-400 mt-2">✓ Загружено</p>
+					<p class="text-xs text-green-400 mt-2">{$t('create.uploaded')}</p>
 				{/if}
 			{:else}
 				<label class="flex items-center gap-3 cursor-pointer w-fit bg-gray-800 hover:bg-gray-700 border border-gray-700 border-dashed rounded-xl px-4 py-3 transition-colors">
 					<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
 						<path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
 					</svg>
-					<span class="text-sm text-gray-400">Выбрать изображение</span>
+					<span class="text-sm text-gray-400">{$t('create.chooseImage')}</span>
 					<input bind:this={fileInput} type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="hidden" on:change={handleFileSelect}/>
 				</label>
-				<p class="text-xs text-gray-600 mt-1">JPG, PNG, GIF, WebP — до 10 МБ</p>
+				<p class="text-xs text-gray-600 mt-1">{$t('create.imageHint')}</p>
 			{/if}
 		</div>
 
@@ -439,7 +439,7 @@
 		<!-- Attachments (Telegram only — sent as follow-up messages) -->
 		{#if platform === 'telegram'}
 			<div>
-				<label class="block text-sm text-gray-400 mb-2">Файлы (необязательно)</label>
+				<label class="block text-sm text-gray-400 mb-2">{$t('create.filesOptional')}</label>
 				{#if attachments.length}
 					<ul class="space-y-1 mb-2">
 						{#each attachments as file, i}
@@ -447,7 +447,7 @@
 								<span class="text-sm text-gray-200 truncate flex-1" title={file.filename}>📎 {file.filename}</span>
 								<span class="text-xs text-gray-500 shrink-0">{humanSize(file.size)}</span>
 								<button on:click={() => removeAttachment(i)} disabled={loading || uploadingDoc}
-									aria-label="Убрать файл"
+									aria-label={$t('create.removeFile')}
 									class="text-gray-500 hover:text-red-400 transition-colors text-sm disabled:opacity-50">✕</button>
 							</li>
 						{/each}
@@ -455,13 +455,13 @@
 				{/if}
 				{#if attachments.length < MAX_ATTACHMENTS}
 					<label class="flex items-center gap-3 cursor-pointer w-fit bg-gray-800 hover:bg-gray-700 border border-gray-700 border-dashed rounded-xl px-4 py-3 transition-colors">
-						<span class="text-sm text-gray-400">{uploadingDoc ? 'Загрузка…' : '📎 Прикрепить файл'}</span>
+						<span class="text-sm text-gray-400">{uploadingDoc ? $t('loading') : $t('create.attachFile')}</span>
 						<input bind:this={docInput} type="file" multiple
 							accept=".md,.txt,.csv,.json,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip"
 							class="hidden" on:change={handleDocSelect} disabled={loading || uploadingDoc}/>
 					</label>
 				{/if}
-				<p class="text-xs text-gray-600 mt-1">Уйдут в канал отдельными сообщениями после поста — до 20 МБ каждый</p>
+				<p class="text-xs text-gray-600 mt-1">{$t('create.filesHint')}</p>
 			</div>
 		{/if}
 

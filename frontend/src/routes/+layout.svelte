@@ -109,7 +109,7 @@
 					{#if $creditBalance !== null}
 						<button
 							on:click={topup}
-							title="Кредиты — нажмите, чтобы пополнить через Telegram"
+							title={$t('layout.topupTitle')}
 							class="flex items-center gap-1.5 text-sm font-semibold px-2.5 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-200 transition-colors border border-violet-500/40"
 						>
 							<span>⚡</span>
@@ -151,7 +151,7 @@
 		{#if topupError}
 			<div class="bg-red-900/30 border-b border-red-800 text-red-300 text-sm px-4 py-2 text-center">
 				{topupError}
-				<button class="ml-2 underline" on:click={() => (topupError = null)}>закрыть</button>
+				<button class="ml-2 underline" on:click={() => (topupError = null)}>{$t('common.close')}</button>
 			</div>
 		{/if}
 
