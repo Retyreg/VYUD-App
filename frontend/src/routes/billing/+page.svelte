@@ -257,7 +257,7 @@
 
 
 <svelte:head>
-	<title>{L.title} — VYUD Publisher</title>
+	<title>{L.title} — VYUD</title>
 </svelte:head>
 
 <div class="min-h-screen bg-gray-950 py-12 px-4 sm:px-6 lg:px-8">

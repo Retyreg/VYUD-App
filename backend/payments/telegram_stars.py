@@ -1,4 +1,4 @@
-"""Telegram Stars (XTR) payments for VYUD Publisher.
+"""Telegram Stars (XTR) payments for VYUD.
 
 Thin async wrapper over the Bot API plus an update handler that turns a paid
 Stars invoice into credits in Supabase. No bot framework required — this runs
@@ -14,6 +14,12 @@ Account linking:
   The web app issues a one-time token (POST /api/credits/link-token) and opens
   https://t.me/<bot>?start=<token>. The bot's /start <token> binds telegram_id
   to the Supabase user. Purchases require a linked account.
+
+Language: every update resolves the user's language first — stored preference
+(bot_user_lang, switchable via /lang) wins, otherwise the Telegram
+`language_code` decides (en* → EN, everything else → RU) and is persisted.
+Admin /refund replies stay English on purpose (operator-facing; see
+tests/test_admin_refund.py).
 """
 
 from __future__ import annotations
@@ -22,19 +28,24 @@ import logging
 import os
 import httpx
 
+from .bot_i18n import DEFAULT_LANG, norm, tr
 from .credits_config import PACKAGES, package_or_none, WELCOME_CREDITS
 from .credits import CreditsService
 from .bot_lead import (
     welcome,
     _help,
     _demo,
+    _kb,
     _start_flow,
     _menu_keyboard,
     handle_callback,
     handle_message_text,
     handle_voice,
+    lang_menu,
+    resolve_user_lang,
     webinar_register,
     WEBINAR_START_PAYLOAD,
+    WEB_URL,
 )
 
 logger = logging.getLogger(__name__)
@@ -100,7 +111,7 @@ class TelegramStars:
         return await self._call(
             "sendInvoice",
             chat_id=chat_id,
-            title=f"VYUD Publisher — {pkg.title}",
+            title=f"VYUD — {pkg.title}",
             description=pkg.description,
             payload=f"pkg:{pkg.id}",
             provider_token="",
@@ -147,14 +158,17 @@ class TelegramStars:
         chat_id = message["chat"]["id"]
         from_id = message["from"]["id"]
         username = message["from"].get("username")
+        # 🌐 Language first: stored preference wins, otherwise the Telegram
+        # language_code decides (en* → EN, rest → RU) and gets persisted.
+        lang = norm(await resolve_user_lang(from_id, message["from"].get("language_code")))
 
         if "successful_payment" in message:
-            await self._on_successful_payment(from_id, message["successful_payment"])
+            await self._on_successful_payment(from_id, message["successful_payment"], lang)
             return
 
         # Lead-magnet flows first: voice notes inside an active idea session.
         if message.get("voice") or message.get("audio"):
-            if await handle_voice(self, message):
+            if await handle_voice(self, message, lang):
                 return
 
         text = (message.get("text") or "").strip()
@@ -163,29 +177,31 @@ class TelegramStars:
         if text.startswith("/start"):
             parts = text.split(maxsplit=1)
             token = parts[1].strip() if len(parts) > 1 else ""
-            await self._on_start(chat_id, from_id, username, token)
+            await self._on_start(chat_id, from_id, username, token, lang)
         elif low.startswith(("/voice", "/idea")):
-            await _start_flow(self, chat_id, "awaiting_voice")
+            await _start_flow(self, chat_id, "awaiting_voice", lang)
         elif low.startswith("/draft") or low.startswith("/text"):
-            await _start_flow(self, chat_id, "awaiting_text")
+            await _start_flow(self, chat_id, "awaiting_text", lang)
         elif low.startswith("/demo"):
-            await _demo(self, chat_id)
+            await _demo(self, chat_id, lang)
         elif low.startswith("/webinar"):
             # 🗓 Регистрация на вебинар (source='direct' — команда без deep-link).
-            await webinar_register(self, chat_id, from_id)
+            await webinar_register(self, chat_id, from_id, lang=lang)
+        elif low.startswith("/lang"):
+            # 🌐 Переключение языка бота (Русский / English).
+            await lang_menu(self, chat_id, from_id)
         elif low.startswith("/help"):
-            await _help(self, chat_id, from_id)
+            await _help(self, chat_id, from_id, lang)
         elif low.startswith("/workspace"):
-            from bot_lead import WEB_URL, _kb
             await self.send_message(
                 chat_id,
-                "↗ Кабинет VYUD Publisher — календарь, черновики и автопостинг:",
-                reply_markup=_kb([[( "Открыть кабинет", None, WEB_URL)]]),
+                tr(lang, "workspace"),
+                reply_markup=_kb([[(tr(lang, "menu_open"), None, WEB_URL)]]),
             )
         elif text.startswith("/buy") or text.startswith("/credits"):
-            await self._show_buy(chat_id, from_id)
+            await self._show_buy(chat_id, from_id, lang)
         elif text.startswith("/balance"):
-            await self._show_balance(chat_id, from_id)
+            await self._show_balance(chat_id, from_id, lang)
         elif text.startswith("/refund"):
             await self._on_refund_command(chat_id, from_id, text)
         elif text.startswith("/approve_payment"):
@@ -193,26 +209,24 @@ class TelegramStars:
             await self.send_message(chat_id, await admin_approve_payment(from_id, text))
         else:
             # Free-form text may belong to an active idea session.
-            if await handle_message_text(self, chat_id, from_id, text):
+            if await handle_message_text(self, chat_id, from_id, text, lang):
                 return
-            await welcome(self, chat_id, from_id, username)
+            await welcome(self, chat_id, from_id, username, lang)
 
-    async def _on_start(self, chat_id: int, telegram_id: int, username: str | None, token: str) -> None:
+    async def _on_start(self, chat_id: int, telegram_id: int, username: str | None,
+                        token: str, lang: str = DEFAULT_LANG) -> None:
         if token == WEBINAR_START_PAYLOAD:
             # Deep link t.me/<bot>?start=webinar_22dec_ahub — это не link-token,
             # а регистрация на вебинар. source хранит значение payload
             # (кампания AstanaHub), чтобы отличать её от 'direct'.
-            await webinar_register(self, chat_id, telegram_id, source=token)
+            await webinar_register(self, chat_id, telegram_id, source=token, lang=lang)
             return
         if not token:
-            await welcome(self, chat_id, telegram_id, username)
+            await welcome(self, chat_id, telegram_id, username, lang)
             return
         user_id = await self.credits.redeem_link_token(token, telegram_id, username)
         if not user_id:
-            await self.send_message(
-                chat_id,
-                "❌ Ссылка недействительна или устарела. Сгенерируйте новую в кабинете VYUD Publisher (Настройки → Connect Telegram).",
-            )
+            await self.send_message(chat_id, tr(lang, "start_link_invalid"))
             return
         if WELCOME_CREDITS > 0:
             # Idempotent: a web-signup user already got their welcome credits,
@@ -220,47 +234,43 @@ class TelegramStars:
             await self.credits.grant_welcome(user_id, WELCOME_CREDITS)
         await self.send_message(
             chat_id,
-            "✅ Аккаунт привязан! Теперь можно покупать кредиты и создавать посты прямо здесь.",
-            reply_markup=_menu_keyboard(),
+            tr(lang, "start_linked"),
+            reply_markup=_menu_keyboard(lang),
         )
 
-    async def _show_buy(self, chat_id: int, telegram_id: int) -> None:
+    async def _show_buy(self, chat_id: int, telegram_id: int,
+                        lang: str = DEFAULT_LANG) -> None:
         user_id = await self.credits.user_for_telegram(telegram_id)
         if not user_id:
-            await self.send_message(
-                chat_id,
-                "Сначала привяжите аккаунт VYUD Publisher: кабинет → Настройки → Connect Telegram.",
-            )
+            await self.send_message(chat_id, tr(lang, "buy_gate"))
             return
         await self.send_message(
             chat_id,
-            "Выберите пакет кредитов:",
+            tr(lang, "buy_choose"),
             reply_markup=self._packages_keyboard(),
         )
 
-    async def _show_balance(self, chat_id: int, telegram_id: int) -> None:
+    async def _show_balance(self, chat_id: int, telegram_id: int,
+                            lang: str = DEFAULT_LANG) -> None:
         user_id = await self.credits.user_for_telegram(telegram_id)
         if not user_id:
-            await self.send_message(
-                chat_id,
-                "Сначала привяжите аккаунт VYUD Publisher (Настройки → Connect Telegram).",
-            )
+            await self.send_message(chat_id, tr(lang, "balance_gate"))
             return
         balance = await self.credits.balance(user_id)
-        await self.send_message(chat_id, f"📊 Баланс: <b>{balance}</b> кредитов.")
+        await self.send_message(chat_id, tr(lang, "balance_show", balance=balance))
 
     async def _on_refund_command(self, chat_id: int, telegram_id: int, text: str) -> None:
-        # Admin-only. Gated by env ADMIN_TELEGRAM_IDS (comma-separated Telegram
-        # user ids), read at call time. The admin types only the charge_id; the
-        # buyer's telegram_id is resolved from star_purchases.
+        # Admin-only, and the replies stay English on purpose: this is an
+        # operator command (ADMIN_TELEGRAM_IDS), not user-facing copy — locked
+        # by tests/test_admin_refund.py.
         admins = {int(x) for x in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()}
         if telegram_id not in admins:
-            await self.send_message(chat_id, "Нет доступа.")
+            await self.send_message(chat_id, "Not authorized.")
             return
         parts = text.split(maxsplit=1)
         charge_id = parts[1].strip() if len(parts) > 1 else ""
         if not charge_id:
-            await self.send_message(chat_id, "Формат: /refund <charge_id>")
+            await self.send_message(chat_id, "Format: /refund <charge_id>")
             return
         buyer_id = await self.credits.telegram_id_for_charge(charge_id)
         if buyer_id is None:
@@ -269,28 +279,29 @@ class TelegramStars:
         result = await self.refund(buyer_id, charge_id)
         await self.send_message(
             chat_id,
-            f"Возврат выполнен, новый баланс: {result}."
+            f"Refunded. Credits reversed (new balance {result})."
             if result is not None
-            else "Уже возвращено — без изменений.",
+            else "Already refunded — no change.",
         )
 
     async def _on_callback(self, query: dict) -> None:
         data = query.get("data", "")
         chat_id = query["message"]["chat"]["id"]
         from_id = query["from"]["id"]
+        lang = norm(await resolve_user_lang(from_id, query["from"].get("language_code")))
         try:
             await self._call("answerCallbackQuery", callback_query_id=query["id"])
         except Exception as e:
             # Expired/unknown query id (e.g. Telegram retries) — the callback
             # payload itself is still valid, so keep processing the flow.
             logger.warning("answerCallbackQuery failed: %s", e)
-        if await handle_callback(self, data, chat_id, from_id):
+        if await handle_callback(self, data, chat_id, from_id, lang):
             return
         if data.startswith("buy:"):
             package_id = data.split(":", 1)[1]
             user_id = await self.credits.user_for_telegram(from_id)
             if not user_id:
-                await self.send_message(chat_id, "Link your VYUD account first (Settings → Connect Telegram).")
+                await self.send_message(chat_id, tr(lang, "balance_gate"))
                 return
             await self.send_invoice(chat_id, package_id)
 
@@ -300,13 +311,15 @@ class TelegramStars:
         payload = query.get("invoice_payload", "")
         package_id = payload.split(":", 1)[1] if payload.startswith("pkg:") else ""
         telegram_id = query["from"]["id"]
+        lang = norm(await resolve_user_lang(telegram_id, query["from"].get("language_code")))
         ok = bool(package_or_none(package_id)) and bool(await self.credits.user_for_telegram(telegram_id))
         await self.answer_pre_checkout(
             query["id"], ok,
-            error_message=None if ok else "Аккаунт не привязан или пакет недоступен.",
+            error_message=None if ok else tr(lang, "precheckout_fail"),
         )
 
-    async def _on_successful_payment(self, telegram_id: int, payment: dict) -> None:
+    async def _on_successful_payment(self, telegram_id: int, payment: dict,
+                                     lang: str = DEFAULT_LANG) -> None:
         payload = payment.get("invoice_payload", "")
         package_id = payload.split(":", 1)[1] if payload.startswith("pkg:") else ""
         pkg = package_or_none(package_id)
@@ -325,8 +338,7 @@ class TelegramStars:
         if new_balance is not None:
             await self.send_message(
                 telegram_id,
-                f"✅ Оплата получена: +{pkg.credits} кредитов.\n"
-                f"Баланс: <b>{new_balance}</b> кредитов.",
+                tr(lang, "payment_ok", credits=pkg.credits, balance=new_balance),
             )
         elif await self.credits.user_for_telegram(telegram_id) is None:
             # None can mean an idempotent webhook retry (fine) OR the account is
@@ -337,8 +349,4 @@ class TelegramStars:
                 "(account not linked) — manual reconciliation needed",
                 charge_id, telegram_id,
             )
-            await self.send_message(
-                telegram_id,
-                "⚠️ Оплата получена, но аккаунт не привязан. "
-                "Привяжите аккаунт в VYUD Publisher (Настройки → Connect Telegram) и напишите в поддержку.",
-            )
+            await self.send_message(telegram_id, tr(lang, "payment_unlinked"))

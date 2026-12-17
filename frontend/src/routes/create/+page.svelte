@@ -285,7 +285,7 @@
 </script>
 
 <svelte:head>
-	<title>{$t('create.title')} — VYUD Publisher</title>
+	<title>{$t('create.title')} — VYUD</title>
 </svelte:head>
 
 <div class="max-w-3xl mx-auto px-4 py-8">
