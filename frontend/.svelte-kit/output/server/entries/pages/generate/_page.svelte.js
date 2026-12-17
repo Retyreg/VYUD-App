@@ -367,7 +367,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     }
   }
   $$unsubscribe_lang();
-  return `${$$result.head += `<!-- HEAD_svelte-1v1kms1_START -->${$$result.title = `<title>${escape(L.title)} — VYUD Publisher</title>`, ""}<!-- HEAD_svelte-1v1kms1_END -->`, ""} <div class="max-w-screen-xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape(L.h1)}</h1> <p class="text-sm text-gray-400 mt-1">${escape(L.sub)}</p></div> <div class="grid grid-cols-1 lg:grid-cols-2 gap-6"> <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col gap-4 h-fit"> <div><label class="block text-sm text-gray-400 mb-1">${escape(L.platform)}</label> <div class="flex gap-2">${each(PLATFORMS, (p) => {
+  return `${$$result.head += `<!-- HEAD_svelte-hu4x6d_START -->${$$result.title = `<title>${escape(L.title)} — VYUD</title>`, ""}<!-- HEAD_svelte-hu4x6d_END -->`, ""} <div class="max-w-screen-xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape(L.h1)}</h1> <p class="text-sm text-gray-400 mt-1">${escape(L.sub)}</p></div> <div class="grid grid-cols-1 lg:grid-cols-2 gap-6"> <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col gap-4 h-fit"> <div><label class="block text-sm text-gray-400 mb-1">${escape(L.platform)}</label> <div class="flex gap-2">${each(PLATFORMS, (p) => {
     return `<button class="${"px-3 py-1.5 rounded-lg text-xs font-medium transition-colors " + escape(
       platform === p ? "bg-violet-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700",
       true

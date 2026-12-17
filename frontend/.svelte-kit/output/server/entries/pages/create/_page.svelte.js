@@ -41,7 +41,7 @@ const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {
     {
       if (announceIds.length) announceIds = [];
     }
-    $$rendered = `${$$result.head += `<!-- HEAD_svelte-bpt20v_START -->${$$result.title = `<title>${escape($t("create.title"))} — VYUD Publisher</title>`, ""}<!-- HEAD_svelte-bpt20v_END -->`, ""} <div class="max-w-3xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape($t("create.title"))}</h1> <p class="text-sm text-gray-400 mt-1">${escape($t("create.subtitle"))}</p></div> <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col gap-5"> <div><label class="block text-sm text-gray-400 mb-2">${escape($t("create.platform"))}</label> <div class="flex gap-2 flex-wrap">${each(PLATFORMS, (p) => {
+    $$rendered = `${$$result.head += `<!-- HEAD_svelte-1fpsrg3_START -->${$$result.title = `<title>${escape($t("create.title"))} — VYUD</title>`, ""}<!-- HEAD_svelte-1fpsrg3_END -->`, ""} <div class="max-w-3xl mx-auto px-4 py-8"><div class="mb-6"><h1 class="text-2xl font-bold text-gray-100">${escape($t("create.title"))}</h1> <p class="text-sm text-gray-400 mt-1">${escape($t("create.subtitle"))}</p></div> <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col gap-5"> <div><label class="block text-sm text-gray-400 mb-2">${escape($t("create.platform"))}</label> <div class="flex gap-2 flex-wrap">${each(PLATFORMS, (p) => {
       return `<button class="${"px-4 py-2 rounded-xl text-sm font-medium transition-colors " + escape(
         platform === p.value ? "bg-violet-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700",
         true
