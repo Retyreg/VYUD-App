@@ -10,7 +10,7 @@ return {
 	assets: new Set(["favicon.svg","logo-mark.svg"]),
 	mimeTypes: {".svg":"image/svg+xml"},
 	_: {
-		client: {"start":"_app/immutable/entry/start.Crb4biFr.js","app":"_app/immutable/entry/app.C10byODo.js","imports":["_app/immutable/entry/start.Crb4biFr.js","_app/immutable/chunks/entry.DvvI4P5V.js","_app/immutable/chunks/scheduler.CaKPJgHh.js","_app/immutable/chunks/index.BBwjUpsZ.js","_app/immutable/entry/app.C10byODo.js","_app/immutable/chunks/scheduler.CaKPJgHh.js","_app/immutable/chunks/index.Y-3JVfFy.js"],"stylesheets":[],"fonts":[],"uses_env_dynamic_public":false},
+		client: {"start":"_app/immutable/entry/start.Dsq1IFBG.js","app":"_app/immutable/entry/app.BhSTguFD.js","imports":["_app/immutable/entry/start.Dsq1IFBG.js","_app/immutable/chunks/entry.Cf82s0Cr.js","_app/immutable/chunks/scheduler.CaKPJgHh.js","_app/immutable/chunks/index.BBwjUpsZ.js","_app/immutable/entry/app.BhSTguFD.js","_app/immutable/chunks/scheduler.CaKPJgHh.js","_app/immutable/chunks/index.Y-3JVfFy.js"],"stylesheets":[],"fonts":[],"uses_env_dynamic_public":false},
 		nodes: [
 			__memo(() => import('./nodes/0.js')),
 			__memo(() => import('./nodes/1.js')),

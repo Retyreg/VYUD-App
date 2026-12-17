@@ -32,7 +32,7 @@
 			promptSaved: 'Промпт сохранён', myVersion: (n: string) => `Моя версия: ${n}`, copyCreated: 'Копия создана — найдёшь её в списке', promptDeleted: 'Промпт удалён',
 			tabPrompts: 'Промпты', tabAIKeys: '🔑 AI ключи', tabPubKeys: '🗝 API-ключи',
 			rssFor: 'RSS-лента для Дзена —', hide: 'Скрыть', copied: '✓ Скопировано', copy: 'Копировать',
-			rssSteps: ['Открой Дзен-Студию своего канала → настройки → импорт по RSS.', 'Вставь этот адрес. Дзен будет сам забирать из него опубликованные посты.', 'Перед подключением опубликуй в Publisher хотя бы 3 поста в этот канал — с пустой лентой Дзен может отказать.'],
+			rssSteps: ['Открой Дзен-Студию своего канала → настройки → импорт по RSS.', 'Вставь этот адрес. Дзен будет сам забирать из него опубликованные посты.', 'Перед подключением опубликуй в VYUD хотя бы 3 поста в этот канал — с пустой лентой Дзен может отказать.'],
 			rssSecret: 'Адрес секретный: кто его знает, читает ленту. Если утёк — «↻ Новый URL» у аккаунта.',
 			checking: 'Проверяю...', checkAll: 'Проверить все', namePh: 'Название', tokenPh: 'Новый токен (оставь пустым чтобы не менять)',
 			uploadTokenPh: 'Ключ пользователя для картинок (оставь пустым чтобы не менять)',
@@ -41,7 +41,7 @@
 			checkTokenTitle: 'Проверить токен', editTitle: 'Редактировать', deleteTitle: 'Удалить', deleteQ: 'Удалить?', no: 'Нет',
 			feedUrl: '🔗 URL ленты', rotateQ: 'Старый URL перестанет работать. Выпустить?', newUrl: '↻ Новый URL',
 			rotateTitle: 'Если URL утёк: старый сразу начнёт отвечать 404', mirrorTitle: 'Копировать сюда посты из Telegram-каналов',
-			mirrorNote: 'Посты, вышедшие через Publisher в эти Telegram-каналы, сразу копируются в этот Дзен:',
+			mirrorNote: 'Посты, вышедшие через VYUD в эти Telegram-каналы, сразу копируются в этот Дзен:',
 			mirrorEmpty: 'Подключённых Telegram-каналов нет.',
 			mirrorHint: 'Копируется текст и картинка, коротким постом. Посты длиннее 4000 знаков не копируются — Дзену для них нужен заголовок. Уже вышедшие посты не переносятся.',
 			tgHow: 'Как получить токен и Channel ID?',
@@ -66,9 +66,9 @@
 			blogHow: 'Где взять секрет?',
 			blogSteps: ['Это переменная REVALIDATE_SECRET проекта сайта на Vercel — то же самое значение.', 'Сайт по нему пускает сброс кэша: без совпадения статья запишется в базу, но читатель её не увидит.', 'Секрет проверяется сразу при подключении, а потом — кнопкой проверки аккаунтов.'],
 			dzenTitle: 'Дзен', dzenUrlPh: 'https://dzen.ru/твой_канал', dzenWord: 'Дзен',
-			dzenNote: 'Пароль от Дзена не нужен: Publisher выпустит RSS-ленту, а Дзен будет сам забирать из неё посты.',
+			dzenNote: 'Пароль от Дзена не нужен: VYUD выпустит RSS-ленту, а Дзен будет сам забирать из неё посты.',
 			dzenHow: 'Как это работает?',
-			dzenSteps: ['Адрес канала — как в браузере: https://dzen.ru/имя или https://dzen.ru/id/…. Подойдёт и адрес из Дзен-Студии (…/profile/editor/имя) — он сам сведётся к публичному. По нему раз в 3 часа снимаются подписчики и просмотры.', 'После подключения появится URL ленты — его один раз вставляешь в Дзен-Студии.', 'Опубликованные в Publisher посты для этого канала попадают в ленту; Дзен забирает их при следующем обходе (не мгновенно).'],
+			dzenSteps: ['Адрес канала — как в браузере: https://dzen.ru/имя или https://dzen.ru/id/…. Подойдёт и адрес из Дзен-Студии (…/profile/editor/имя) — он сам сведётся к публичному. По нему раз в 3 часа снимаются подписчики и просмотры.', 'После подключения появится URL ленты — его один раз вставляешь в Дзен-Студии.', 'Опубликованные в VYUD посты для этого канала попадают в ленту; Дзен забирает их при следующем обходе (не мгновенно).'],
 			xOAuthBtn: 'Подключить через X (OAuth)', xRecommended: 'Рекомендуется — токен живёт ~2ч и обновляется автоматически.',
 			xUserPh: 'Username (без @, необязательно)', xNoRefresh: 'Без OAuth refresh_token не сохраняется — токен (~2ч) придётся вставлять заново, пока аккаунт не переподключат через OAuth.',
 			promptNewTemplate: 'Новый шаблон', promptNewStyle: 'Новый стиль автора', promptNameTplPh: 'Название (напр: Экспертный пост TG)', promptNameStylePh: 'Название (напр: Практик с опытом)',
@@ -118,7 +118,7 @@
 			promptSaved: 'Prompt saved', myVersion: (n: string) => `My version: ${n}`, copyCreated: 'Copy created — you will find it in the list', promptDeleted: 'Prompt deleted',
 			tabPrompts: 'Prompts', tabAIKeys: '🔑 AI keys', tabPubKeys: '🗝 API keys',
 			rssFor: 'RSS feed for Dzen —', hide: 'Hide', copied: '✓ Copied', copy: 'Copy',
-			rssSteps: ['Open Dzen Studio for your channel → settings → RSS import.', 'Paste this URL. Dzen will pull published posts from it on its own.', 'Before connecting, publish at least 3 posts to this channel in Publisher — Dzen may refuse an empty feed.'],
+			rssSteps: ['Open Dzen Studio for your channel → settings → RSS import.', 'Paste this URL. Dzen will pull published posts from it on its own.', 'Before connecting, publish at least 3 posts to this channel in VYUD — Dzen may refuse an empty feed.'],
 			rssSecret: 'The URL is secret: anyone who knows it can read the feed. If it leaks — use “↻ New URL” on the account.',
 			checking: 'Checking...', checkAll: 'Check all', namePh: 'Name', tokenPh: 'New token (leave empty to keep the current one)',
 			uploadTokenPh: 'User key for images (leave empty to keep the current one)',
@@ -127,7 +127,7 @@
 			checkTokenTitle: 'Check the token', editTitle: 'Edit', deleteTitle: 'Delete', deleteQ: 'Delete?', no: 'No',
 			feedUrl: '🔗 Feed URL', rotateQ: 'The old URL will stop working. Issue a new one?', newUrl: '↻ New URL',
 			rotateTitle: 'If the URL leaks: the old one starts returning 404 immediately', mirrorTitle: 'Copy posts from Telegram channels into this Dzen channel',
-			mirrorNote: 'Posts published via Publisher to these Telegram channels are copied to this Dzen channel right away:',
+			mirrorNote: 'Posts published via VYUD to these Telegram channels are copied to this Dzen channel right away:',
 			mirrorEmpty: 'No connected Telegram channels.',
 			mirrorHint: 'Text and image are copied as a short post. Posts over 4000 characters are not copied — Dzen requires a title for them. Already published posts are not transferred.',
 			tgHow: 'How to get the token and Channel ID?',
@@ -152,9 +152,9 @@
 			blogHow: 'Where do I get the secret?',
 			blogSteps: ['It is the REVALIDATE_SECRET variable of your site project on Vercel — the same value.', 'The site uses it to allow cache resets: without a match the article is saved to the database but readers will not see it.', 'The secret is verified right at connection and later by the account-check button.'],
 			dzenTitle: 'Dzen', dzenUrlPh: 'https://dzen.ru/your_channel', dzenWord: 'Dzen',
-			dzenNote: 'No Dzen password needed: Publisher issues an RSS feed and Dzen pulls posts from it on its own.',
+			dzenNote: 'No Dzen password needed: VYUD issues an RSS feed and Dzen pulls posts from it on its own.',
 			dzenHow: 'How does it work?',
-			dzenSteps: ['The channel URL is as in the browser: https://dzen.ru/name or https://dzen.ru/id/…. A Dzen Studio URL (…/profile/editor/name) also works — it resolves to the public one. Subscribers and views are measured every 3 hours.', 'After connecting you get a feed URL — paste it into Dzen Studio once.', 'Posts published in Publisher for this channel go into the feed; Dzen picks them up on its next crawl (not instantly).'],
+			dzenSteps: ['The channel URL is as in the browser: https://dzen.ru/name or https://dzen.ru/id/…. A Dzen Studio URL (…/profile/editor/name) also works — it resolves to the public one. Subscribers and views are measured every 3 hours.', 'After connecting you get a feed URL — paste it into Dzen Studio once.', 'Posts published in VYUD for this channel go into the feed; Dzen picks them up on its next crawl (not instantly).'],
 			xOAuthBtn: 'Connect via X (OAuth)', xRecommended: 'Recommended — the token lives ~2h and is refreshed automatically.',
 			xUserPh: 'Username (without @, optional)', xNoRefresh: 'Without OAuth no refresh_token is stored — the token (~2h) has to be pasted again until the account is reconnected via OAuth.',
 			promptNewTemplate: 'New template', promptNewStyle: 'New author style', promptNameTplPh: 'Name (e.g. Expert TG post)', promptNameStylePh: 'Name (e.g. Practitioner with experience)',
@@ -914,7 +914,7 @@
 	}
 </script>
 
-<svelte:head><title>{$t('set.title')} — VYUD Publisher</title></svelte:head>
+<svelte:head><title>{$t('set.title')} — VYUD</title></svelte:head>
 
 <div class="max-w-screen-xl mx-auto px-4 py-8">
 	<div class="mb-6">

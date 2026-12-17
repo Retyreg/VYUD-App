@@ -262,7 +262,7 @@
 </script>
 
 <svelte:head>
-	<title>{$t('reels.title')} — VYUD Publisher</title>
+	<title>{$t('reels.title')} — VYUD</title>
 </svelte:head>
 
 <div class="max-w-5xl mx-auto px-4 py-8">
