@@ -144,7 +144,7 @@
 </script>
 
 <svelte:head>
-	<title>VYUD Publisher — AI Content Engine for Telegram, LinkedIn & Instagram</title>
+	<title>VYUD — AI Content Engine for Telegram, LinkedIn & more</title>
 	<meta name="description" content="Generate a monthly content plan with 400+ frontier LLMs via OpenRouter and auto-publish to Telegram, LinkedIn and Instagram. Free plan, no credit card." />
 </svelte:head>
 <div class="relative min-h-screen text-gray-100 landing-bg">
@@ -154,7 +154,7 @@
 			<a href="/" class="flex items-center gap-2.5 shrink-0">
 				<img src="/logo-mark.svg" alt="VYUD" class="w-8 h-8" />
 				<span class="font-display font-bold text-lg tracking-tight leading-none">
-					<span class="text-white">VYUD</span><span class="text-[#0D7EFF]"> Publisher</span>
+					<span class="text-white">VYUD</span>
 				</span>
 				<span class="font-mono text-[10px] px-1.5 py-0.5 rounded border border-[#0D7EFF]/40 text-[#4DA3FF] bg-[#0D7EFF]/10">AI</span>
 			</a>
@@ -387,7 +387,7 @@
 		<div class="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
 			<div class="flex items-center gap-2.5">
 				<img src="/logo-mark.svg" alt="VYUD" class="w-6 h-6" />
-				<span class="font-display font-bold text-sm"><span class="text-white">VYUD</span><span class="text-[#0D7EFF]"> Publisher</span></span>
+				<span class="font-display font-bold text-sm"><span class="text-white">VYUD</span></span>
 				<span class="font-mono text-[10px] px-1.5 py-0.5 rounded border border-[#0D7EFF]/40 text-[#4DA3FF] bg-[#0D7EFF]/10">AI</span>
 			</div>
 			<div class="flex items-center gap-5 text-sm text-gray-500">

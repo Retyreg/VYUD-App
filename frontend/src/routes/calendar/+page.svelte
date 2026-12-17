@@ -302,7 +302,7 @@
 	}
 </script>
 <svelte:head>
-	<title>{$t('nav.calendar')} — VYUD Publisher</title>
+	<title>{$t('nav.calendar')} — VYUD</title>
 </svelte:head>
 
 <div class="max-w-screen-2xl mx-auto px-4 py-6 flex gap-6 flex-col xl:flex-row items-start">

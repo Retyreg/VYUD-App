@@ -87,7 +87,7 @@
 					<a href="/" class="flex items-center gap-2.5 shrink-0">
 						<img src="/logo-mark.svg" alt="VYUD" class="w-8 h-8" />
 						<span class="font-display font-bold text-lg tracking-tight leading-none">
-							<span class="text-white">VYUD</span><span class="text-vyud-blue"> Publisher</span>
+							<span class="text-white">VYUD</span>
 						</span>
 					</a>
 					<nav class="hidden md:flex items-center gap-1">
