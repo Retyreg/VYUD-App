@@ -86,7 +86,7 @@
       "_i18n.js"
     ],
     "css": [
-      "_app/immutable/assets/_layout.BYBBi0NH.css"
+      "_app/immutable/assets/_layout.DuEJIa_J.css"
     ]
   },
   "src/routes/+page.svelte": {
@@ -120,7 +120,8 @@
     "src": "src/routes/billing/+page.svelte",
     "isEntry": true,
     "imports": [
-      "_ssr.js"
+      "_ssr.js",
+      "_i18n.js"
     ]
   },
   "src/routes/calendar/+page.svelte": {
@@ -152,7 +153,8 @@
     "isEntry": true,
     "imports": [
       "_ssr.js",
-      "_client.js"
+      "_client.js",
+      "_i18n.js"
     ]
   },
   "src/routes/generate/+page.svelte": {
@@ -173,7 +175,8 @@
     "isEntry": true,
     "imports": [
       "_ssr.js",
-      "_client.js"
+      "_client.js",
+      "_i18n.js"
     ]
   },
   "src/routes/reels/+page.svelte": {
@@ -194,7 +197,8 @@
     "isEntry": true,
     "imports": [
       "_ssr.js",
-      "_client.js"
+      "_client.js",
+      "_i18n.js"
     ]
   },
   "src/routes/settings/+page.svelte": {

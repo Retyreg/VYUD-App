@@ -4,7 +4,10 @@ import { browser } from '$app/environment';
 export type Lang = 'ru' | 'en';
 
 const defaultLang: Lang = browser
-	? ((localStorage.getItem('lang') as Lang) || 'ru')
+	? ((localStorage.getItem('lang') as Lang) ||
+		// No stored preference: guess from the browser language. RU browsers
+		// keep Russian, everything else (Product Hunt audience) gets English.
+		((navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en'))
 	: 'ru';
 
 export const lang = writable<Lang>(defaultLang);
@@ -219,6 +222,54 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.attachmentsLimit': 'Можно прикрепить не больше 5 файлов',
 		'modal.removeAttachment': 'Убрать файл',
 		'modal.attachmentsSaveFirst': 'Сохраните пост, чтобы файлы ушли вместе с ним',
+		// Create — extra
+		'create.noCredits': 'Недостаточно кредитов — пополните баланс в разделе «Тарифы» или через @VyudPublisherBot',
+		'create.imageOptional': 'Изображение (необязательно)',
+		'create.chooseImage': 'Выбрать изображение',
+		'create.filesOptional': 'Файлы (необязательно)',
+		'create.attachFile': '📎 Прикрепить файл',
+		'create.filesHint': 'Уйдут в канал отдельными сообщениями после поста — до 20 МБ каждый',
+		'create.imageHint': 'JPG, PNG, GIF, WebP — до 10 МБ',
+		'create.imageUploadFailed': 'Не удалось загрузить изображение',
+		'create.fileUploadFailed': 'Не удалось загрузить файл',
+		'create.fileStillUploading': 'Подожди, файл ещё загружается',
+		'create.tooManyFiles': 'Можно прикрепить не больше {max} файлов',
+		'create.publishFailed': 'Не удалось опубликовать',
+		'create.publishFailedStatus': 'Публикация не удалась (статус: {status}). Подробности — в Черновиках.',
+		'create.uploaded': '✓ Загружено',
+		'create.removeFile': 'Убрать файл',
+		'create.chooseFiles': 'Выбрать файлы',
+		'blog.localeRu': 'Русский',
+		'blog.localeEn': 'English',
+		// Dzen
+		'dzen.section': 'Публикация в Дзене',
+		'dzen.plainTextHint': 'Обычный текст: пустая строка — новый абзац. HTML не работает.',
+		'dzen.coverOptional': 'Обложка (необязательно)',
+		'dzen.coverArticle': 'Обложка (обязательна для статьи, от 700 px в ширину)',
+		'dzen.needTitle': 'У статьи нужен заголовок',
+		'dzen.needCover': 'У статьи нужна обложка — добавь изображение',
+		'dzen.articleTooShort': 'Статья короче {min} знаков ({chars}) — Дзен её не примет; сделай пост',
+		'dzen.postTooLong': 'Пост длиннее {max} знаков ({chars}) — Дзен превратит его в статью',
+		'dzen.emptyText': 'Текст публикации пустой',
+		'dzen.titleTooLong': 'Заголовок длиннее {max} знаков',
+		'dzen.leadTooLong': 'Лид длиннее {max} знаков',
+		'dzen.canonicalParams': 'Адрес оригинала — без параметров и якоря (?…, #…)',
+		'dzen.canonicalHttps': 'Адрес оригинала должен начинаться с https://',
+		// Platforms
+		'platform.ok': 'Одноклассники',
+		'platform.blog': 'Блог',
+		'platform.dzen': 'Дзен',
+		// Layout / common
+		'layout.topupTitle': 'Кредиты — нажмите, чтобы пополнить через Telegram',
+		'common.close': 'закрыть',
+		'an.refreshStarted': 'Обновление запущено. Данные появятся через ~30 секунд.',
+		// Paywall
+		'paywall.title': 'Закончились кредиты',
+		'paywall.body': 'Купите пакет кредитов в Telegram Stars, чтобы генерировать на наших ключах. Или добавьте свой API-ключ в Настройках (BYOK) — тогда генерация бесплатна.',
+		'paywall.popular': 'Популярный',
+		'paywall.credits': 'кредитов',
+		'paywall.opening': 'Открываем Telegram…',
+		'paywall.buy': 'Купить кредиты в Telegram',
 	},
 	en: {
 		// Nav
@@ -425,7 +476,62 @@ const translations: Record<Lang, Record<string, string>> = {
 		'modal.attachmentsLimit': 'At most 5 files per post',
 		'modal.removeAttachment': 'Remove file',
 		'modal.attachmentsSaveFirst': 'Save the post so the files go out with it',
+		// Create — extra
+		'create.noCredits': 'Not enough credits — top up in Pricing or via @VyudPublisherBot',
+		'create.imageOptional': 'Image (optional)',
+		'create.chooseImage': 'Choose image',
+		'create.filesOptional': 'Files (optional)',
+		'create.attachFile': '📎 Choose files',
+		'create.filesHint': 'Sent to the channel as separate messages after the post — up to 20 MB each',
+		'create.imageHint': 'JPG, PNG, GIF, WebP — up to 10 MB',
+		'create.imageUploadFailed': 'Failed to upload the image',
+		'create.fileUploadFailed': 'Failed to upload the file',
+		'create.fileStillUploading': 'Hold on, the file is still uploading',
+		'create.tooManyFiles': 'You can attach at most {max} files',
+		'create.publishFailed': 'Publishing failed',
+		'create.publishFailedStatus': 'Publishing failed (status: {status}). See Drafts for details.',
+		'create.uploaded': '✓ Uploaded',
+		'create.removeFile': 'Remove file',
+		'create.chooseFiles': 'Choose files',
+		'blog.localeRu': 'Russian',
+		'blog.localeEn': 'English',
+		// Dzen
+		'dzen.section': 'Dzen publication',
+		'dzen.plainTextHint': 'Plain text: an empty line starts a new paragraph. HTML does not work.',
+		'dzen.coverOptional': 'Cover (optional)',
+		'dzen.coverArticle': 'Cover (required for articles, from 700 px wide)',
+		'dzen.needTitle': 'The article needs a title',
+		'dzen.needCover': 'The article needs a cover — add an image',
+		'dzen.articleTooShort': 'The article is under {min} characters ({chars}) — Dzen won\'t accept it; make it a post',
+		'dzen.postTooLong': 'The post is over {max} characters ({chars}) — Dzen will turn it into an article',
+		'dzen.emptyText': 'The post text is empty',
+		'dzen.titleTooLong': 'The title is over {max} characters',
+		'dzen.leadTooLong': 'The lead is over {max} characters',
+		'dzen.canonicalParams': 'Canonical URL — no query params or anchor (?…, #…)',
+		'dzen.canonicalHttps': 'The canonical URL must start with https://',
+		// Platforms
+		'platform.ok': 'Odnoklassniki',
+		'platform.blog': 'Blog',
+		'platform.dzen': 'Dzen',
+		// Layout / common
+		'layout.topupTitle': 'Credits — click to top up via Telegram',
+		'common.close': 'close',
+		'an.refreshStarted': 'Refresh started. Data will appear in ~30 seconds.',
+		// Paywall
+		'paywall.title': 'You\'re out of credits',
+		'paywall.body': 'Buy a credit pack with Telegram Stars to generate on our keys. Or add your own API key in Settings (BYOK) — then generation is free.',
+		'paywall.popular': 'Popular',
+		'paywall.credits': 'credits',
+		'paywall.opening': 'Opening Telegram…',
+		'paywall.buy': 'Buy credits in Telegram',
 	}
 };
 
 export const t = derived(lang, ($lang) => (key: string) => translations[$lang][key] ?? key);
+
+/** Same as t(), but substitutes {placeholders} from a vars map. */
+export const tf = derived(lang, ($lang) => (key: string, vars: Record<string, string | number> = {}) => {
+	let s = translations[$lang][key] ?? key;
+	for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+	return s;
+});

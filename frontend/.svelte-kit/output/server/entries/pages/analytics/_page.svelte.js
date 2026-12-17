@@ -2,6 +2,9 @@ import { c as create_ssr_component, s as subscribe, e as escape, v as validate_c
 import "../../../chunks/client.js";
 import { l as lang, t } from "../../../chunks/i18n.js";
 const DzenStats = create_ssr_component(($$result, $$props, $$bindings, slots) => {
+  let $$unsubscribe_lang;
+  $$unsubscribe_lang = subscribe(lang, (value) => value);
+  $$unsubscribe_lang();
   return `${``}`;
 });
 const Page = create_ssr_component(($$result, $$props, $$bindings, slots) => {

@@ -391,7 +391,7 @@
 					<div>
 						<span class="block text-xs text-gray-400 mb-1">{$t('blog.locale')}</span>
 						<div class="flex gap-2">
-							{#each [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as loc}
+							{#each [{ value: 'ru', label: $t('blog.localeRu') }, { value: 'en', label: $t('blog.localeEn') }] as loc}
 								<button type="button" on:click={() => (blogLocale = loc.value)} disabled={busy}
 									class="px-3 py-1.5 rounded-lg text-xs transition-colors border disabled:opacity-50 {blogLocale === loc.value ? 'bg-violet-600 border-violet-500 text-white' : 'bg-gray-800 border-gray-700 text-gray-300 hover:bg-gray-700'}"
 								>{loc.label}</button>
@@ -430,7 +430,7 @@
 			<!-- Publication fields (dzen only) -->
 			{#if isDzen}
 				<div class="border border-gray-800 rounded-lg p-3 mb-3 flex flex-col gap-3 bg-gray-900/60">
-					<p class="text-xs font-semibold text-gray-300">Публикация в Дзене</p>
+					<p class="text-xs font-semibold text-gray-300">{$t('dzen.section')}</p>
 					<DzenMetaFields bind:fields={dzenFields} disabled={busy} compact idPrefix="pm-dzen"/>
 					{#if dzenIssues.length && content.trim()}
 						<ul class="text-xs text-amber-400 list-disc ml-4 space-y-0.5">
