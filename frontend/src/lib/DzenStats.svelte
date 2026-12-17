@@ -5,6 +5,7 @@
 	// странице, а не по всему каналу. Блок не показывается, если Дзен-каналов нет.
 	import { onMount } from 'svelte';
 	import { apiFetch } from '$lib/api';
+	import { lang } from '$lib/i18n';
 
 	type Point = { captured_at: string; subscribers: number | null; views: number | null };
 	type Channel = {
@@ -23,11 +24,35 @@
 		points: Point[];
 	};
 
-	const PERIODS = [
-		{ days: 7, label: '7 дней' },
-		{ days: 30, label: '30 дней' },
-		{ days: 90, label: '90 дней' }
-	];
+	const PERIODS = [7, 30, 90];
+	let L: any;
+	$: L = $lang === 'ru'
+		? {
+			days: (d: number) => `${d} дней`,
+			title: 'Дзен', subtitle: 'Подписчики и просмотры с публичной страницы канала · замер раз в 3 часа',
+			periodAria: 'Период',
+			subscribers: 'Подписчики', views: 'Просмотры', forPeriod: 'за период',
+			viewsTitle: 'Сумма просмотров карточек, видимых на странице канала',
+			subsAria: (name: string) => `Подписчики канала ${name} за период`,
+			subsShort: 'подп.',
+			needTwoPoints: 'Для графика нужно хотя бы два замера за период.',
+			measured: 'Замер:', cardsOnPage: 'Карточек на странице:',
+			byText: 'по тексту страницы', byTextTitle: 'Встроенные данные страницы не нашлись — числа взяты из текста',
+			staleOld: 'Нет свежих замеров больше суток', staleNone: 'Замеров ещё нет', staleTail: '— проверь сборщик vyud-dzen-stats.'
+		}
+		: {
+			days: (d: number) => `${d} days`,
+			title: 'Dzen', subtitle: 'Subscribers and views from the public channel page · measured every 3 hours',
+			periodAria: 'Period',
+			subscribers: 'Subscribers', views: 'Views', forPeriod: 'for the period',
+			viewsTitle: 'Sum of views of the cards visible on the channel page',
+			subsAria: (name: string) => `Subscribers of ${name} for the period`,
+			subsShort: 'subs',
+			needTwoPoints: 'The chart needs at least two measurements in the period.',
+			measured: 'Measured:', cardsOnPage: 'Cards on page:',
+			byText: 'from page text', byTextTitle: 'Embedded page data not found — numbers taken from the page text',
+			staleOld: 'No fresh measurements for over a day', staleNone: 'No measurements yet', staleTail: '— check the vyud-dzen-stats collector.'
+		};
 
 	let days = 7;
 	let channels: Channel[] = [];
@@ -43,7 +68,7 @@
 			const res = await apiFetch(`/api/analytics/dzen/channels?since=${since}`);
 			if (!res.ok) {
 				// Чаще всего — миграция ещё не применена (502 от PostgREST).
-				error = 'Статистика Дзена сейчас недоступна';
+				error = $lang === 'ru' ? 'Статистика Дзена сейчас недоступна' : 'Dzen stats are unavailable right now';
 				return;
 			}
 			channels = (await res.json()).channels ?? [];
@@ -67,7 +92,7 @@
 		if (n == null) return '—';
 		if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
 		if (n >= 10_000) return (n / 1000).toFixed(1) + 'k';
-		return n.toLocaleString('ru-RU');
+		return n.toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US');
 	}
 
 	function fmtDelta(n: number | null | undefined): string {
@@ -78,7 +103,7 @@
 
 	function fmtDate(dt: string | null): string {
 		if (!dt) return '—';
-		return new Date(dt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+		return new Date(dt).toLocaleString($lang === 'ru' ? 'ru-RU' : 'en-US', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 	}
 
 	// ── Мини-график подписчиков ───────────────────────────────────────────
@@ -126,14 +151,14 @@
 	<section class="mb-8">
 		<div class="flex items-center justify-between gap-3 mb-3 flex-wrap">
 			<div>
-				<h2 class="text-lg font-semibold text-gray-100">Дзен</h2>
-				<p class="text-xs text-gray-500">Подписчики и просмотры с публичной страницы канала · замер раз в 3 часа</p>
+				<h2 class="text-lg font-semibold text-gray-100">{L.title}</h2>
+				<p class="text-xs text-gray-500">{L.subtitle}</p>
 			</div>
-			<div class="flex gap-1 bg-gray-800 rounded-xl p-1" role="group" aria-label="Период">
-				{#each PERIODS as p}
-					<button on:click={() => selectPeriod(p.days)} disabled={loading}
-						class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-60 {days === p.days ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}"
-					>{p.label}</button>
+			<div class="flex gap-1 bg-gray-800 rounded-xl p-1" role="group" aria-label={L.periodAria}>
+				{#each PERIODS as d}
+					<button on:click={() => selectPeriod(d)} disabled={loading}
+						class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-60 {days === d ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}"
+					>{L.days(d)}</button>
 				{/each}
 			</div>
 		</div>
@@ -160,17 +185,17 @@
 
 						<div class="grid grid-cols-2 gap-3">
 							<div>
-								<p class="text-xs text-gray-400">Подписчики</p>
+								<p class="text-xs text-gray-400">{L.subscribers}</p>
 								<p class="text-2xl font-bold text-gray-100">{fmt(ch.subscribers_end)}</p>
 								{#if ch.subscribers_delta != null}
-									<p class="text-xs text-gray-400">{fmtDelta(ch.subscribers_delta)} за период</p>
+									<p class="text-xs text-gray-400">{fmtDelta(ch.subscribers_delta)} {L.forPeriod}</p>
 								{/if}
 							</div>
 							<div>
-								<p class="text-xs text-gray-400" title="Сумма просмотров карточек, видимых на странице канала">Просмотры</p>
+								<p class="text-xs text-gray-400" title={L.viewsTitle}>{L.views}</p>
 								<p class="text-2xl font-bold text-gray-100">{fmt(ch.views_end)}</p>
 								{#if ch.views_delta != null}
-									<p class="text-xs text-gray-400">{fmtDelta(ch.views_delta)} за период</p>
+									<p class="text-xs text-gray-400">{fmtDelta(ch.views_delta)} {L.forPeriod}</p>
 								{/if}
 							</div>
 						</div>
@@ -178,7 +203,7 @@
 						{#if xy.length}
 							<div class="relative">
 								<svg viewBox="0 0 {W} {H}" class="w-full h-12 cursor-crosshair" preserveAspectRatio="none"
-									role="img" aria-label="Подписчики канала {ch.name ?? ''} за период"
+									role="img" aria-label={L.subsAria(ch.name ?? '')}
 									on:mousemove={(e) => onMove(e, ch.account_id, xy)} on:mouseleave={() => (hover = null)}>
 									<path d={path(xy)} fill="none" stroke="#a78bfa" stroke-width="2"
 										stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
@@ -189,22 +214,22 @@
 								{#if h}
 									<div class="absolute -top-8 text-xs bg-gray-800 border border-gray-700 text-gray-100 rounded-lg px-2 py-1 whitespace-nowrap pointer-events-none"
 										style="left: clamp(0px, calc({(h.x / W) * 100}% - 60px), calc(100% - 120px))">
-										{fmtDate(h.p.captured_at)} · {fmt(h.p.subscribers)} подп.
+										{fmtDate(h.p.captured_at)} · {fmt(h.p.subscribers)} {L.subsShort}
 									</div>
 								{/if}
 							</div>
 						{:else}
-							<p class="text-xs text-gray-500">Для графика нужно хотя бы два замера за период.</p>
+							<p class="text-xs text-gray-500">{L.needTwoPoints}</p>
 						{/if}
 
 						<div class="text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-1">
-							<span>Замер: {fmtDate(ch.last_capture_at)}</span>
-							{#if ch.publications_seen != null}<span>Карточек на странице: {ch.publications_seen}</span>{/if}
-							{#if ch.source === 'text'}<span title="Встроенные данные страницы не нашлись — числа взяты из текста">по тексту страницы</span>{/if}
+							<span>{L.measured} {fmtDate(ch.last_capture_at)}</span>
+							{#if ch.publications_seen != null}<span>{L.cardsOnPage} {ch.publications_seen}</span>{/if}
+							{#if ch.source === 'text'}<span title={L.byTextTitle}>{L.byText}</span>{/if}
 						</div>
 
 						{#if ch.stale}
-							<p class="text-xs text-amber-400">⚠ {ch.last_capture_at ? 'Нет свежих замеров больше суток' : 'Замеров ещё нет'} — проверь сборщик vyud-dzen-stats.</p>
+							<p class="text-xs text-amber-400">⚠ {ch.last_capture_at ? L.staleOld : L.staleNone} {L.staleTail}</p>
 						{/if}
 					</div>
 				{/each}

@@ -1,4 +1,4 @@
-import { c as create_ssr_component, s as subscribe, o as onDestroy, e as escape, b as each, d as add_attribute } from "../../../chunks/ssr.js";
+import { c as create_ssr_component, s as subscribe, o as onDestroy, e as escape, d as each, b as add_attribute } from "../../../chunks/ssr.js";
 import "../../../chunks/client.js";
 import { t, l as lang } from "../../../chunks/i18n.js";
 function fmtTime(s) {
