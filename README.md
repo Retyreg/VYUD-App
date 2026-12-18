@@ -1,4 +1,4 @@
-# VYUD Publisher
+# VYUD App
 
 **AI-powered social media automation platform** — create, schedule, and publish content across Telegram, LinkedIn, VK, Instagram, X and OK.ru using 22 language models from 6 providers.
 
