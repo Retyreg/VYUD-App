@@ -7,7 +7,7 @@ Covers:
      for the plain /webinar command.
   3. The registration reply contains the webinar date and 'Google Meet'.
   4. webinar_reminder_tick sends the Meet link only inside the reminder
-     window (12:45–13:00 UTC, Dec 22 2026) and only once.
+     window (14:45–15:00 UTC, Dec 23 2026) and only once.
 
 The Supabase REST layer (bot_lead._rest) and Bot API (bot_lead._bot_api) are
 replaced with in-memory fakes — no network, no pytest-asyncio (asyncio.run,
@@ -114,7 +114,7 @@ def test_registration_text_contains_date_and_google_meet(store):
     asyncio.run(webinar_register(stars, 301, 301))
 
     text = " ".join(t for _, t, _ in stars.sent)
-    assert bot_lead.WEBINAR_DATETIME_ALMATY == "22 декабря, 18:00 (Алматы)"
+    assert "23 декабря, 20:00 (Алматы)" in bot_lead.WEBINAR_DATETIME_ALMATY
     assert bot_lead.WEBINAR_DATETIME_ALMATY in text
     assert "Google Meet" in text
     assert "15 минут" in text  # link arrives 15 min before the start
@@ -132,14 +132,14 @@ def test_reminder_only_inside_window_and_only_once(store, monkeypatch):
 
     # Outside the window (before 12:45 UTC) — nothing is sent.
     monkeypatch.setattr(
-        bot_lead, "_now_utc", lambda: datetime(2026, 12, 22, 12, 44, tzinfo=timezone.utc)
+        bot_lead, "_now_utc", lambda: datetime(2026, 12, 23, 14, 44, tzinfo=timezone.utc)
     )
     asyncio.run(webinar_reminder_tick())
     assert sends == []
 
     # Inside the window — exactly one blast, containing the Meet link.
     monkeypatch.setattr(
-        bot_lead, "_now_utc", lambda: datetime(2026, 12, 22, 12, 46, tzinfo=timezone.utc)
+        bot_lead, "_now_utc", lambda: datetime(2026, 12, 23, 14, 46, tzinfo=timezone.utc)
     )
     asyncio.run(webinar_reminder_tick())
     asyncio.run(webinar_reminder_tick())  # idempotent: second tick is a no-op
@@ -152,7 +152,7 @@ def test_reminder_only_inside_window_and_only_once(store, monkeypatch):
     # After the webinar start — a "fresh" service never sends a late blast.
     monkeypatch.setattr(bot_lead, "_webinar_reminder_sent", False)
     monkeypatch.setattr(
-        bot_lead, "_now_utc", lambda: datetime(2026, 12, 22, 13, 5, tzinfo=timezone.utc)
+        bot_lead, "_now_utc", lambda: datetime(2026, 12, 23, 15, 5, tzinfo=timezone.utc)
     )
     asyncio.run(webinar_reminder_tick())
     assert len(sends) == 1
