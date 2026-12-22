@@ -39,7 +39,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "menu_text": {"ru": "📝 Пост из текста", "en": "📝 Post from text"},
     "menu_demo": {"ru": "👀 Посмотреть пример", "en": "👀 See an example"},
     "menu_n8n": {"ru": "🎁 Стартовый набор n8n", "en": "🎁 n8n starter kit"},
-    "menu_webinar": {"ru": "🗓 Вебинар 22 декабря", "en": "🗓 Webinar Dec 22"},
+    "menu_webinar": {"ru": "🗓 Вебинар 23 декабря", "en": "🗓 Webinar Dec 23"},
     "menu_buy": {"ru": "💎 Тарифы и кредиты", "en": "💎 Pricing & credits"},
     "menu_balance": {"ru": "📊 Мой баланс", "en": "📊 My balance"},
     "menu_lang": {"ru": "🌐 Язык", "en": "🌐 Language"},
@@ -76,7 +76,7 @@ MESSAGES: dict[str, dict[str, str]] = {
                "🎙 /voice — наговорите идею голосом, я расшифрую и сделаю пост\n"
                "📝 /draft — то же самое текстом\n"
                "👀 /demo — пример «заметка → готовый пост»\n"
-               "🗓 /webinar — регистрация на вебинар 22 декабря (18:00 Алматы)\n"
+               "🗓 /webinar — регистрация на вебинар 23 декабря (18:00 МСК)\n"
                "💎 /buy — тарифы и кредиты (Telegram Stars)\n"
                "📊 /balance — баланс кредитов\n"
                "🌐 /lang — язык бота (русский / английский)\n"
@@ -86,7 +86,7 @@ MESSAGES: dict[str, dict[str, str]] = {
                "🎙 /voice — record your idea as a voice note, I'll transcribe it and draft a post\n"
                "📝 /draft — the same, but typed\n"
                "👀 /demo — a «note → finished post» example\n"
-               "🗓 /webinar — sign up for the Dec 22 webinar (18:00 Almaty)\n"
+               "🗓 /webinar — sign up for the Dec 23 webinar (18:00 MSK)\n"
                "💎 /buy — pricing and credits (Telegram Stars)\n"
                "📊 /balance — credit balance\n"
                "🌐 /lang — bot language (Russian / English)\n"
@@ -160,7 +160,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "en": "😔 The workflow file didn't go through — try again in a minute.",
     },
 
-    # ---- 🗓 webinar 22 Dec -------------------------------------------------------
+    # ---- 🗓 webinar 23 Dec -------------------------------------------------------
     "webinar_reg": {
         "ru": ("<b>🗓 {title}</b>\n\n"
                "📅 <b>{when}</b>\n\n"

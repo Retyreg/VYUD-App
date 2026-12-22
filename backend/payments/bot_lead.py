@@ -58,18 +58,19 @@ N8N_CHECKLIST_PATH = os.path.join(_ASSET_DIR, "assets_n8n_checklist.md")
 N8N_CHECKLIST_EN_PATH = os.path.join(_ASSET_DIR, "assets_n8n_checklist.en.md")
 N8N_WORKFLOW_NAME = "n8n_starter_workflow.json"  # name the checklist tells users to import
 
-# 🗓 Вебинар 22 декабря 2026 — registration + reminder scenario. 18:00 по
-# Алматы (UTC+5) == 13:00 UTC; ссылка Meet уходит за 15 минут до старта
-# (12:45 UTC). Регистрация: /webinar или deep-link ?start=webinar_22dec_ahub.
+# 🗓 Вебинар 23 декабря 2026 — registration + reminder scenario. 20:00 по
+# Алматы (UTC+5) == 15:00 UTC (18:00 МСК); ссылка Meet уходит за 15 минут
+# до старта (14:45 UTC). Регистрация: /webinar или deep-link
+# ?start=webinar_22dec_ahub (payload сохранён — разосланные ссылки работают).
 WEBINAR_TITLE = "Год с AI-агентами в проде: что работает, что нет — 60 мин разбора + 15 Q&A"
 WEBINAR_TITLE_EN = ("A year with AI agents in production: what works, what doesn't — "
                     "60 min breakdown + 15 min Q&A")
-WEBINAR_DATETIME_ALMATY = "22 декабря, 18:00 (Алматы)"
-WEBINAR_DATETIME_ALMATY_EN = "Dec 22, 18:00 (Almaty)"
+WEBINAR_DATETIME_ALMATY = "23 декабря, 20:00 (Алматы)  /  18:00 (МСК)"
+WEBINAR_DATETIME_ALMATY_EN = "Dec 23, 20:00 (Almaty)"
 WEBINAR_MEET_URL = "https://meet.google.com/mmr-xjea-zxp"
 WEBINAR_START_PAYLOAD = "webinar_22dec_ahub"  # t.me/<bot>?start=webinar_22dec_ahub
 WEBINAR_SOURCE_DIRECT = "direct"              # /webinar без deep-link
-WEBINAR_START_AT_UTC = datetime(2026, 12, 22, 13, 0, tzinfo=timezone.utc)
+WEBINAR_START_AT_UTC = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)
 WEBINAR_REMINDER_AT_UTC = WEBINAR_START_AT_UTC - timedelta(minutes=15)
 
 
@@ -141,7 +142,7 @@ _free_used: dict[int, float] = {}
 # migrated yet (006_webinar_registrations.sql missing) — keeps idempotency.
 _webinar_registered: dict[int, str] = {}
 # In-process guard for the one-off reminder blast (window check is the
-# date-level idempotency: past 13:00 UTC on Dec 22 the send never fires again).
+# date-level idempotency: past 15:00 UTC on Dec 23 the send never fires again).
 _webinar_reminder_sent = False
 
 # telegram_id -> 'ru' | 'en'. In-memory cache/fallback for the durable
@@ -479,7 +480,7 @@ async def _n8n_kit(stars, chat_id: int, lang: str = DEFAULT_LANG) -> None:
         await stars.send_message(chat_id, tr(L, "n8n_fail"), reply_markup=cta)
 
 
-# ---- 🗓 Вебинар 22 декабря -------------------------------------------------
+# ---- 🗓 Вебинар 23 декабря -------------------------------------------------
 
 def _webinar_registration_text(lang: str = DEFAULT_LANG) -> str:
     L = norm(lang)
@@ -562,10 +563,10 @@ def _now_utc() -> datetime:
 
 
 async def webinar_reminder_tick() -> None:
-    """Рассылка ссылки Meet за 15 минут до старта (12:45 UTC, 22 декабря).
+    """Рассылка ссылки Meet за 15 минут до старта (14:45 UTC, 23 декабря).
 
     Idempotent по дате: сообщение уходит только внутри окна
-    [12:45 UTC, 13:00 UTC) 22 декабря 2026 — если сервис стартует позже,
+    [14:45 UTC, 15:00 UTC) 23 декабря 2026 — если сервис стартует позже,
     рассылки не будет. Внутри окна повторные тики подавляются флагом
     _webinar_reminder_sent, чтобы рестарт не задвоил рассылку.
 
