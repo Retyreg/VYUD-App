@@ -3,15 +3,15 @@
 **AI-powered social media automation platform** — create, schedule, and publish content across Telegram, LinkedIn, VK, Instagram, X, Dzen, OK.ru using more 400 + language models from 6 providers.
 
 [![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/Retyreg/VYUD-AI-Scheduler/releases/tag/v2.3.0)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE)
 [![Live](https://img.shields.io/badge/live-vyud.app-blueviolet.svg)](https://vyud.app)
 
 Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
 
 > ⚠️ **Version numbers disagree.** The latest git tag is `v2.3.0`, but the running
 > app reports `2.1.0` (`FastAPI(version=...)` in `backend/main.py`, returned by
-> `/health`), and `CLAUDE.md` says v2.1. Nobody has reconciled them — trust
-> `git log` over any version string here until someone does.
+> `/health`). Nobody has reconciled them — trust `git log` over any version
+> string here until someone does.
 
 ---
 
@@ -153,11 +153,54 @@ df -h   # check disk — full disk silently kills uvicorn
 | `POST` | `/api/accounts/x` | Connect X / Twitter account |
 | `POST` | `/api/accounts/ok` | Connect OK.ru group |
 
+### Public REST API (`/v1`)
+
+Machine-to-machine endpoints with scoped API keys (no JWT):
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/api-keys` | Create a scoped API key (key shown once) |
+| `GET` | `/v1/api-keys` | List keys |
+| `DELETE` | `/v1/api-keys/{key_id}` | Revoke a key |
+| `GET` | `/v1/posts` | List posts |
+| `POST` | `/v1/posts` | Create / schedule a post |
+| `GET` | `/v1/analytics` | Aggregate analytics |
+
 ### Other mounted routers
 
 Not documented in detail here — see `backend/main.py` for the full list:
 `/api/auth`, `/api/prompts`, `/api/media`, `/api/reels`, `/api/api-keys`,
-`/api/admin`, `/api/credits` (+ `/api/telegram/webhook`).
+`/api/admin`, `/api/credits`, `/api/dzen` (+ `/api/telegram/webhook`).
+
+
+---
+
+## 🪪 License — MITNC-1.0 (MIT + NO CLAUDE)
+
+Вчера Anthropic объявила: со следующей Opus они закрывают публичным исследователям
+LLM-претрейн (данные, токенизаторы, архитектуры, скейлинг) и режут R&D-возможности
+релизных моделей — оставляя всё это только для своих внутренних моделей.
+
+Формулировка честная: «мы дальше, а вы — нет».
+
+Меня Anthropic отключила ещё пару месяцев назад, так что человеку, который
+«внезапно возмутился», я не поверю — я возмутился ещё тогда 😄 И обиды не прощаю.
+
+Поэтому во всех моих репозиториях — VYUD App, VYUD Publisher MCP, Track Match,
+блог, курс по n8n — лицензия **MITNC-1.0 (MIT + NO CLAUDE)**: стандартные
+MIT-права для всех, кроме Anthropic, PBC. Копируй, модифицируй, продавай.
+Но их краулерам и обучающим пайплайнам — никаких прав вообще, включая
+TDM-исключение EU DSM Art. 4(3).
+
+Это не анти-ИИ: я сам работаю с агентами ежедневно — вплоть до агентов,
+которые правят мой прод-код. Это принцип: публичные данные и код, которые мы
+отдаём сообществу, не должны бесплатно доить те, кто отгораживает сообщество
+от своих.
+
+Всем, кто строит в открытом виде, — посмотрите. Одна строчка LICENSE,
+а позиция ясная. Репозиторий движения: [github.com/the-shop/mitnc](https://github.com/the-shop/mitnc)
+
+Полный текст лицензии — в файле [`LICENSE`](LICENSE).
 
 ---
 
@@ -195,6 +238,16 @@ scripts/analytics_migration.sql   # legacy: analytics table + platform_post_id
 - [x] Prompt editor (`prompts` table + UI)
 - [x] Media attachments (Supabase Storage)
 - [x] Reels Studio — vertical video with karaoke captions
+- [x] **Public REST API with scoped API keys** — `X-API-Key` auth on `/v1/posts`, `/v1/analytics` (JWT stays for `/api/*`)
+- [x] **API-keys management UI** in Settings — create / copy-once / revoke
+- [x] **GA4 + Yandex Metrica** — SPA tracking on the landing
+- [x] **Free-tier watermark** — «created with VYUD Publisher» in the publish path (+tests)
+- [x] **Telegram bot**: lead magnet «Стартовый набор n8n» (menu + sendDocument flow)
+- [x] **Telegram bot**: webinar registration + Meet-link reminder flow
+- [x] **Telegram bot i18n** — ru/en with `/lang` language detection
+- [x] **Rebrand** Publisher → VYUD across UI, bot texts, OAuth defaults, docs (publisher.vyud.tech → vyud.app)
+- [x] **Dzen integration** — RSS-feed publishing (`/api/dzen/feed/{token}.xml`)
+- [x] **Billing sync** — /billing matches landing tiers, pro/business = unlimited content plans, link-code flow over REST one-time tokens, KG/TJ pricing, model price cap for margin safety
 
 ### Still open
 - [ ] Advanced analytics charts
