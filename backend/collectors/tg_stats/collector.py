@@ -26,10 +26,10 @@ Env (backend/.env + /etc/vyud/tg-stats/tg-stats.env, см. docs/tg-stats-collect
     TG_STATS_POST_LIMIT     — сколько последних сообщений канала снимать (default 100)
     SUPABASE_URL, SUPABASE_SERVICE_KEY — как у остального backend
 
-Коды выхода: 0 — успех (или «ещё не настроено»: до первичной настройки таймер
-не должен сыпать failed в мониторинг); 1 — настроено, но сбор не удался
-(умершая сессия, все каналы с ошибками) — это видно в scheduled_jobs_status
-и через vyud_health (freshness > 24h).
+Коды выхода: 0 — успех (записан хотя бы один канал); 1 — настроено, но сбор
+не удался (умершая сессия, все каналы с ошибками); 78 (EX_CONFIG) — не настроено
+(нет TG_API_ID/TG_API_HASH или файла сессии). Ненулевой код -> Result=exit-code
+у юнита -> алерт в scheduled_jobs_status, а не тихий «успех» без единой записи.
 """
 
 from __future__ import annotations
@@ -56,6 +56,8 @@ REQUEST_DELAY_SEC = 1.1
 # добор случится следующим тиком таймера через 6 часов.
 FLOOD_WAIT_MAX_SEC = 900
 _DB_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+# sysexits.h EX_CONFIG: отличим «не настроено» от «сбор упал» (1) в журнале юнита.
+EXIT_NOT_CONFIGURED = 78
 
 # Ошибки Telethon, означающие «сессия мертва, нужен новый --login».
 _DEAD_SESSION_ERRORS = (
@@ -284,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(run_login())
         return asyncio.run(run_collect(dry_run=args.dry_run))
     except NotConfigured as e:
-        # Намеренно код 0: до первичной настройки таймер не должен слать алерты.
-        logger.warning("Сборщик ещё не настроен: %s", e)
-        return 0
+        # Не 0: таймер включён в проде, и «exit 0 без записей» неделями прятал
+        # ненастроенный сборщик от scheduled_jobs_status и vyud_health.
+        logger.error("Сборщик не настроен, ничего не собрано: %s", e)
+        return EXIT_NOT_CONFIGURED

@@ -2,7 +2,8 @@
 # Oneshot: запускается таймером vyud-tg-stats.timer раз в 6 часов, снимает
 # подписчиков и метрики последних постов, пишет в tg_channel_snapshots /
 # tg_post_stats и завершается. Первичная настройка (my.telegram.org, логин):
-# docs/tg-stats-collector.md. До настройки выходит с кодом 0 и предупреждением.
+# docs/tg-stats-collector.md. Без настройки выходит с кодом 78 (Result=exit-code):
+# «ненастроен» не должен выглядеть как успешный прогон.
 [Unit]
 Description=VYUD Publisher Telegram stats collector (MTProto)
 Documentation=https://github.com/Retyreg/VYUD-AI-Scheduler
