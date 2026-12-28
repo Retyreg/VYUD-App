@@ -1,9 +1,10 @@
 import asyncio
+import sys
 import httpx
 import os
 
-SUPABASE_URL = "https://vdduyndldbetdhwtilks.supabase.co"
-SERVICE_KEY = "REDACTED_REVOKED_KEY"
+SUPABASE_URL = os.getenv('SUPABASE_URL')
+SERVICE_KEY = os.getenv('SUPABASE_SERVICE_KEY') or os.getenv('SUPABASE_SECRET_KEY')
 
 with open('/home/deploy/apps/publisher_app/backend/migrations/002_v3_monetization.sql', 'r') as f:
     sql = f.read()
@@ -29,5 +30,10 @@ async def run_migration():
             except Exception as e:
                 print(f'Statement {i} error: {e}')
     print('Migration attempted')
+
+if not SUPABASE_URL:
+    sys.exit('Error: SUPABASE_URL is not set')
+if not SERVICE_KEY:
+    sys.exit('Error: SUPABASE_SERVICE_KEY (or SUPABASE_SECRET_KEY) is not set')
 
 asyncio.run(run_migration())
