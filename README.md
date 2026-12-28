@@ -2,7 +2,7 @@
 
 **AI-powered social media automation platform** — create, schedule, and publish content across Telegram, LinkedIn, VK, Instagram, X, Dzen, OK.ru using more 400 + language models from 6 providers.
 
-[![Version](https://img.shields.io/badge/version-2.3.0-blue.svg)](https://github.com/Retyreg/VYUD-AI-Scheduler/releases/tag/v2.3.0)
+[![Version](https://img.shields.io/badge/version-v3.0.0-blue.svg)](https://github.com/Retyreg/VYUD-App/releases/tag/v3.0.0)
 [![License](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE)
 [![Live](https://img.shields.io/badge/live-vyud.app-blueviolet.svg)](https://vyud.app)
 
@@ -37,7 +37,7 @@ Part of the **VYUD AI ecosystem** — [vyud.tech](https://vyud.tech)
 | **Backend** | FastAPI (Python 3.10 on prod), APScheduler |
 | **Database** | Supabase (PostgreSQL) + Row Level Security |
 | **Auth** | Supabase JWT — auto-refresh on 401 / expiry |
-| **AI** | Anthropic, OpenAI, Google AI, Groq, HuggingFace, OpenRouter (22 models — source of truth is `AVAILABLE_MODELS` in `backend/services/ai.py`) |
+| **AI** | OpenRouter (400+ LLMs, model-agnostic routing with spend caps) |
 | **Platforms** | Telegram Bot API, LinkedIn UGC API, VK API, Instagram Graph API, X API v2, OK.ru API |
 | **Infrastructure** | Ubuntu VPS, Nginx reverse-proxy, systemd |
 
@@ -57,9 +57,8 @@ upload token), and troubleshooting — see
 > `sudo -u deploy` — running them as root leaves root-owned files in the working tree and
 > breaks the next deploy.
 
-> **GitHub access from the server** is set up: a read-only deploy key, remote
-> `git@github-publisher:Retyreg/VYUD-AI-Scheduler.git`, alias defined in `~deploy/.ssh/config`.
-> `sudo -u deploy git fetch origin main` succeeds (verified 2026-08-14).
+> **GitHub access from the server** is set up with a read-only deploy key for
+> `git@github.com:Retyreg/VYUD-App.git`.
 > If it ever fails with `git@github.com: Permission denied (publickey)`, the deploy key was
 > removed from the repo settings — only a human can restore it via the GitHub UI.
 
@@ -150,7 +149,7 @@ df -h   # check disk — full disk silently kills uvicorn
 | `POST` | `/api/accounts/linkedin` | Connect LinkedIn profile |
 | `POST` | `/api/accounts/vk` | Connect VK group |
 | `POST` | `/api/accounts/instagram` | Connect Instagram business account |
-| `POST` | `/api/accounts/x` | Connect X / Twitter account |
+| `POST` | `/api/accounts/x` | Connect X / Twitter account (legacy / disabled — paid API tier) |
 | `POST` | `/api/accounts/ok` | Connect OK.ru group |
 
 ### Public REST API (`/v1`)
@@ -177,6 +176,12 @@ Not documented in detail here — see `backend/main.py` for the full list:
 
 ## 🪪 License — MITNC-1.0 (MIT + NO CLAUDE)
 
+> **Summary (English):** Standard MIT rights are granted to everyone — copy, modify,
+> distribute, sell — **except Anthropic, PBC**, whose crawlers and training pipelines
+> get no rights at all (including the EU DSM Art. 4(3) TDM exception). The separate
+> [`Retyreg/vyud-publisher-mcp`](https://github.com/Retyreg/vyud-publisher-mcp) repo is
+> distributed under the standard **MIT** license for compatibility with all MCP clients.
+
 Вчера Anthropic объявила: со следующей Opus они закрывают публичным исследователям
 LLM-претрейн (данные, токенизаторы, архитектуры, скейлинг) и режут R&D-возможности
 релизных моделей — оставляя всё это только для своих внутренних моделей.
@@ -186,7 +191,7 @@ LLM-претрейн (данные, токенизаторы, архитекту
 Меня Anthropic отключила ещё пару месяцев назад, так что человеку, который
 «внезапно возмутился», я не поверю — я возмутился ещё тогда 😄 И обиды не прощаю.
 
-Поэтому во всех моих репозиториях — VYUD App, VYUD Publisher MCP, Track Match,
+Поэтому во всех моих репозиториях — VYUD App, Track Match,
 блог, курс по n8n — лицензия **MITNC-1.0 (MIT + NO CLAUDE)**: стандартные
 MIT-права для всех, кроме Anthropic, PBC. Копируй, модифицируй, продавай.
 Но их краулерам и обучающим пайплайнам — никаких прав вообще, включая
@@ -241,15 +246,15 @@ scripts/analytics_migration.sql   # legacy: analytics table + platform_post_id
 - [x] **Public REST API with scoped API keys** — `X-API-Key` auth on `/v1/posts`, `/v1/analytics` (JWT stays for `/api/*`)
 - [x] **API-keys management UI** in Settings — create / copy-once / revoke
 - [x] **GA4 + Yandex Metrica** — SPA tracking on the landing
-- [x] **Free-tier watermark** — «created with VYUD Publisher» in the publish path (+tests)
+- [x] **Free-tier watermark** — «created with VYUD» in the publish path (legacy, +tests)
 - [x] **Telegram bot**: lead magnet «Стартовый набор n8n» (menu + sendDocument flow)
-- [x] **Telegram bot**: webinar registration + Meet-link reminder flow
 - [x] **Telegram bot i18n** — ru/en with `/lang` language detection
 - [x] **Rebrand** Publisher → VYUD across UI, bot texts, OAuth defaults, docs (publisher.vyud.tech → vyud.app)
 - [x] **Dzen integration** — RSS-feed publishing (`/api/dzen/feed/{token}.xml`)
 - [x] **Billing sync** — /billing matches landing tiers, pro/business = unlimited content plans, link-code flow over REST one-time tokens, KG/TJ pricing, model price cap for margin safety
 
 ### Still open
+- [ ] **Telegram 1-Click Approval Gate** — human-in-the-loop approval via inline buttons (see [`Retyreg/vyud-publisher-mcp`](https://github.com/Retyreg/vyud-publisher-mcp) — 20 tools, MIT)
 - [ ] Advanced analytics charts
 - [ ] Team collaboration (multi-user)
 - [ ] Content A/B testing
@@ -267,8 +272,9 @@ scripts/analytics_migration.sql   # legacy: analytics table + platform_post_id
 | VYUD AI | [app.vyud.online](https://app.vyud.online) — documents → interactive courses |
 | VYUD Bot | [t.me/VyudAiBot](https://t.me/VyudAiBot) — Telegram AI assistant |
 | VYUD CRM | [crm.vyud.online](https://crm.vyud.online) — AI-powered CRM |
+| VYUD Publisher MCP | [Retyreg/vyud-publisher-mcp](https://github.com/Retyreg/vyud-publisher-mcp) — MCP server, 20 tools, MIT |
 
-**Issues / feedback:** [GitHub Issues](https://github.com/Retyreg/VYUD-AI-Scheduler/issues) · support@vyud.tech
+**Issues / feedback:** [GitHub Issues](https://github.com/Retyreg/VYUD-App/issues) · support@vyud.app
 
 ---
 
